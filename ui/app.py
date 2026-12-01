@@ -64,6 +64,9 @@ class Bridge:
             return False
         return self._session.mic_on() if on else self._session.mic_off()
 
+    def stop(self) -> bool:
+        return self._session.stop() if self._session else False
+
     def chats(self) -> list:
         return self._session.chats() if self._session else []
 

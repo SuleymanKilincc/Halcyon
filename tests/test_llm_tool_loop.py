@@ -652,3 +652,47 @@ def test_an_offer_about_my_desktop_in_english_is_sent_back_to_act():
     llm = make_llm([[text("Shall I check your desktop?")], [tool_call("shout", word="x")], [text("Three folders.")]],
                    tools=[shout])
     assert "".join(llm.stream("What is on my desktop?")).endswith("Three folders.")
+
+
+# ------------------------------------------------------------------ the stop button
+
+def test_cancel_stops_the_reply_and_keeps_what_was_shown():
+    llm = make_llm([[text("One. "), text("Two. "), text("Three.")]])
+    shown = []
+    for delta in llm.stream("count"):
+        shown.append(delta)
+        if delta == "One. ":
+            llm.cancel()
+    assert "".join(shown) == "One. "
+    assert llm._history[-1] == {"role": "assistant", "content": "One. "}
+
+
+def test_cancel_while_a_tool_runs_starts_no_new_generation():
+    llm = make_llm([[tool_call("shout", word="x")], [text("never asked for")]], tools=[shout])
+    llm.on_tool = lambda name, arguments: llm.cancel()
+    assert "".join(llm.stream("shout x")) == ""
+    assert len(llm._client.requests) == 1
+
+
+def test_the_next_turn_after_a_cancel_runs_normally():
+    llm = make_llm([[text("Long "), text("answer")], [text("Fine.")]])
+    for delta in llm.stream("first"):
+        llm.cancel()
+    assert "".join(llm.stream("second")) == "Fine."
+
+
+def test_each_tool_call_is_reported_before_it_runs():
+    seen = []
+    llm = make_llm([[tool_call("shout", word="hello")], [text("HELLO.")]], tools=[shout])
+    llm.on_tool = lambda name, arguments: seen.append((name, arguments))
+    "".join(llm.stream("shout hello"))
+    assert seen == [("shout", {"word": "hello"})]
+
+
+def test_a_failing_activity_report_does_not_stop_the_tool():
+    def broken(name, arguments):
+        raise RuntimeError("page gone")
+
+    llm = make_llm([[tool_call("shout", word="hi")], [text("HI.")]], tools=[shout])
+    llm.on_tool = broken
+    assert "".join(llm.stream("shout hi")) == "HI."

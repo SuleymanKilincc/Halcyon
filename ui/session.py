@@ -14,6 +14,7 @@ come back. Every event is a small dict that becomes JSON for the page:
     {"type": "info", "model": "...", "hardware": "...", "mode": "general"}
     {"type": "mic", "on": true | false}       (the microphone really is on or off now)
     {"type": "error", "message": "..."}
+    {"type": "activity", "tool": "read_file", "detail": "report.pdf"}   (a tool the reply is using)
 
 The work happens on background threads, so the window never freezes while a model loads or a
 reply is written. Pure Python with no window code, so it is tested without one
@@ -116,6 +117,7 @@ class Session:
         self._reply_via = "text"
         self._reply_failed = False          # an error arrived while the reply was being written
         self._restore: list[dict] | None = None   # a reopened chat, for a model still loading
+        self._stopping = False              # the stop button was pressed during this reply
 
     # ---------------------------------------------------------------- events
 
@@ -150,7 +152,8 @@ class Session:
                 # A reply an error cut short is kept, marked, so it is not shown or given back to
                 # the model as a finished answer (found in review).
                 status = ("error" if self._reply_failed
-                          else "interrupted" if event.get("status") == "interrupted" else "")
+                          else event.get("status") if event.get("status") in ("interrupted", "stopped")
+                          else "")
                 self.history.add(self.chat_id, "assistant", text, self._reply_via, status)
                 self._send_chats()
 
@@ -178,6 +181,8 @@ class Session:
         with self._lock:
             self.assistant = assistant
             self._apply_restore()      # a chat reopened while the model was loading
+        if hasattr(assistant.llm, "on_tool"):
+            assistant.llm.on_tool = self._on_tool
         self.emit({"type": "info", **self.assistant.describe, "mode": self._mode(),
                    "history": self.history is not None})
         self.emit({"type": "state", "state": "ready"})
@@ -211,10 +216,13 @@ class Session:
             self.emit({"type": "assistant_start"})
             transcript = Transcript(text=text, language=guess_language(text), language_probability=1.0,
                                     duration_ms=0, latency_ms=0)
+            self._stopping = False
             for delta in self.assistant.handler(transcript):
+                if self._stopping:
+                    break
                 if delta:
                     self.emit({"type": "delta", "text": delta})
-            self.emit({"type": "assistant_done", "status": self._status()})
+            self.emit({"type": "assistant_done", "status": "stopped" if self._stopping else self._status()})
         except Exception as exc:  # noqa: BLE001
             self.emit({"type": "error", "message": str(exc)})
             self.emit({"type": "assistant_done", "status": ""})
@@ -309,6 +317,34 @@ class Session:
 
     def close(self) -> None:
         self.mic_off()
+
+    def stop(self) -> bool:
+        """
+        The stop button: end the typed reply being written. What was written stays, marked as
+        stopped. False when nothing is being written.
+        """
+        with self._lock:
+            if not self._busy:
+                return False
+            self._stopping = True
+        cancel = getattr(self.assistant.llm, "cancel", None) if self.assistant else None
+        if cancel is not None:
+            cancel()
+        return True
+
+    # Which argument says what a tool is working on, shown as "reading report.pdf".
+    _TOOL_DETAIL = ("file_path", "directory_path", "path", "query", "url", "text")
+
+    def _on_tool(self, name: str, arguments: dict) -> None:
+        detail = ""
+        for key in self._TOOL_DETAIL:
+            value = str(arguments.get(key) or "").strip()
+            if value:
+                if key.endswith("path"):
+                    value = value.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1] or value
+                detail = value if len(value) <= 60 else value[:57] + "..."
+                break
+        self.emit({"type": "activity", "tool": name, "detail": detail})
 
     # ----------------------------------------------------------------- chats
 

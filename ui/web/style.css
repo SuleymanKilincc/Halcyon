@@ -430,6 +430,29 @@ body.side-hidden .sidebar { margin-left: calc(-1 * var(--side-width) - 1px); }
 .composer .send { background: var(--accent); color: #062026; border-color: var(--accent); }
 .composer .send:hover:not(:disabled) { color: #062026; filter: brightness(1.08); }
 
+.composer .send.stop { background: var(--panel); color: var(--accent); border-color: var(--accent); }
+.composer .send.stop:hover:not(:disabled) { color: var(--text); filter: none; }
+
+.activity { display: flex; flex-direction: column; gap: 2px; margin: 0 4px 6px; }
+.activity-line {
+  font-size: 12px;
+  color: var(--muted);
+  padding-left: 14px;
+  position: relative;
+  overflow-wrap: anywhere;
+}
+.activity-line::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0.7;
+}
+
 .composer .mic[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
 
 .meta {

@@ -55,7 +55,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 from core.profiles import Profile
@@ -325,6 +325,10 @@ class SpeechLLM:
         self.max_tool_rounds = SPOKEN_TOOL_ROUNDS
         self.last_rounds = 0           # generations the last turn took (for diagnostics and benchmarks)
 
+        # The window's stop button (cancel) and its "reading report.pdf" line (on_tool).
+        self._cancel = threading.Event()
+        self.on_tool: Callable[[str, dict], None] | None = None
+
         self._prewarm_lock = threading.Lock()
         self._prewarming = False
         self._prewarm_thread: threading.Thread | None = None
@@ -335,6 +339,15 @@ class SpeechLLM:
     def reset(self) -> None:
         """Forget the conversation, keep the loaded model."""
         self._history.clear()
+
+    def cancel(self) -> None:
+        """
+        Stop the reply being written (the window's stop button): no more text, no more tool calls.
+        What was written so far stays in the history. Ollama stops generating once the stream
+        is closed: measured on 0.40, the next request waited 4.4 s instead of the 27 s the
+        abandoned generation would have taken.
+        """
+        self._cancel.set()
 
     def load_history(self, messages: list[dict[str, Any]]) -> None:
         """
@@ -490,6 +503,7 @@ class SpeechLLM:
         """
         self._history.append({"role": "user", "content": prompt})
         self.last_tool_calls = []
+        self._cancel.clear()
         spoken: list[str] = []
 
         # Earlier turns pull the model towards their language: after a few English
@@ -514,6 +528,8 @@ class SpeechLLM:
             # waiting for a reply. The last round offers no tools, so a turn that used them all
             # still ends in an answer instead of "I could not finish that".
             for round_index in range(rounds + 1):
+                if self._cancel.is_set():
+                    return            # stopped while a tool was running: no new generation
                 final = round_index == rounds
                 if final:
                     note = FINAL_ROUND_NOTE
@@ -543,6 +559,8 @@ class SpeechLLM:
                 strip = ThinkStripper()
                 try:
                     for chunk in response:
+                        if self._cancel.is_set():
+                            break
                         message = chunk.get("message", {}) or {}
                         text = strip.feed(message.get("content", "") or "")
                         if text:
@@ -565,6 +583,12 @@ class SpeechLLM:
                         close()
 
                 reply = "".join(assistant_text)
+                if self._cancel.is_set():
+                    # Stopped: keep what was shown, so the next turn knows what it said.
+                    shown = reply if not held else ""
+                    if shown.strip():
+                        self._history.append({"role": "assistant", "content": shown})
+                    return
                 kind = deferral(reply) if reply.strip() else "announce"
                 if not tool_calls:
                     acts_on_something = bool(self.last_tool_calls) or mentions_place(prompt)
@@ -612,6 +636,12 @@ class SpeechLLM:
                     "tool_calls": tool_calls,
                 })
                 for call in tool_calls:
+                    if self.on_tool is not None:
+                        function = call.get("function", {}) or {}
+                        try:
+                            self.on_tool(function.get("name", ""), dict(function.get("arguments") or {}))
+                        except Exception:  # noqa: BLE001 - showing it must never stop the work
+                            pass
                     refused = self._guard(call, prompt, web_read)
                     name, result = refused if refused else self._run_tool(call)
                     self.last_tool_calls.append(name)

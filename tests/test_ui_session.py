@@ -242,7 +242,7 @@ def test_the_page_sees_only_the_calls_it_needs():
     """pywebview exposes every public attribute to the page and walks into it."""
     public = {name for name in vars(Bridge()) if not name.startswith("_")} |              {name for name in dir(Bridge) if not name.startswith("_")}
     assert public == {"ready", "send", "mic", "emit", "chats", "new_chat", "open_chat", "rename_chat",
-                      "pin_chat", "delete_chat", "settings"}
+                      "pin_chat", "delete_chat", "settings", "stop"}
 
 
 def test_the_window_opens_the_page_by_a_plain_file_address():
@@ -351,3 +351,53 @@ def test_the_page_is_told_which_whisper_the_microphone_got():
     wait_for(events, "info", count=2)
     assert [e for e in events if e["type"] == "info"][-1]["speech"] == "small"
     session.mic_off()
+
+
+# ------------------------------------------------------------- stop and activity
+
+class CancellableLLM(FakeLLM):
+    def __init__(self):
+        self.cancelled = threading.Event()
+        self.on_tool = None
+
+    def cancel(self):
+        self.cancelled.set()
+
+
+def test_the_stop_button_ends_a_typed_reply_and_says_so():
+    def long_answer(transcript):
+        for word in ["one ", "two ", "three ", "four "]:
+            yield word
+            time.sleep(0.15)
+
+    session, events, assistant = make(handler=long_answer)
+    assistant.llm = CancellableLLM()
+    assert not session.stop()                                # nothing to stop yet
+    assert session.send_text("count")
+    wait_for(events, "delta")
+    assert session.stop()
+    wait_for(events, "assistant_done")
+    assert assistant.llm.cancelled.is_set()
+    done = [e for e in events if e["type"] == "assistant_done"][-1]
+    assert done["status"] == "stopped"
+    assert len([e for e in events if e["type"] == "delta"]) < 4
+    time.sleep(0.05)
+    assert session.send_text("again")                        # the window is free again
+
+
+def test_the_page_hears_which_tool_the_reply_is_using():
+    session, events, assistant = make()
+    session._on_tool("read_file", {"file_path": r"C:\Users\u\Documents\report.pdf"})
+    session._on_tool("search_web", {"query": "Python 3.14 release date"})
+    session._on_tool("get_system_stats", {})
+    activity = [(e["tool"], e["detail"]) for e in events if e["type"] == "activity"]
+    assert activity == [("read_file", "report.pdf"), ("search_web", "Python 3.14 release date"),
+                        ("get_system_stats", "")]
+
+
+def test_the_session_connects_the_tool_reports_once_the_model_is_loaded():
+    events = []
+    llm = CancellableLLM()
+    assistant = Assistant(llm=llm, handler=answer, controller=FakeController())
+    Session(events.append, build=lambda: assistant).start().join(2)
+    assert llm.on_tool is not None

@@ -381,3 +381,12 @@ def test_the_window_keeps_its_page_storage_and_lets_text_be_selected(tmp_path, m
     assert calls["window"]["text_select"] is True
     assert calls["start"]["private_mode"] is False
     assert calls["start"]["storage_path"].startswith(str(tmp_path))
+
+
+def test_a_stopped_reply_is_kept_and_marked(store):
+    session, events, _ = make(store, handler=answer)
+    session.emit({"type": "user", "text": "count", "via": "text"})
+    session.emit({"type": "assistant_start"})
+    session.emit({"type": "delta", "text": "one two"})
+    session.emit({"type": "assistant_done", "status": "stopped"})
+    assert store.messages(session.chat_id)[-1]["status"] == "stopped"

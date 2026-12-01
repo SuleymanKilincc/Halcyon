@@ -27,6 +27,10 @@
       "history.local": "Chats are kept only on this computer.",
       "history.off": "Chats are not being saved.",
       "copy": "Copy", "copied": "Copied", "copy.failed": "Could not copy",
+      "stop": "Stop the reply", "stopped": "stopped",
+      "tool.read_file": "Reading", "tool.list_directory": "Looking in", "tool.search_files": "Searching files for",
+      "tool.search_web": "Searching the web for", "tool.fetch_webpage": "Opening",
+      "tool.get_system_stats": "Checking the system", "tool.other": "Using a tool",
     },
     tr: {
       "status.loading": "Yükleniyor", "status.ready": "Hazır", "status.listening": "Dinliyor",
@@ -50,6 +54,10 @@
       "history.local": "Sohbetler yalnızca bu bilgisayarda saklanır.",
       "history.off": "Sohbetler kaydedilmiyor.",
       "copy": "Kopyala", "copied": "Kopyalandı", "copy.failed": "Kopyalanamadı",
+      "stop": "Cevabı durdur", "stopped": "durduruldu",
+      "tool.read_file": "Okunuyor:", "tool.list_directory": "Klasöre bakılıyor:", "tool.search_files": "Dosyalarda aranıyor:",
+      "tool.search_web": "Web'de aranıyor:", "tool.fetch_webpage": "Sayfa açılıyor:",
+      "tool.get_system_stats": "Sistem durumuna bakılıyor", "tool.other": "Bir araç kullanılıyor:",
     },
   };
 
@@ -92,6 +100,8 @@
   let micOn = false;        // what the session says, not what was last clicked
   let micPending = false;   // a microphone request is on its way
   let sending = false;      // a message is on its way
+  let typing = false;       // a typed reply is being written (the send button is the stop button)
+  let stopping = false;     // the stop button was pressed
   let frame = 0;            // a render scheduled for the next frame
   let chats = [];           // [{id, title, pinned, updated}]
   let activeId = null;      // the saved chat on screen
@@ -249,12 +259,40 @@
     const ready = state !== "loading" && state !== "error";
     const busy = ["thinking", "transcribing", "speaking"].includes(state) && !micOn;
     input.disabled = !ready || micOn || busy;
-    send.disabled = input.disabled || sending || !input.value.trim();
+    // While a typed reply is written, the send button becomes the stop button.
+    const writing = typing && !micOn;
+    send.classList.toggle("stop", writing);
+    send.innerHTML = writing ? STOP_ICON : SEND_ICON;
+    send.title = writing ? t("stop") : t("send");
+    send.setAttribute("aria-label", send.title);
+    send.disabled = writing ? stopping : (input.disabled || sending || !input.value.trim());
     // Off while a typed reply is written: the voice loop would use the same model (review).
     mic.disabled = micPending || (!micOn && (!ready || busy));
     mic.setAttribute("aria-pressed", micOn ? "true" : "false");
     mic.title = micOn ? t("mic.off") : t("mic.on");
     input.placeholder = micOn ? t("input.voice") : t("input.placeholder");
+  }
+
+  const SEND_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6 3 10l12 2-12 2 .4 6.4Z"/></svg>';
+  const STOP_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>';
+
+  // What the reply is doing right now ("Reading report.pdf"), above the text it is writing.
+  // It stays afterwards as a short record of the steps, for this window only.
+  function showActivity(tool, detail) {
+    if (!current) { currentText = ""; current = addMessage("assistant", ""); current.classList.add("typing"); }
+    const wrap = current.parentElement;
+    let box = wrap.querySelector(".activity");
+    if (!box) {
+      box = document.createElement("div");
+      box.className = "activity";
+      wrap.insertBefore(box, current);
+    }
+    const label = TEXT[lang][`tool.${tool}`] || TEXT.en[`tool.${tool}`] ? t(`tool.${tool}`) : t("tool.other");
+    const line = document.createElement("div");
+    line.className = "activity-line";
+    line.textContent = detail ? `${label} ${detail}` : label;
+    box.appendChild(line);
+    scrollDown();
   }
 
   function addNote(text) {
@@ -285,6 +323,7 @@
       addMessage(m.role, m.text, m.via === "voice" ? t("via.voice") : "");
       if (m.status === "interrupted") addNote(t("interrupted"));
       if (m.status === "error") addNote(t("cut.error"));
+      if (m.status === "stopped") addNote(t("stopped"));
     });
     showWelcome(messages.length === 0);
     conversation.scrollTop = conversation.scrollHeight;
@@ -492,6 +531,9 @@
         renderChats();
         break;
       case "user":
+        // Set here, not when send() returns: the reply can finish before that promise does,
+        // and the button would stay a stop button. Events arrive in order.
+        if (event.via !== "voice") { typing = true; updateControls(); }
         addMessage("user", event.text, event.via === "voice" ? t("via.voice") : "");
         break;
       case "assistant_start":
@@ -519,11 +561,18 @@
           if (!currentText.trim()) current.parentElement.remove();
         }
         current = null;
+        typing = false;
+        stopping = false;
+        updateControls();
         if (event.status === "interrupted") addNote(t("interrupted"));
+        else if (event.status === "stopped") addNote(t("stopped"));
         else if (event.status) {
           const match = /mode: (\w+)/.exec(event.status);
           if (match) { modeKey = match[1]; mode.textContent = t(`mode.${modeKey}`); }
         }
+        break;
+      case "activity":
+        showActivity(event.tool, event.detail);
         break;
       case "error": {
         const bubble = addMessage("assistant", event.message);
@@ -576,7 +625,12 @@
     updateControls();
   }
 
-  send.addEventListener("click", submit);
+  send.addEventListener("click", async () => {
+    if (!send.classList.contains("stop")) { submit(); return; }
+    stopping = true;
+    updateControls();
+    if (!(await call("stop"))) { stopping = false; updateControls(); }
+  });
   input.addEventListener("input", autosize);
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
