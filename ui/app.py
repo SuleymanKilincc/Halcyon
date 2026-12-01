@@ -67,6 +67,10 @@ class Bridge:
     def stop(self) -> bool:
         return self._session.stop() if self._session else False
 
+    def open_link(self, url: str) -> bool:
+        """A link in a reply, opened in the user's browser. Only web addresses: never a file or a script."""
+        return open_in_browser(url)
+
     def chats(self) -> list:
         return self._session.chats() if self._session else []
 
@@ -97,6 +101,24 @@ class Bridge:
     def _push(self, event: dict) -> None:
         if self._window is not None:
             self._window.evaluate_js(f"window.halcyon && window.halcyon.receive({json.dumps(event)})")
+
+
+def open_in_browser(url: str, opener=None) -> bool:  # noqa: ANN001
+    """
+    Open an http(s) address in the default browser. A reply is text from a model, and a model can
+    be made to write any link, so file:, javascript: and the rest are refused.
+    """
+    from urllib.parse import urlparse
+
+    url = str(url or "").strip()
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return False
+    if opener is None:
+        import webbrowser
+
+        opener = webbrowser.open
+    return bool(opener(url))
 
 
 def system_language() -> str:

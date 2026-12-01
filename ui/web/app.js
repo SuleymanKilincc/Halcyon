@@ -134,8 +134,90 @@
     return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
 
-  // Code fences, inline code, bold, simple lists and paragraphs. Everything is escaped first:
-  // replies are text from a model, and a model can be made to write HTML.
+  // The Markdown a model writes: code fences, headings, lists, tables, inline code, bold, italic
+  // and links. Everything is escaped first: replies are text from a model, and a model can be
+  // made to write HTML. Only http(s) addresses become links, and they open in the browser
+  // (Bridge.open_link), never inside the window.
+  function inline(s) {
+    const codes = [];
+    s = s.replace(/`([^`\n]+)`/g, (m, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
+    // An address ends at a quote or a bracket, which arrive here escaped (&quot; &#39; &lt; &gt;).
+    const url = "https?:\\/\\/(?:(?!&quot;|&#39;|&lt;|&gt;)[^\\s)])+";
+    s = s
+      .replace(new RegExp(`\\[([^\\]\\n]+)\\]\\((${url})\\)`, "g"), '<a class="link" href="$2">$1</a>')
+      .replace(new RegExp(`(^|[\\s(])(${url})`, "g"), (m, pre, address) => {
+        const tail = /[.,;:!?]+$/.exec(address);           // a full stop after a link is not part of it
+        const clean = tail ? address.slice(0, -tail[0].length) : address;
+        return `${pre}<a class="link" href="${clean}">${clean}</a>${tail ? tail[0] : ""}`;
+      })
+      .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+      // Italic only when the asterisks hug a word: "2 * 3 * 4" is arithmetic, not emphasis.
+      .replace(/(^|[^*\w])\*(\S(?:[^*\n]*\S)?)\*(?!\w)/g, "$1<em>$2</em>");
+    return s.replace(/\u0000(\d+)\u0000/g, (m, i) => `<code>${codes[Number(i)]}</code>`);
+  }
+
+  const isTableRow = (line) => /^\s*\|.*\|\s*$/.test(line);
+  const isTableRule = (line) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line);
+  const cells = (line) => line.trim().replace(/^\||\|$/g, "").split("|").map((c) => inline(c.trim()));
+
+  function blocks(part) {
+    const lines = part.split("\n");
+    const out = [];
+    let paragraph = [];
+    const flush = () => {
+      if (paragraph.join("").trim()) out.push(`<p>${paragraph.map(inline).join("<br>")}</p>`);
+      paragraph = [];
+    };
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const heading = /^\s{0,3}(#{1,4})\s+(.+)$/.exec(line);
+      if (!line.trim()) { flush(); continue; }
+      if (heading) {
+        flush();
+        out.push(`<h${heading[1].length + 2}>${inline(heading[2])}</h${heading[1].length + 2}>`);
+        continue;
+      }
+      if (isTableRow(line) && i + 1 < lines.length && isTableRule(lines[i + 1])) {
+        flush();
+        const head = cells(line).map((c) => `<th>${c}</th>`).join("");
+        const rows = [];
+        i += 2;
+        while (i < lines.length && isTableRow(lines[i])) {
+          rows.push(`<tr>${cells(lines[i]).map((c) => `<td>${c}</td>`).join("")}</tr>`);
+          i++;
+        }
+        i--;
+        out.push(`<div class="table"><table><thead><tr>${head}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`);
+        continue;
+      }
+      const item = /^\s{0,3}([-*+]|\d{1,3}[.)])\s+(.+)$/.exec(line);
+      if (item) {
+        flush();
+        const ordered = /\d/.test(item[1]);
+        const items = [];
+        while (i < lines.length) {
+          const next = /^\s{0,3}([-*+]|\d{1,3}[.)])\s+(.+)$/.exec(lines[i]);
+          if (next && /\d/.test(next[1]) === ordered) { items.push(inline(next[2])); i++; continue; }
+          if (lines[i].trim() && /^\s{2,}\S/.test(lines[i]) && items.length) {
+            items[items.length - 1] += "<br>" + inline(lines[i].trim());   // a wrapped item
+            i++;
+            continue;
+          }
+          break;
+        }
+        i--;
+        const start = ordered ? Number.parseInt(item[1], 10) : 1;
+        const tag = ordered ? "ol" : "ul";
+        const attr = ordered && start !== 1 ? ` start="${start}"` : "";
+        out.push(`<${tag}${attr}>${items.map((x) => `<li>${x}</li>`).join("")}</${tag}>`);
+        continue;
+      }
+      paragraph.push(line);
+    }
+    flush();
+    return out.join("");
+  }
+
   function render(text) {
     const parts = escapeHtml(text).split(/```/);
     return parts.map((part, i) => {
@@ -143,15 +225,20 @@
         const code = part.replace(/^[\w+-]*\n/, "");
         return `<div class="code"><pre><code>${code.replace(/\n$/, "")}</code></pre></div>`;
       }
-      return part.split(/\n{2,}/).filter((p) => p.trim()).map((p) => {
-        const inline = p
-          .replace(/`([^`\n]+)`/g, "<code>$1</code>")
-          .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-          .replace(/\n/g, "<br>");
-        return `<p>${inline}</p>`;
-      }).join("");
+      return blocks(part);
     }).join("");
   }
+
+  // A link in a reply opens in the user's browser: navigating the window itself would replace
+  // the whole app with the page.
+  document.addEventListener("click", (e) => {
+    const link = e.target.closest && e.target.closest("a.link");
+    if (!link) return;
+    e.preventDefault();
+    const url = link.getAttribute("href");
+    if (live()) call("open_link", url);
+    else window.open(url, "_blank", "noopener");
+  });
 
   // ------------------------------------------------------------------- copy
   const COPY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h11a2 2 0 0 1 2 2v11h-2V5H8V3Zm-3 4h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Zm0 2v10h10V9H5Z"/></svg>';

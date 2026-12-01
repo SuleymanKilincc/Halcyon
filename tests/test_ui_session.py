@@ -242,7 +242,8 @@ def test_the_page_sees_only_the_calls_it_needs():
     """pywebview exposes every public attribute to the page and walks into it."""
     public = {name for name in vars(Bridge()) if not name.startswith("_")} |              {name for name in dir(Bridge) if not name.startswith("_")}
     assert public == {"ready", "send", "mic", "emit", "chats", "new_chat", "open_chat", "rename_chat",
-                      "pin_chat", "delete_chat", "settings", "stop"}
+                      "pin_chat", "delete_chat", "settings", "stop",
+                      "open_link"}
 
 
 def test_the_window_opens_the_page_by_a_plain_file_address():
@@ -401,3 +402,14 @@ def test_the_session_connects_the_tool_reports_once_the_model_is_loaded():
     assistant = Assistant(llm=llm, handler=answer, controller=FakeController())
     Session(events.append, build=lambda: assistant).start().join(2)
     assert llm.on_tool is not None
+
+
+def test_links_in_a_reply_open_in_the_browser_only_when_they_are_web_addresses():
+    from ui.app import open_in_browser
+
+    opened = []
+    for url in ["https://docs.python.org/3/", "http://example.com/a?b=1"]:
+        open_in_browser(url, lambda u: opened.append(u) or True)
+    for url in ["file:///C:/Windows/System32/cmd.exe", "javascript:alert(1)", "ftp://x.org", "https://", "", None]:
+        assert open_in_browser(url, lambda u: opened.append(u) or True) is False
+    assert opened == ["https://docs.python.org/3/", "http://example.com/a?b=1"]
