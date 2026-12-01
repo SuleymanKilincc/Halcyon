@@ -364,7 +364,11 @@ class CancellableLLM(FakeLLM):
         self.on_tool = None
 
     def cancel(self):
+        self.cancels = getattr(self, "cancels", 0) + 1
         self.cancelled.set()
+
+    def clear_cancel(self):
+        self.cancelled.clear()
 
 
 def test_the_stop_button_ends_a_typed_reply_and_says_so():
@@ -380,12 +384,37 @@ def test_the_stop_button_ends_a_typed_reply_and_says_so():
     wait_for(events, "delta")
     assert session.stop()
     wait_for(events, "assistant_done")
-    assert assistant.llm.cancelled.is_set()
-    done = [e for e in events if e["type"] == "assistant_done"][-1]
+    assert assistant.llm.cancels == 1
+    done =[e for e in events if e["type"] == "assistant_done"][-1]
     assert done["status"] == "stopped"
     assert len([e for e in events if e["type"] == "delta"]) < 4
     time.sleep(0.05)
     assert session.send_text("again")                        # the window is free again
+
+
+def test_a_stop_pressed_while_the_reply_starts_is_not_forgotten():
+    """Found in review: the flag was reset on the worker, after the stop button was already live."""
+    events = []
+
+    def slow_page(event):
+        if event["type"] == "user":
+            time.sleep(0.2)              # the worker is still telling the page about the question
+        events.append(event)
+
+    def honest_answer(transcript):       # like the model: a stop before it starts means no reply
+        if not llm.cancelled.is_set():
+            yield "a whole reply"
+
+    llm = CancellableLLM()
+    assistant = Assistant(llm=llm, handler=honest_answer, controller=FakeController())
+    session = Session(slow_page, build=lambda: assistant)
+    session.start().join(2)
+    assert session.send_text("hello")
+    assert session.stop()
+    wait_for(events, "assistant_done")
+    assert [e for e in events if e["type"] == "assistant_done"][-1]["status"] == "stopped"
+    assert not [e for e in events if e["type"] == "delta"]
+    assert not llm.cancelled.is_set()    # forgotten once the turn ended: the next one is not stopped
 
 
 def test_the_page_hears_which_tool_the_reply_is_using():
@@ -415,3 +444,17 @@ def test_links_in_a_reply_open_in_the_browser_only_when_they_are_web_addresses()
     for url in ["file:///C:/Windows/System32/cmd.exe", "javascript:alert(1)", "ftp://x.org", "https://", "", None]:
         assert open_in_browser(url, lambda u: opened.append(u) or True) is False
     assert opened == ["https://docs.python.org/3/", "http://example.com/a?b=1"]
+
+
+def test_the_chats_folder_opens_in_the_file_manager_of_each_system():
+    from ui.app import show_folder
+
+    ran = []
+    assert show_folder("/home/u/.local/share/halcyon", "linux", ran.append)
+    assert show_folder("/Users/u/halcyon", "darwin", ran.append)
+    assert ran == [["xdg-open", "/home/u/.local/share/halcyon"], ["open", "/Users/u/halcyon"]]
+
+    def missing(command):
+        raise FileNotFoundError(command[0])
+
+    assert show_folder("/srv/halcyon", "linux", missing) is False     # no file manager installed

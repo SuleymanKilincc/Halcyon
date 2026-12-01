@@ -696,3 +696,94 @@ def test_a_failing_activity_report_does_not_stop_the_tool():
     llm = make_llm([[tool_call("shout", word="hi")], [text("HI.")]], tools=[shout])
     llm.on_tool = broken
     assert "".join(llm.stream("shout hi")) == "HI."
+
+
+# ------------------------------------------------------------- the stop button, from review of #8
+
+def test_a_stop_ends_the_reply_while_the_model_sends_nothing():
+    """A model still loading sends nothing for seconds; the stop must not wait for its next chunk."""
+    import threading
+    import time
+
+    release, closed = threading.Event(), threading.Event()
+
+    def stalled():
+        try:
+            yield text("Thinking")
+            release.wait(5)              # the model goes quiet
+            yield text(" never shown")
+        finally:
+            closed.set()
+
+    llm = make_llm([])
+    llm._client.chat = lambda **payload: stalled()
+    shown = []
+    started = time.perf_counter()
+    for delta in llm.stream("hello"):
+        shown.append(delta)
+        threading.Timer(0.1, llm.cancel).start()
+    took = time.perf_counter() - started
+    release.set()
+    assert shown == ["Thinking"] and took < 1.0
+    assert llm._history[-1] == {"role": "assistant", "content": "Thinking"}
+    assert closed.wait(2)                # the stream is still closed, so Ollama stops generating
+
+
+def test_a_stop_pressed_before_the_reply_starts_is_kept():
+    llm = make_llm([[text("never asked for")]])
+    llm.cancel()
+    assert "".join(llm.stream("hello")) == ""
+    assert llm._client.requests == [] and llm._history == []   # not left as an unanswered question
+    assert not llm._cancel.is_set()                              # and forgotten once the turn ended
+
+
+def test_a_stop_between_two_tool_calls_runs_neither_the_rest_nor_another_round():
+    ran = []
+
+    @tool
+    def note(word: str) -> str:
+        """Note a word."""
+        ran.append(word)
+        return word
+
+    two_calls = {"message": {"content": "", "tool_calls": [
+        {"function": {"name": "note", "arguments": {"word": "first"}}},
+        {"function": {"name": "note", "arguments": {"word": "second"}}}]}}
+    llm = make_llm([[two_calls], [text("never asked for")]], tools=[note])
+    llm.on_tool = lambda name, arguments: llm.cancel()
+    "".join(llm.stream("note two words"))
+    from core.llm import STOPPED_NOTE
+
+    assert ran == ["first"] and len(llm._client.requests) == 1
+    assert [m["content"] for m in llm._history if m["role"] == "tool"] == ["first", STOPPED_NOTE]
+
+
+def test_a_refused_read_is_not_shown_as_reading():
+    seen = []
+    llm = make_llm([[tool_call("search_web", query="x")],
+                    [tool_call("read_file", file_path="C:/Users/me/.ssh/id_rsa")], [text("ok")]],
+                   tools=[search_web, read_file])
+    llm.on_tool = lambda name, arguments: seen.append(name)
+    "".join(llm.stream("search for x"))
+    assert seen == ["search_web"]
+
+
+def test_tool_arguments_sent_as_a_json_string_are_shown_too():
+    seen = []
+    call = {"message": {"content": "", "tool_calls": [
+        {"function": {"name": "shout", "arguments": json.dumps({"word": "hi"})}}]}}
+    llm = make_llm([[call], [text("HI.")]], tools=[shout])
+    llm.on_tool = lambda name, arguments: seen.append((name, arguments))
+    assert "".join(llm.stream("shout hi")) == "HI."
+    assert seen == [("shout", {"word": "hi"})]
+
+
+def test_a_reader_that_stops_mid_reply_leaves_what_it_was_shown_in_the_history():
+    """A barge-in, or the window's stop, closes the reply after a chunk was shown."""
+    llm = make_llm([[text("One. "), text("Two.")], [text("Fine.")]])
+    reply = llm.stream("count")
+    assert next(reply) == "One. "
+    reply.close()
+    assert [m["role"] for m in llm._history] == ["user", "assistant"]
+    assert llm._history[-1]["content"] == "One. "
+    assert "".join(llm.stream("again")) == "Fine."

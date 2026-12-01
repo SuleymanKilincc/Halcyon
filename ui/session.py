@@ -202,6 +202,9 @@ class Session:
             if self._busy or self._voice is not None or self._mic_starting:
                 return False
             self._busy = True
+            # Reset here, with the turn claimed: reset on the worker it erased a stop pressed
+            # while the turn was starting (found in review).
+            self._stopping = False
         threading.Thread(target=self._answer_text, args=(text,), name="halcyon-ui-text", daemon=True).start()
         return True
 
@@ -216,11 +219,10 @@ class Session:
             self.emit({"type": "assistant_start"})
             transcript = Transcript(text=text, language=guess_language(text), language_probability=1.0,
                                     duration_ms=0, latency_ms=0)
-            self._stopping = False
             for delta in self.assistant.handler(transcript):
-                if self._stopping:
-                    break
-                if delta:
+                # Read to its end even after a stop: the model ends the reply itself within a
+                # moment, and records what was shown (breaking out could lose it, found in review).
+                if delta and not self._stopping:
                     self.emit({"type": "delta", "text": delta})
             self.emit({"type": "assistant_done", "status": "stopped" if self._stopping else self._status()})
         except Exception as exc:  # noqa: BLE001
@@ -229,7 +231,14 @@ class Session:
         finally:
             with self._lock:
                 self._busy = False
+                # A stop pressed as the reply ended must not stop the next one, typed or spoken.
+                self._clear_cancel()
             self.emit({"type": "state", "state": "listening" if self._voice is not None else "ready"})
+
+    def _clear_cancel(self) -> None:
+        clear = getattr(self.assistant.llm, "clear_cancel", None) if self.assistant else None
+        if clear is not None:
+            clear()
 
     # ----------------------------------------------------------------- voice
 
@@ -327,9 +336,10 @@ class Session:
             if not self._busy:
                 return False
             self._stopping = True
-        cancel = getattr(self.assistant.llm, "cancel", None) if self.assistant else None
-        if cancel is not None:
-            cancel()
+            # Under the lock, so it cannot land after the turn ended and stop the next one.
+            cancel = getattr(self.assistant.llm, "cancel", None) if self.assistant else None
+            if cancel is not None:
+                cancel()
         return True
 
     # Which argument says what a tool is working on, shown as "reading report.pdf".

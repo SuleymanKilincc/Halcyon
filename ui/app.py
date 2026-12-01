@@ -85,12 +85,9 @@ class Bridge:
     def open_data_folder(self) -> bool:
         """Show the folder the chats are kept in. Only that folder: the page cannot name another."""
         folder = self._data_folder
-        if not folder or not Path(folder).is_dir() or sys.platform != "win32":
+        if not folder or not Path(folder).is_dir():
             return False
-        import os
-
-        os.startfile(folder)  # noqa: S606 - a fixed folder of our own, not a path from the page
-        return True
+        return show_folder(folder)
 
     def new_chat(self) -> bool:
         return self._session.new_chat() if self._session else False
@@ -137,6 +134,25 @@ def open_in_browser(url: str, opener=None) -> bool:  # noqa: ANN001
 
         opener = webbrowser.open
     return bool(opener(url))
+
+
+def show_folder(folder: str, platform: str | None = None, run=None) -> bool:  # noqa: ANN001
+    """Open a folder in the system's file manager: Explorer, Finder, or xdg-open elsewhere."""
+    platform = platform or sys.platform
+    try:
+        if platform == "win32":
+            import os
+
+            (run or os.startfile)(folder)  # noqa: S606 - a fixed folder of our own, not from the page
+            return True
+        if run is None:
+            import subprocess
+
+            run = subprocess.Popen
+        run(["open" if platform == "darwin" else "xdg-open", folder])
+        return True
+    except OSError:
+        return False     # no file manager to open it with (a bare Linux, for one)
 
 
 def system_language() -> str:

@@ -765,8 +765,9 @@
 
   async function runSearch() {
     const query = search.value.trim();
-    if (!query) { found = null; renderChats(); return; }
+    // Counted for an empty box too, so a search still on its way cannot fill it again (review).
     const mine = ++searchSeq;
+    if (!query) { found = null; renderChats(); return; }
     const result = await call("search_chats", query);
     if (mine !== searchSeq) return;               // a newer search has started
     found = Array.isArray(result) ? result : [];
@@ -778,7 +779,14 @@
     searchTimer = setTimeout(runSearch, 150);
   });
   search.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { search.value = ""; runSearch(); search.blur(); }
+    if (e.key === "Escape") {
+      // Leaving the search is not "stop the reply" (found in review).
+      e.stopPropagation();
+      clearTimeout(searchTimer);
+      search.value = "";
+      runSearch();
+      search.blur();
+    }
   });
 
   // --------------------------------------------------------------- settings
@@ -879,6 +887,7 @@
       return true;
     },
     open_data_folder: () => false,
+    stop: () => demoStop(),
     rename_chat: (id, title) => demoEdit(id, (c) => { c.title = title; }),
     pin_chat: (id, pinned) => demoEdit(id, (c) => { c.pinned = pinned; }),
     delete_chat: (id) => {
@@ -914,20 +923,38 @@
     const answer = lang === "tr"
       ? "Bu bir **önizleme**: model bağlı değil. Gerçek pencereyi `python -m ui` ile aç."
       : "This is a **preview**: no model is connected. Open the real window with `python -m ui`.";
-    demoStore.messages[id].push({ role: "user", text, via: "text", status: "" },
-                                { role: "assistant", text: answer, via: "text", status: "" });
+    const reply = { role: "assistant", text: "", via: "text", status: "" };
+    demoStore.messages[id].push({ role: "user", text, via: "text", status: "" }, reply);
     const chat = demoStore.chats.find((c) => c.id === id);
     if (chat) chat.updated = Date.now() / 1000;
     const steps = [
-      { type: "user", text, via: "text" },
-      { type: "state", state: "thinking" },
-      { type: "assistant_start" },
+      () => receive({ type: "user", text, via: "text" }),
+      () => receive({ type: "state", state: "thinking" }),
+      () => receive({ type: "assistant_start" }),
     ];
-    answer.split(/(?<= )/).forEach((w) => steps.push({ type: "delta", text: w }));
-    steps.push({ type: "assistant_done", status: "mode: general | request: chat tier 0" }, { type: "state", state: "ready" });
-    steps.forEach((e, i) => setTimeout(() => receive(e), 60 * i));
-    setTimeout(demoChats, 60 * steps.length);
+    answer.split(/(?<= )/).forEach((w) => steps.push(() => { reply.text += w; receive({ type: "delta", text: w }); }));
+    steps.push(() => demoFinish("mode: general | request: chat tier 0"));
+    demoReplying = { reply };
+    demoTimers = steps.map((step, i) => setTimeout(step, 60 * i));
   }
+
+  // The stop button in the preview: the rest of the scheduled reply is dropped, the part shown stays.
+  let demoTimers = [];
+  let demoReplying = null;
+
+  function demoFinish(status) {
+    if (!demoReplying) return false;
+    demoTimers.forEach(clearTimeout);
+    demoTimers = [];
+    demoReplying.reply.status = status;
+    demoReplying = null;
+    receive({ type: "assistant_done", status });
+    receive({ type: "state", state: "ready" });
+    demoChats();
+    return true;
+  }
+
+  function demoStop() { return demoFinish("stopped"); }
 
   function demo() {
     const tr = lang === "tr";
