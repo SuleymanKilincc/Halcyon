@@ -117,7 +117,17 @@ Other fixes from the same review:
 
 A file from before this change gets the column on first open: 3.1 s once, for 100 000 messages. The file grows by the size of the copy, about twice as large.
 
-**Found, not fixed yet.** Ollama reports less GPU memory than a loaded model holds: 5.3 GB for the 9B model, against about 6.2 GB measured. Restarted within five minutes, while the model is still loaded, the window therefore plans with about 0.9 GB that is not free and picks the 4B model. The second run above did exactly that. This is next in docs/PRODUCT.md.
+**A restart while the model is still loaded.** Ollama lists less GPU memory than unloading a model frees: it leaves out the runner process's own memory. Measured with `python -m bench.vram --overhead`:
+
+| Model | Listed by Ollama (8k) | Freed on the device | Not listed |
+|---|---|---|---|
+| qwen3.5:2b | 2.31 GB | 3.03 GB | 0.72 GB |
+| qwen3.5:4b | 3.13 GB | 3.81 GB | 0.68 GB |
+| qwen3.5:9b | 5.26 GB | 6.21 GB | 0.95 GB |
+
+At 16k the gaps were 0.77, 0.66 and 0.98 GB. The planner now adds the lower figure per model (0.65 GB for a model not measured).
+
+Reproduced before the fix: a cold start saw 7.07 GB free and chose `gpu-9b-8k`. A restart with the 9B still loaded saw 6.10 GB and chose `gpu-9b-8k-small`. After the fix it sees 7.05 GB and chooses `gpu-9b-8k`, like a cold start. The 4B seen in the second window run above did not come back in this reproduction. That run had other differences, so its exact cause is not established.
 
 **Not yet:**
 

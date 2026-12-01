@@ -158,6 +158,31 @@ def test_an_unreachable_ollama_counts_as_zero():
     assert ollama_resident_gib("http://127.0.0.1:9", timeout=0.5) == 0.0
 
 
+def test_unloading_a_model_also_frees_its_runner():
+    from core.vram import RUNNER_DEFAULT_GIB, RUNNER_GIB, ollama_reclaimable_gib, reclaimable_vram_gib
+
+    payload = {"models": [{"name": "qwen3.5:9b", "size_vram": 5 * 2**30},
+                          {"name": "someone-else:7b", "size_vram": 2**30},
+                          {"name": "on-the-cpu:1b", "size_vram": 0}]}       # no runner on the GPU
+    assert reclaimable_vram_gib(payload) == pytest.approx(6 + RUNNER_GIB["qwen3.5:9b"] + RUNNER_DEFAULT_GIB)
+    assert reclaimable_vram_gib({}) == 0.0
+    assert ollama_reclaimable_gib("http://127.0.0.1:9", timeout=0.5) == 0.0
+
+
+def test_a_restart_while_the_9b_is_loaded_plans_like_a_cold_start():
+    """
+    Measured on the 8 GB card: 7.07 GiB free cold; with the 9B still loaded, 0.87 free and
+    5.26 listed by Ollama. Counting only the listed size gave 6.13 and the small Whisper.
+    """
+    from core.vram import reclaimable_vram_gib
+
+    installed = {"qwen3.5:2b", "qwen3.5:4b", "qwen3.5:9b"}
+    cold, _ = choose(7.07, installed, TYPING_LADDER)
+    loaded = {"models": [{"name": "qwen3.5:9b", "size_vram": int(5.26 * 2**30)}]}
+    warm, _ = choose(0.87 + reclaimable_vram_gib(loaded), installed, TYPING_LADDER)
+    assert warm == cold and cold.name == "gpu-9b-8k"
+
+
 # ------------------------------------------------- the window: typing first
 
 from core.vram import TYPING_LADDER, speech_model_now  # noqa: E402
