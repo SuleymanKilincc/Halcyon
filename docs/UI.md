@@ -2,8 +2,11 @@
 
 `python -m ui` (or `start_halcyon_gui.bat`) opens Halcyon in a desktop window. It has:
 
-- the conversation, with a copy button on every message and every code block;
-- the saved chats on the left, which you can open, rename, pin and delete;
+- the conversation, drawn from the Markdown models write (headings, lists, tables, code, links), with a copy button on every message and every code block;
+- the tools a reply uses, shown above it as it works ("Reading report.pdf", "Searching the web for ...");
+- a stop button in place of the send button while a reply is written;
+- the saved chats on the left, which you can search, open, rename, pin and delete;
+- settings (the gear, or Ctrl+,): where chats are kept, delete them all, the model, the shortcuts;
 - a live status: loading, ready, listening, thinking or speaking;
 - a message box and a microphone button.
 
@@ -79,6 +82,17 @@ The direction is a workspace in the spirit of Claude Code and Cursor, with Halcy
 - `python -m ui --demo` had never worked. WebView2 read `index.html?demo=1` as a file name and showed "File not found". The page is now opened by a plain file address and asks the bridge for its settings.
 
 **Without a model.** `python -m ui --demo`, or the page opened in a browser, plays sample chats with no model, for design work. Every control works there: open, new chat, rename, pin, delete, copy, language, and the narrow layout.
+
+**Second round in the real window** (1 December 2026), with the history in a temporary folder:
+
+- **Tool activity.** A question about README.md showed "Okunuyor: README.md" above the reply as the file was read.
+- **Stop.** A long answer was stopped mid-sentence. The window was free 0.3 s after the click, said "durduruldu", and saved the part it had written, marked as stopped. The next question was answered 2.5 s later, so no abandoned generation was left in the queue.
+- **Search.** Search found the chat by a word in a message.
+- **Markdown.** A list in the reply was drawn as a list.
+
+**Ollama 0.40 stops an abandoned stream.** Measured before building the stop button: a 1500-token generation takes 27 s. A one-token request sent right after abandoning such a stream waited 4.4 s, so most of the generation was not run.
+
+**Found, not fixed yet.** Ollama reports less GPU memory than a loaded model holds: 5.3 GB for the 9B model, against about 6.2 GB measured. Restarted within five minutes, while the model is still loaded, the window therefore plans with about 0.9 GB that is not free and picks the 4B model. The second run above did exactly that. This is next in docs/PRODUCT.md.
 
 **Not yet:**
 

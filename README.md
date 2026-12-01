@@ -142,7 +142,7 @@ pip install -r requirements-test.txt
 pytest
 ```
 
-540 tests, about fifteen seconds, and **no microphone, GPU or Ollama server required**: the hardware and the model server are replaced by fakes, so what gets tested is the project's own logic — sentence splitting, profile selection, the VRAM planner (including what it would choose for cards from 4 to 32 GB), the spill-and-step-down loop, the end-of-speech state machine, the tool-calling loop and conversation memory, and the mode rules and switching conversation. They run on every push on Ubuntu and Windows via GitHub Actions.
+555 tests, about fifteen seconds, and **no microphone, GPU or Ollama server required**: the hardware and the model server are replaced by fakes, so what gets tested is the project's own logic — sentence splitting, profile selection, the VRAM planner (including what it would choose for cards from 4 to 32 GB), the spill-and-step-down loop, the end-of-speech state machine, the tool-calling loop and conversation memory, and the mode rules and switching conversation. They run on every push on Ubuntu and Windows via GitHub Actions.
 
 The tests were checked by deliberately breaking the code: a one-character change to a threshold, and reverting a past bug fix, each turned exactly the right test red.
 
@@ -179,7 +179,7 @@ Stated plainly, because they matter if you try it:
 
 ## Roadmap
 
-Ordered by what unlocks the most next. Nothing here is promised for a date; items move up when the one before them is measured and tested.
+Ordered by what unlocks the most next. Nothing here is promised for a date; items move up when the one before them is measured and tested. Where this is going as a product (the market, who would pay, licences to sort out first) is in [docs/PRODUCT.md](docs/PRODUCT.md).
 
 **Next**
 - [ ] **Wake word** ("Hey Halcyon") so it only listens when addressed. Removes the accidental replies to side conversations and to speech-model phantoms. Needs a dedicated audio detector: the recogniser writes the name correctly only 10 times in 12, even with a hint ([measured](docs/VOICE.md#can-the-recogniser-write-the-name)).
@@ -194,7 +194,7 @@ Ordered by what unlocks the most next. Nothing here is promised for a date; item
 - [ ] **Speaker verification:** react to the owner's voice only.
 - [ ] **More natural voice.** XTTS-v2 is ruled out (non-commercial license); Chatterbox Multilingual (MIT, lists Turkish) is the candidate to evaluate against the 8 GB budget.
 - [ ] **Better Turkish on battery mode**, where the small recognition model is weakest.
-- [ ] **Desktop UI** on the new voice pipeline.
+- [x] **Desktop UI** on the new voice pipeline: saved and searchable chats, stop, tool activity, settings ([docs/UI.md](docs/UI.md)).
 
 **Later**
 - [ ] **Screen understanding** — the model already supports vision.
