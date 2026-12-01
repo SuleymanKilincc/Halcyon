@@ -170,24 +170,40 @@ def step_down(current: Plan, installed: set[str] | None = None,
     """
     if ladder is None:
         ladder = LADDER if current in LADDER else TYPING_LADDER
+    # The window loads no Whisper at start, so only the language model can have spilled: a
+    # step must make it smaller. Stepping from 9b-8k to 9b-8k-small reloaded the same model to
+    # spill again (found in review). The voice ladder keeps its rule, where a smaller Whisper
+    # is a step too.
+    typing = ladder is TYPING_LADDER
+
+    def size(plan: Plan) -> float:
+        return LLM_GIB[plan.llm_model][plan.num_ctx] if typing else plan.needed_gib
+
     for plan in ladder[ladder.index(current) + 1:]:
         # Down means less memory: in the typing ladder the small-Whisper rungs of a model come
         # after its 8k rung but can need more (a 32k context), which would spill again.
-        if plan.needed_gib < current.needed_gib and (installed is None or plan.llm_model in installed):
+        if size(plan) < size(current) and (installed is None or plan.llm_model in installed):
             return plan
     return None
 
 
-def speech_model_now(planned: str, free_gib: float | None) -> str:
+def speech_model_now(planned: str, free_gib: float | None, llm_need_gib: float | None = 0.0,
+                     resident_gib: float = 0.0) -> str:
     """
-    The Whisper to load when the microphone is pressed, beside a language model that is already
-    loaded: the large one when it fits in what is free right now, otherwise the one planned.
-    Free memory that cannot be read keeps the plan.
+    The Whisper to load when the microphone is pressed: the large one when it fits in what is
+    free right now beside the language model, otherwise the one planned.
+
+    The language model may not be in memory at that moment: Ollama unloads a model after five
+    idle minutes, and the free memory then includes the room it needs to come back, which the
+    first spoken word does (found in review). So what it still needs beyond what Ollama holds
+    (`resident_gib`) is set aside first. A size that is not known, or free memory that cannot be
+    read, keeps the plan.
     """
     large = "large-v3-turbo"
-    if planned == large or free_gib is None:
+    if planned == large or free_gib is None or llm_need_gib is None:
         return planned
-    return large if WHISPER_GIB[large] + HEADROOM_GIB <= free_gib else planned
+    room = free_gib - max(0.0, llm_need_gib - resident_gib)
+    return large if WHISPER_GIB[large] + HEADROOM_GIB <= room else planned
 
 
 def query_free_vram_gib() -> tuple[float, float] | None:

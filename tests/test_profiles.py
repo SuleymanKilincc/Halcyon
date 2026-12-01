@@ -128,3 +128,9 @@ def test_the_window_plans_for_typing_first():
     typed = resolve(gpu(8.0, 6.7), installed=installed, typing=True)
     assert typed.name == "gpu-9b-8k-small"
     assert (typed.llm_model, typed.stt_model, typed.stt_device) == ("qwen3.5:9b", "small", "cuda")
+
+
+def test_a_typing_plan_can_be_forced_by_name():
+    """Found in review of #7: HALCYON_PROFILE=gpu-9b-8k-small was rejected as unknown."""
+    profile = resolve(gpu(8.0, 6.7), override="gpu-9b-8k-small")
+    assert (profile.llm_model, profile.stt_model) == ("qwen3.5:9b", "small")

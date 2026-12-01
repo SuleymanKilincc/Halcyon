@@ -63,7 +63,7 @@ def build_assistant() -> Assistant:
     from core.llm import check_model_available, installed_models
     from core.profiles import apply_to_voice_settings, resolve
     from core.voice_tools import get_voice_tools
-    from core.vram import TYPING_LADDER, query_free_vram_gib, speech_model_now
+    from core.vram import LLM_GIB, TYPING_LADDER, ollama_resident_gib, query_free_vram_gib, speech_model_now
     from voice.cli import make_llm_handler
     from voice.settings import DEFAULT
 
@@ -86,7 +86,10 @@ def build_assistant() -> Assistant:
         speech = profile.stt_model
         if profile.stt_device == "cuda":
             measured = query_free_vram_gib()
-            speech = speech_model_now(profile.stt_model, measured[0] if measured else None)
+            running = llm.profile          # the mode's model, which may be the deep one
+            need = LLM_GIB.get(running.llm_model, {}).get(running.llm_num_ctx)
+            speech = speech_model_now(profile.stt_model, measured[0] if measured else None,
+                                      llm_need_gib=need, resident_gib=ollama_resident_gib())
         describe["speech"] = speech
         settings = apply_to_voice_settings(replace(profile, stt_model=speech), DEFAULT, hardware)
         return VoiceLoop(voice_handler, settings, events)

@@ -191,11 +191,13 @@ def test_the_typing_ladder_keeps_every_voice_rung_in_order():
     assert all(p.name in PLANS_BY_NAME for p in TYPING_LADDER)
 
 
-def test_a_typing_plan_that_spills_steps_to_the_small_whisper_before_a_smaller_model():
+def test_a_typing_plan_that_spills_steps_to_a_smaller_language_model():
+    """Found in review of #7: 9b-8k -> 9b-8k-small reloaded the same model to spill again."""
     assert step_down(PLANS_BY_NAME["gpu-9b-16k"], QWEN, TYPING_LADDER).name == "gpu-9b-8k"
-    assert step_down(PLANS_BY_NAME["gpu-9b-8k"], QWEN, TYPING_LADDER).name == "gpu-9b-8k-small"
+    assert step_down(PLANS_BY_NAME["gpu-9b-8k"], QWEN, TYPING_LADDER).name == "gpu-4b-8k"
     assert step_down(PLANS_BY_NAME["gpu-9b-8k-small"], QWEN).name == "gpu-4b-8k"
     assert step_down(PLANS_BY_NAME["gpu-9b-16k"], QWEN).name == "gpu-9b-8k"        # voice: unchanged
+    assert step_down(PLANS_BY_NAME["gpu-4b-8k"]).name == "gpu-4b-8k-small"         # voice: unchanged
 
 
 @pytest.mark.parametrize("free, expected", [
@@ -209,3 +211,13 @@ def test_the_microphone_gets_the_large_whisper_only_when_it_fits_beside_the_load
 
 def test_a_plan_with_the_large_whisper_keeps_it():
     assert speech_model_now("large-v3-turbo", 0.1) == "large-v3-turbo"
+
+
+def test_the_microphone_after_an_idle_unload_keeps_room_for_the_model_to_come_back():
+    """Found in review of #7: Ollama unloads an idle model; its freed memory is not Whisper's."""
+    nine = LLM_GIB["qwen3.5:9b"][8192]
+    free_while_loaded, free_after_unload = 0.44, 0.44 + nine
+    assert speech_model_now("small", free_while_loaded, nine, resident_gib=nine) == "small"
+    assert speech_model_now("small", free_after_unload, nine, resident_gib=0.0) == "small"
+    assert speech_model_now("small", 3.0, nine, resident_gib=nine) == "large-v3-turbo"
+    assert speech_model_now("small", 3.0, None, resident_gib=nine) == "small"     # unknown model size

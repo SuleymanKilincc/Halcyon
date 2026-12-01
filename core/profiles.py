@@ -108,7 +108,8 @@ PERFORMANCE = profile_from_plan(PLANS_BY_NAME["gpu-9b-8k"])
 
 PROFILES: dict[str, Profile] = {
     BATTERY.name: BATTERY,
-    **{plan.name: profile_from_plan(plan) for plan in LADDER},
+    # Every plan, the window's typing ones included, so any can be forced by name (review).
+    **{plan.name: profile_from_plan(plan) for plan in TYPING_LADDER},
 }
 
 
