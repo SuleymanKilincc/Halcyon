@@ -44,7 +44,8 @@ CREATE TABLE IF NOT EXISTS messages (
     text     TEXT    NOT NULL,
     via      TEXT    NOT NULL DEFAULT 'text',
     status   TEXT    NOT NULL DEFAULT '',
-    created  REAL    NOT NULL
+    created  REAL    NOT NULL,
+    folded   TEXT    NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS messages_by_chat ON messages(chat_id, id);
 """
@@ -103,11 +104,25 @@ class History:
             self._db.row_factory = sqlite3.Row
             self._db.execute("PRAGMA foreign_keys = ON")
             self._db.execute("PRAGMA secure_delete = ON")
+            self._db.create_function("fold", 1, _fold, deterministic=True)
             self._db.executescript(SCHEMA)
+            self._add_folded()
             self._db.commit()
         except sqlite3.Error:
             self._db.close()        # a damaged file: nothing left open behind the error
             raise
+
+    def _add_folded(self) -> None:
+        """
+        A file from before search kept no matching copy of each message: add the column and fill
+        it once. The copy is what search reads, so it runs in SQLite, stops at its limit, and does
+        not fold the whole history again on every key (found in review: 2.6 s a search on 100 000
+        messages, measured).
+        """
+        columns = {row[1] for row in self._db.execute("PRAGMA table_info(messages)")}
+        if "folded" not in columns:
+            self._db.execute("ALTER TABLE messages ADD COLUMN folded TEXT NOT NULL DEFAULT ''")
+            self._db.execute("UPDATE messages SET folded = fold(text)")
 
     # ------------------------------------------------------------------ writing
 
@@ -123,8 +138,8 @@ class History:
         with self._lock, self._db:
             if self._db.execute("SELECT 1 FROM chats WHERE id = ?", (chat_id,)).fetchone() is None:
                 return False            # deleted while the reply was being written
-            self._db.execute("INSERT INTO messages (chat_id, role, text, via, status, created) "
-                             "VALUES (?, ?, ?, ?, ?, ?)", (chat_id, role, text, via, status, now))
+            self._db.execute("INSERT INTO messages (chat_id, role, text, via, status, created, folded) "
+                             "VALUES (?, ?, ?, ?, ?, ?, ?)", (chat_id, role, text, via, status, now, _fold(text)))
             self._db.execute("UPDATE chats SET updated = ? WHERE id = ?", (now, chat_id))
             return True
 
@@ -161,28 +176,23 @@ class History:
 
     def search(self, query: str, limit: int = 50) -> list[dict]:
         """
-        Chats whose title or any message contains the words, most recent first. Matching ignores
-        case for Turkish letters too (SQLite's own LIKE folds only A-Z), so the text is compared
-        in Python after a cheap SQL filter on what can be filtered.
+        Chats in which every word appears, in the title or in any message, most recent first.
+        Matching ignores case for Turkish letters too (SQLite's own LIKE folds only A-Z), so it
+        reads the folded copy each message is stored with, and titles folded as they are read.
         """
         words = [w for w in _fold(query).split() if w]
         if not words:
             return self.chats()
+        has_word = ("(instr(fold(c.title), ?) > 0 OR EXISTS (SELECT 1 FROM messages m "
+                    "WHERE m.chat_id = c.id AND instr(m.folded, ?) > 0))")
+        sql = ("SELECT c.id, c.title, c.pinned, c.updated FROM chats c WHERE "
+               + " AND ".join([has_word] * len(words))
+               + " ORDER BY c.pinned DESC, c.updated DESC, c.id DESC LIMIT ?")
+        params = [w for word in words for w in (word, word)] + [max(1, int(limit))]
         with self._lock:
-            rows = self._db.execute(
-                "SELECT c.id, c.title, c.pinned, c.updated, "
-                "c.title || ' ' || COALESCE(group_concat(m.text, ' '), '') AS body "
-                "FROM chats c LEFT JOIN messages m ON m.chat_id = c.id "
-                "GROUP BY c.id ORDER BY c.pinned DESC, c.updated DESC, c.id DESC").fetchall()
-        found = []
-        for r in rows:
-            body = _fold(r["body"])
-            if all(w in body for w in words):
-                found.append({"id": r["id"], "title": r["title"], "pinned": bool(r["pinned"]),
-                              "updated": r["updated"]})
-                if len(found) >= limit:
-                    break
-        return found
+            rows = self._db.execute(sql, params).fetchall()
+        return [{"id": r["id"], "title": r["title"], "pinned": bool(r["pinned"]), "updated": r["updated"]}
+                for r in rows]
 
     def exists(self, chat_id: int) -> bool:
         with self._lock:

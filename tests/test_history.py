@@ -408,6 +408,37 @@ def test_search_finds_words_in_titles_and_messages_ignoring_case_and_dotted_i(st
     assert len(store.search("   ")) == 3                              # no words: every chat
 
 
+def test_search_finds_words_spread_over_messages_and_a_renamed_title_and_stops_at_its_limit(store):
+    a = store.create("first")
+    store.add(a, "user", "Kedim nerede?")
+    store.add(a, "assistant", "Mutfakta, ILIK sütün yanında.")
+    store.rename(a, "Kayıp Kedi")
+    assert [c["id"] for c in store.search("kedim ılık")] == [a]       # two messages, one chat
+    assert [c["id"] for c in store.search("kayip")] == [a]            # the title as it is now
+    for i in range(5):
+        store.add(store.create(f"note {i}"), "user", "same words")
+    assert len(store.search("same words", limit=3)) == 3
+
+
+def test_a_history_file_from_before_search_is_upgraded_and_searchable(tmp_path):
+    """The first windows kept no folded copy of each message; their files must still be searched."""
+    import sqlite3
+
+    from ui import history as module
+
+    path = tmp_path / "history.db"
+    old = sqlite3.connect(path)
+    old.executescript(module.SCHEMA.replace(",\n    folded   TEXT    NOT NULL DEFAULT ''", ""))
+    old.execute("INSERT INTO chats (id, title, created, updated) VALUES (1, 'eski', 0, 0)")
+    old.execute("INSERT INTO messages (chat_id, role, text, created) VALUES (1, 'user', 'İSTANBUL hava', 0)")
+    old.commit()
+    assert "folded" not in {row[1] for row in old.execute("PRAGMA table_info(messages)")}
+    old.close()
+    history = History(path)
+    assert [c["id"] for c in history.search("istanbul")] == [1]
+    history.close()
+
+
 def test_delete_all_removes_every_chat_and_its_text_from_the_file(tmp_path):
     path = tmp_path / "history.db"
     history = History(path)

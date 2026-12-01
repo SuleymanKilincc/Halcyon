@@ -92,6 +92,31 @@ The direction is a workspace in the spirit of Claude Code and Cursor, with Halcy
 
 **Ollama 0.40 stops an abandoned stream.** Measured before building the stop button: a 1500-token generation takes 27 s. A one-token request sent right after abandoning such a stream waited 4.4 s, so most of the generation was not run.
 
+**Stop, after review of #8.** The reply is read on its own thread, so a stop no longer waits for the model's next chunk. Measured against Ollama with qwen3.5:9b:
+
+| Case | Before | After |
+|---|---|---|
+| Stop pressed 1 s into a cold model load | waited for the first token (~9 s load) | returned after 1.02 s |
+| Stop pressed 0.5 s into a long reply | at the next chunk | returned after 0.53 s, the shown text kept in the model's history |
+| Next question right after a stop | 2.5 s | 2.2 s |
+| First token of a warm reply | 0.13 s | 0.08 s (the extra thread costs nothing measurable) |
+
+Other fixes from the same review:
+
+- A stop pressed while the reply is still starting is kept. Before, it was erased, and the whole reply was then generated and saved as complete.
+- A stop between two tool calls runs neither the rest of the calls nor another round.
+- A file read refused after web content is not shown as "Reading".
+- Esc in the search box clears the search and no longer also stops the reply.
+
+**Search speed.** Each message is stored with a folded copy (lower case, every i alike). Search then runs in SQLite and stops at its limit; before, it folded the whole history in Python on every key. Worst case, a word found nowhere:
+
+| History | Before | After |
+|---|---|---|
+| 10 000 messages | 309 ms | 19 ms |
+| 100 000 messages | 2 634 ms | 189 ms |
+
+A file from before this change gets the column on first open: 3.1 s once, for 100 000 messages. The file grows by the size of the copy, about twice as large.
+
 **Found, not fixed yet.** Ollama reports less GPU memory than a loaded model holds: 5.3 GB for the 9B model, against about 6.2 GB measured. Restarted within five minutes, while the model is still loaded, the window therefore plans with about 0.9 GB that is not free and picks the 4B model. The second run above did exactly that. This is next in docs/PRODUCT.md.
 
 **Not yet:**
