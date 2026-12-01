@@ -373,6 +373,21 @@ class Session:
             self._switch(chat_id, self.history.messages(chat_id))
         return True
 
+    def search_chats(self, query: str) -> list[dict]:
+        return self.history.search(query) if self.history is not None else []
+
+    def delete_all_chats(self) -> bool:
+        """Delete every saved chat. Refused while a reply is written or the microphone is on."""
+        if self.history is None:
+            return False
+        with self._lock:
+            if not self._idle():
+                return False
+            self.history.delete_all()
+            self._switch(None, [])
+        self._send_chats()
+        return True
+
     def rename_chat(self, chat_id: int, title: str) -> bool:
         if self.history is None or not self.history.rename(chat_id, title):
             return False

@@ -243,7 +243,7 @@ def test_the_page_sees_only_the_calls_it_needs():
     public = {name for name in vars(Bridge()) if not name.startswith("_")} |              {name for name in dir(Bridge) if not name.startswith("_")}
     assert public == {"ready", "send", "mic", "emit", "chats", "new_chat", "open_chat", "rename_chat",
                       "pin_chat", "delete_chat", "settings", "stop",
-                      "open_link"}
+                      "open_link", "search_chats", "delete_all_chats", "open_data_folder"}
 
 
 def test_the_window_opens_the_page_by_a_plain_file_address():
@@ -255,8 +255,10 @@ def test_the_window_opens_the_page_by_a_plain_file_address():
 
 
 def test_the_page_gets_its_language_and_demo_setting_from_the_bridge():
-    assert Bridge(language="tr", demo=True).settings() == {"language": "tr", "demo": True}
-    assert Bridge().settings() == {"language": "en", "demo": False}
+    settings = Bridge(language="tr", demo=True, data_folder="D:/h").settings()
+    assert {k: settings[k] for k in ("language", "demo", "data_folder")} == {
+        "language": "tr", "demo": True, "data_folder": "D:/h"}
+    assert Bridge().settings()["language"] == "en" and Bridge().settings()["demo"] is False
 
 
 # ------------------------------------------------------------------ found in Qodo's review of #5

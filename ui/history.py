@@ -69,6 +69,16 @@ def _owner_only(path: Path, mode: int) -> None:
         os.chmod(path, mode)
 
 
+def _fold(text: str) -> str:
+    """
+    Text for matching: lower case, with every i (I, İ, ı, i) the same letter. Folding the Turkish
+    way (I to ı) would miss "I think" when searching "i think"; folding the English way misses
+    "ISTANBUL" for "istanbul". Treating them as one letter finds both.
+    """
+    text = (text or "").translate(str.maketrans({"İ": "i", "I": "i", "ı": "i"}))
+    return text.casefold()
+
+
 def title_from(text: str) -> str:
     """A chat's first title: its first message on one line, cut at a word."""
     line = " ".join(text.split())
@@ -134,6 +144,11 @@ class History:
         with self._lock, self._db:
             return self._db.execute("DELETE FROM chats WHERE id = ?", (chat_id,)).rowcount > 0
 
+    def delete_all(self) -> int:
+        """Every chat and message, overwritten on disk like a single delete. Returns how many chats."""
+        with self._lock, self._db:
+            return self._db.execute("DELETE FROM chats").rowcount
+
     # ------------------------------------------------------------------ reading
 
     def chats(self) -> list[dict]:
@@ -143,6 +158,31 @@ class History:
                                     "ORDER BY pinned DESC, updated DESC, id DESC").fetchall()
         return [{"id": r["id"], "title": r["title"], "pinned": bool(r["pinned"]), "updated": r["updated"]}
                 for r in rows]
+
+    def search(self, query: str, limit: int = 50) -> list[dict]:
+        """
+        Chats whose title or any message contains the words, most recent first. Matching ignores
+        case for Turkish letters too (SQLite's own LIKE folds only A-Z), so the text is compared
+        in Python after a cheap SQL filter on what can be filtered.
+        """
+        words = [w for w in _fold(query).split() if w]
+        if not words:
+            return self.chats()
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT c.id, c.title, c.pinned, c.updated, "
+                "c.title || ' ' || COALESCE(group_concat(m.text, ' '), '') AS body "
+                "FROM chats c LEFT JOIN messages m ON m.chat_id = c.id "
+                "GROUP BY c.id ORDER BY c.pinned DESC, c.updated DESC, c.id DESC").fetchall()
+        found = []
+        for r in rows:
+            body = _fold(r["body"])
+            if all(w in body for w in words):
+                found.append({"id": r["id"], "title": r["title"], "pinned": bool(r["pinned"]),
+                              "updated": r["updated"]})
+                if len(found) >= limit:
+                    break
+        return found
 
     def exists(self, chat_id: int) -> bool:
         with self._lock:

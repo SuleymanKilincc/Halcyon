@@ -390,3 +390,44 @@ def test_a_stopped_reply_is_kept_and_marked(store):
     session.emit({"type": "delta", "text": "one two"})
     session.emit({"type": "assistant_done", "status": "stopped"})
     assert store.messages(session.chat_id)[-1]["status"] == "stopped"
+
+
+# ---------------------------------------------------------------- search and delete all
+
+def test_search_finds_words_in_titles_and_messages_ignoring_case_and_dotted_i(store):
+    a = store.create("Asal sayılar")
+    store.add(a, "user", "İSTANBUL'da hava nasıl?")
+    b = store.create("Python dict")
+    store.add(b, "assistant", "I think a dict maps keys to values.")
+    store.create("Boş sohbet")
+    assert [c["id"] for c in store.search("istanbul")] == [a]
+    assert [c["id"] for c in store.search("ASAL")] == [a]
+    assert [c["id"] for c in store.search("i think")] == [b]
+    assert [c["id"] for c in store.search("dict values")] == [b]      # every word, anywhere
+    assert store.search("nowhere to be found") == []
+    assert len(store.search("   ")) == 3                              # no words: every chat
+
+
+def test_delete_all_removes_every_chat_and_its_text_from_the_file(tmp_path):
+    path = tmp_path / "history.db"
+    history = History(path)
+    for i in range(3):
+        chat = history.create(f"chat {i}")
+        history.add(chat, "user", f"secret-delete-all-{i} " * 30)
+    assert history.delete_all() == 3
+    assert history.chats() == []
+    history.close()
+    assert b"secret-delete-all" not in path.read_bytes()
+
+
+def test_delete_all_from_the_window_clears_the_screen_and_is_refused_while_busy(store):
+    session, events, assistant = make(store, handler=slow_answer)
+    exchange(session, events)
+    assert session.send_text("busy")
+    assert not session.delete_all_chats()
+    wait_for(events, "assistant_done", count=2)
+    time.sleep(0.05)
+    assert session.delete_all_chats()
+    assert store.chats() == [] and session.chat_id is None
+    assert events[-1] == {"type": "chats", "chats": []}
+    assert session.search_chats("anything") == []

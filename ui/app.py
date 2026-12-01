@@ -19,6 +19,7 @@ import threading
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parent / "web"
+__version__ = "0.3.0-dev"
 
 
 class Bridge:
@@ -28,8 +29,8 @@ class Bridge:
     window from the wrong thread). So the only public names are the page's calls and `emit`.
     """
 
-    def __init__(self, language: str = "en", demo: bool = False) -> None:
-        self._language, self._demo = language, demo
+    def __init__(self, language: str = "en", demo: bool = False, data_folder: str = "") -> None:
+        self._language, self._demo, self._data_folder = language, demo, data_folder
         self._window = None
         self._session = None
         self._ready = threading.Event()
@@ -43,7 +44,8 @@ class Bridge:
 
     def settings(self) -> dict:
         """What the page cannot read from its own address (see page_url): its language, and demo or not."""
-        return {"language": self._language, "demo": self._demo}
+        return {"language": self._language, "demo": self._demo, "data_folder": self._data_folder,
+                "version": __version__}
 
     def ready(self) -> bool:
         """The page has loaded and can draw events: send what came before it, in order."""
@@ -73,6 +75,22 @@ class Bridge:
 
     def chats(self) -> list:
         return self._session.chats() if self._session else []
+
+    def search_chats(self, query: str) -> list:
+        return self._session.search_chats(str(query or "")) if self._session else []
+
+    def delete_all_chats(self) -> bool:
+        return self._session.delete_all_chats() if self._session else False
+
+    def open_data_folder(self) -> bool:
+        """Show the folder the chats are kept in. Only that folder: the page cannot name another."""
+        folder = self._data_folder
+        if not folder or not Path(folder).is_dir() or sys.platform != "win32":
+            return False
+        import os
+
+        os.startfile(folder)  # noqa: S606 - a fixed folder of our own, not a path from the page
+        return True
 
     def new_chat(self) -> bool:
         return self._session.new_chat() if self._session else False
@@ -180,7 +198,7 @@ def main() -> int:
     from ui.history import default_path
     from ui.session import Session
 
-    bridge = Bridge(language=system_language(), demo=args.demo)
+    bridge = Bridge(language=system_language(), demo=args.demo, data_folder=str(default_path().parent))
     history, problem = (None, None) if args.demo or args.no_history else open_history()
     if problem:
         bridge.emit({"type": "error", "message": problem})    # shown once the page is ready

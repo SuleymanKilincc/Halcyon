@@ -28,6 +28,14 @@
       "history.off": "Chats are not being saved.",
       "copy": "Copy", "copied": "Copied", "copy.failed": "Could not copy",
       "stop": "Stop the reply", "stopped": "stopped",
+      "chats.search": "Search chats", "chats.none": "No chat contains that.",
+      "settings.title": "Settings", "settings.close": "Close", "settings.chats": "Chats",
+      "settings.folder": "Show the folder", "settings.deleteAll": "Delete all chats",
+      "settings.deleteSure": "Delete them all? Click again", "settings.deleted": "All chats were deleted.",
+      "settings.count": "{n} chats, kept only on this computer.", "settings.model": "Model",
+      "settings.keys": "Keyboard", "settings.version": "Halcyon {v} · MIT license · runs fully on this computer",
+      "key.send": "Send", "key.newline": "New line", "key.new": "New chat", "key.search": "Search chats",
+      "key.stop": "Stop the reply", "key.rename": "Rename the chat (in the list)", "key.settings": "Settings",
       "tool.read_file": "Reading", "tool.list_directory": "Looking in", "tool.search_files": "Searching files for",
       "tool.search_web": "Searching the web for", "tool.fetch_webpage": "Opening",
       "tool.get_system_stats": "Checking the system", "tool.other": "Using a tool",
@@ -55,6 +63,14 @@
       "history.off": "Sohbetler kaydedilmiyor.",
       "copy": "Kopyala", "copied": "Kopyalandı", "copy.failed": "Kopyalanamadı",
       "stop": "Cevabı durdur", "stopped": "durduruldu",
+      "chats.search": "Sohbetlerde ara", "chats.none": "Bunu içeren bir sohbet yok.",
+      "settings.title": "Ayarlar", "settings.close": "Kapat", "settings.chats": "Sohbetler",
+      "settings.folder": "Klasörü göster", "settings.deleteAll": "Tüm sohbetleri sil",
+      "settings.deleteSure": "Hepsi silinsin mi? Tekrar tıkla", "settings.deleted": "Tüm sohbetler silindi.",
+      "settings.count": "{n} sohbet, yalnızca bu bilgisayarda saklanıyor.", "settings.model": "Model",
+      "settings.keys": "Klavye", "settings.version": "Halcyon {v} · MIT lisansı · tamamen bu bilgisayarda çalışır",
+      "key.send": "Gönder", "key.newline": "Yeni satır", "key.new": "Yeni sohbet", "key.search": "Sohbetlerde ara",
+      "key.stop": "Cevabı durdur", "key.rename": "Sohbeti yeniden adlandır (listede)", "key.settings": "Ayarlar",
       "tool.read_file": "Okunuyor:", "tool.list_directory": "Klasöre bakılıyor:", "tool.search_files": "Dosyalarda aranıyor:",
       "tool.search_web": "Web'de aranıyor:", "tool.fetch_webpage": "Sayfa açılıyor:",
       "tool.get_system_stats": "Sistem durumuna bakılıyor", "tool.other": "Bir araç kullanılıyor:",
@@ -109,6 +125,8 @@
   let draft = null;         // what has been typed into its name so far
   let confirming = null;    // the chat asking "delete?"
   let historyOn = true;
+  let found = null;         // search results, or null when not searching
+  let windowSettings = {};  // from the bridge: data folder, version
 
   // ------------------------------------------------------------- language
   function applyLanguage() {
@@ -116,6 +134,7 @@
     document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
     document.querySelectorAll("[data-i18n-title]").forEach((el) => { el.title = t(el.dataset.i18nTitle); });
     document.querySelectorAll("[data-i18n-aria]").forEach((el) => { el.setAttribute("aria-label", t(el.dataset.i18nAria)); });
+    document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => { el.placeholder = t(el.dataset.i18nPlaceholder); });
     document.querySelectorAll(".lang button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.lang === lang ? "true" : "false"));
     $("privacy").textContent = historyOn ? t("history.local") : t("history.off");
     mode.textContent = t(`mode.${modeKey}`);
@@ -446,15 +465,16 @@
 
   function renderChats() {
     chatList.innerHTML = "";
-    if (!chats.length) {
+    const shown = found || chats;
+    if (!shown.length) {
       const empty = document.createElement("p");
       empty.className = "empty-list";
-      empty.textContent = historyOn ? t("chats.empty") : t("history.off");
+      empty.textContent = found ? t("chats.none") : historyOn ? t("chats.empty") : t("history.off");
       chatList.appendChild(empty);
       return;
     }
     let group = null;
-    chats.forEach((chat) => {
+    shown.forEach((chat) => {
       const g = groupOf(chat);
       if (g !== group) {
         group = g;
@@ -606,7 +626,7 @@
         break;
       case "chats":
         chats = event.chats || [];
-        renderChats();
+        if (search.value.trim()) runSearch(); else renderChats();
         break;
       case "chat":
         activeId = event.id;
@@ -738,6 +758,99 @@
     updateControls();
   });
 
+  // ----------------------------------------------------------------- search
+  const search = $("chat-search");
+  let searchTimer = 0;
+  let searchSeq = 0;
+
+  async function runSearch() {
+    const query = search.value.trim();
+    if (!query) { found = null; renderChats(); return; }
+    const mine = ++searchSeq;
+    const result = await call("search_chats", query);
+    if (mine !== searchSeq) return;               // a newer search has started
+    found = Array.isArray(result) ? result : [];
+    renderChats();
+  }
+
+  search.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(runSearch, 150);
+  });
+  search.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { search.value = ""; runSearch(); search.blur(); }
+  });
+
+  // --------------------------------------------------------------- settings
+  const dialog = $("settings");
+  const deleteAll = $("delete-all");
+  let deleteArmed = false;
+
+  function fillSettings() {
+    const folder = windowSettings.data_folder || "";
+    const note = $("settings-chats");
+    note.textContent = historyOn ? t("settings.count").replace("{n}", chats.length) : t("history.off");
+    if (historyOn && folder) {
+      const path = document.createElement("code");
+      path.className = "settings-path";
+      path.textContent = folder;
+      note.append(document.createElement("br"), path);
+    }
+    $("open-folder").hidden = !folder || !live();
+    deleteAll.hidden = !historyOn || !chats.length;
+    deleteArmed = false;
+    deleteAll.textContent = t("settings.deleteAll");
+    $("settings-model").textContent = meta.textContent || "-";
+    $("settings-version").textContent = t("settings.version").replace("{v}", windowSettings.version || "dev");
+    const keys = [["Enter", "key.send"], ["Shift+Enter", "key.newline"], ["Ctrl+N", "key.new"],
+      ["Ctrl+K", "key.search"], ["Esc", "key.stop"], ["F2", "key.rename"], ["Ctrl+,", "key.settings"]];
+    const list = $("settings-keys");
+    list.innerHTML = "";
+    keys.forEach(([key, what]) => {
+      const dt = document.createElement("dt");
+      const kbd = document.createElement("kbd");
+      kbd.textContent = key;
+      dt.appendChild(kbd);
+      const dd = document.createElement("dd");
+      dd.textContent = t(what);
+      list.append(dt, dd);
+    });
+  }
+
+  function openSettings() { fillSettings(); if (!dialog.open) dialog.showModal(); }
+
+  $("open-settings").addEventListener("click", openSettings);
+  $("close-settings").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });   // the backdrop
+  $("open-folder").addEventListener("click", () => call("open_data_folder"));
+  deleteAll.addEventListener("click", async () => {
+    // Two clicks: the first arms it and says so; the second deletes everything.
+    if (!deleteArmed) { deleteArmed = true; deleteAll.textContent = t("settings.deleteSure"); return; }
+    if (await call("delete_all_chats")) {
+      search.value = "";
+      found = null;
+      dialog.close();
+      addNote(t("settings.deleted"));
+    } else {
+      dialog.close();
+      addNote(t("busy.switch"));
+    }
+  });
+
+  // --------------------------------------------------------------- keyboard
+  document.addEventListener("keydown", (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === "n") { e.preventDefault(); $("new-chat").click(); }
+    else if (mod && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      if (narrow()) document.body.classList.add("side-open");
+      document.body.classList.remove("side-hidden");
+      search.focus();
+      search.select();
+    } else if (mod && e.key === ",") { e.preventDefault(); openSettings(); }
+    else if (e.key === "Escape" && send.classList.contains("stop") && !dialog.open) { e.preventDefault(); send.click(); }
+  });
+
   window.halcyon = { receive };
 
   // ------------------------------------------------------------------ demo
@@ -751,6 +864,21 @@
       receive({ type: "conversation", id, messages: demoStore.messages[id] });
       return true;
     },
+    search_chats: (q) => {
+      const words = q.toLocaleLowerCase("tr").split(/\s+/).filter(Boolean);
+      return demoStore.chats.filter((c) => {
+        const body = [c.title, ...(demoStore.messages[c.id] || []).map((m) => m.text)].join(" ").toLocaleLowerCase("tr");
+        return words.every((w) => body.includes(w));
+      });
+    },
+    delete_all_chats: () => {
+      demoStore.chats = [];
+      demoStore.messages = {};
+      receive({ type: "conversation", id: null, messages: [] });
+      demoChats();
+      return true;
+    },
+    open_data_folder: () => false,
     rename_chat: (id, title) => demoEdit(id, (c) => { c.title = title; }),
     pin_chat: (id, pinned) => demoEdit(id, (c) => { c.pinned = pinned; }),
     delete_chat: (id) => {
@@ -845,6 +973,7 @@
       applyLanguage();
     }
     if (settings.demo) demoMode = true;
+    windowSettings = settings;
     if (live()) api().ready(); else demo();
   }
   window.addEventListener("pywebviewready", begin);
