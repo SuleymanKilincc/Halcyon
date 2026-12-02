@@ -233,6 +233,46 @@ def resident_vram_gib(payload: dict) -> float:
     return sum(m.get("size_vram", 0) for m in payload.get("models", [])) / 2**30
 
 
+# GPU memory a loaded model's runner holds beyond the size Ollama lists for it (its CUDA context and
+# buffers), freed with the model. Measured with `python -m bench.vram --overhead` on the RTX 4060
+# Laptop, Ollama 0.40, at 8k and 16k context; the lower of the two is kept.
+RUNNER_GIB = {"qwen3.5:2b": 0.72, "qwen3.5:4b": 0.66, "qwen3.5:9b": 0.95}
+# Any other model: the smallest overhead measured, so an unknown one is not counted too generously.
+RUNNER_DEFAULT_GIB = 0.65
+
+
+def reclaimable_vram_gib(payload: dict) -> float:
+    """
+    GiB the models in an Ollama /api/ps reply would give back if unloaded: their listed size plus
+    their runner's own memory. Counting only the listed size made a restart within Ollama's five
+    idle minutes see 6.10 GiB free where a cold start saw 7.07, and plan the 9B with the small
+    Whisper instead of the large one (measured).
+    """
+    total = 0
+    for model in payload.get("models", []):
+        on_gpu = model.get("size_vram", 0)
+        if on_gpu:
+            total += on_gpu + RUNNER_GIB.get(model.get("name", ""), RUNNER_DEFAULT_GIB) * 2**30
+    return total / 2**30
+
+
+def _ollama_ps(base_url: str | None, timeout: float) -> dict | None:
+    host = base_url or os.getenv("OLLAMA_HOST") or "http://localhost:11434"
+    if "://" not in host:
+        host = "http://" + host
+    try:
+        with urllib.request.urlopen(host.rstrip("/") + "/api/ps", timeout=timeout) as reply:
+            return json.load(reply)
+    except Exception:  # noqa: BLE001 - Ollama not running is a normal case
+        return None
+
+
+def ollama_reclaimable_gib(base_url: str | None = None, timeout: float = 2.0) -> float:
+    """What unloading Ollama's idle models would free (see reclaimable_vram_gib), 0.0 if it cannot be asked."""
+    payload = _ollama_ps(base_url, timeout)
+    return reclaimable_vram_gib(payload) if payload else 0.0
+
+
 def ollama_resident_gib(base_url: str | None = None, timeout: float = 2.0) -> float:
     """
     GPU memory currently held by models Ollama has loaded, 0.0 if it cannot be asked.
@@ -242,12 +282,10 @@ def ollama_resident_gib(base_url: str | None = None, timeout: float = 2.0) -> fl
     for the same model and evicts idle models to make room for another. Counting
     it as unavailable made a restart within that window plan for the CPU. The
     placement check after loading is the safety net if this turns out optimistic.
+
+    This is the size Ollama lists, in the same units as LLM_GIB: right for "how much of the
+    language model is already in memory". For "how much would unloading free", the planner's
+    question, use ollama_reclaimable_gib.
     """
-    host = base_url or os.getenv("OLLAMA_HOST") or "http://localhost:11434"
-    if "://" not in host:
-        host = "http://" + host
-    try:
-        with urllib.request.urlopen(host.rstrip("/") + "/api/ps", timeout=timeout) as reply:
-            return resident_vram_gib(json.load(reply))
-    except Exception:  # noqa: BLE001 - Ollama not running is a normal case
-        return 0.0
+    payload = _ollama_ps(base_url, timeout)
+    return resident_vram_gib(payload) if payload else 0.0

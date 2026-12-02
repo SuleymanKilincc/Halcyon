@@ -19,6 +19,7 @@ import threading
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parent / "web"
+__version__ = "0.3.0-dev"
 
 
 class Bridge:
@@ -28,8 +29,8 @@ class Bridge:
     window from the wrong thread). So the only public names are the page's calls and `emit`.
     """
 
-    def __init__(self, language: str = "en", demo: bool = False) -> None:
-        self._language, self._demo = language, demo
+    def __init__(self, language: str = "en", demo: bool = False, data_folder: str = "") -> None:
+        self._language, self._demo, self._data_folder = language, demo, data_folder
         self._window = None
         self._session = None
         self._ready = threading.Event()
@@ -43,7 +44,8 @@ class Bridge:
 
     def settings(self) -> dict:
         """What the page cannot read from its own address (see page_url): its language, and demo or not."""
-        return {"language": self._language, "demo": self._demo}
+        return {"language": self._language, "demo": self._demo, "data_folder": self._data_folder,
+                "version": __version__}
 
     def ready(self) -> bool:
         """The page has loaded and can draw events: send what came before it, in order."""
@@ -64,8 +66,28 @@ class Bridge:
             return False
         return self._session.mic_on() if on else self._session.mic_off()
 
+    def stop(self) -> bool:
+        return self._session.stop() if self._session else False
+
+    def open_link(self, url: str) -> bool:
+        """A link in a reply, opened in the user's browser. Only web addresses: never a file or a script."""
+        return open_in_browser(url)
+
     def chats(self) -> list:
         return self._session.chats() if self._session else []
+
+    def search_chats(self, query: str) -> list:
+        return self._session.search_chats(str(query or "")) if self._session else []
+
+    def delete_all_chats(self) -> bool:
+        return self._session.delete_all_chats() if self._session else False
+
+    def open_data_folder(self) -> bool:
+        """Show the folder the chats are kept in. Only that folder: the page cannot name another."""
+        folder = self._data_folder
+        if not folder or not Path(folder).is_dir():
+            return False
+        return show_folder(folder)
 
     def new_chat(self) -> bool:
         return self._session.new_chat() if self._session else False
@@ -94,6 +116,43 @@ class Bridge:
     def _push(self, event: dict) -> None:
         if self._window is not None:
             self._window.evaluate_js(f"window.halcyon && window.halcyon.receive({json.dumps(event)})")
+
+
+def open_in_browser(url: str, opener=None) -> bool:  # noqa: ANN001
+    """
+    Open an http(s) address in the default browser. A reply is text from a model, and a model can
+    be made to write any link, so file:, javascript: and the rest are refused.
+    """
+    from urllib.parse import urlparse
+
+    url = str(url or "").strip()
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return False
+    if opener is None:
+        import webbrowser
+
+        opener = webbrowser.open
+    return bool(opener(url))
+
+
+def show_folder(folder: str, platform: str | None = None, run=None) -> bool:  # noqa: ANN001
+    """Open a folder in the system's file manager: Explorer, Finder, or xdg-open elsewhere."""
+    platform = platform or sys.platform
+    try:
+        if platform == "win32":
+            import os
+
+            (run or os.startfile)(folder)  # noqa: S606 - a fixed folder of our own, not from the page
+            return True
+        if run is None:
+            import subprocess
+
+            run = subprocess.Popen
+        run(["open" if platform == "darwin" else "xdg-open", folder])
+        return True
+    except OSError:
+        return False     # no file manager to open it with (a bare Linux, for one)
 
 
 def system_language() -> str:
@@ -155,7 +214,7 @@ def main() -> int:
     from ui.history import default_path
     from ui.session import Session
 
-    bridge = Bridge(language=system_language(), demo=args.demo)
+    bridge = Bridge(language=system_language(), demo=args.demo, data_folder=str(default_path().parent))
     history, problem = (None, None) if args.demo or args.no_history else open_history()
     if problem:
         bridge.emit({"type": "error", "message": problem})    # shown once the page is ready

@@ -381,3 +381,84 @@ def test_the_window_keeps_its_page_storage_and_lets_text_be_selected(tmp_path, m
     assert calls["window"]["text_select"] is True
     assert calls["start"]["private_mode"] is False
     assert calls["start"]["storage_path"].startswith(str(tmp_path))
+
+
+def test_a_stopped_reply_is_kept_and_marked(store):
+    session, events, _ = make(store, handler=answer)
+    session.emit({"type": "user", "text": "count", "via": "text"})
+    session.emit({"type": "assistant_start"})
+    session.emit({"type": "delta", "text": "one two"})
+    session.emit({"type": "assistant_done", "status": "stopped"})
+    assert store.messages(session.chat_id)[-1]["status"] == "stopped"
+
+
+# ---------------------------------------------------------------- search and delete all
+
+def test_search_finds_words_in_titles_and_messages_ignoring_case_and_dotted_i(store):
+    a = store.create("Asal sayılar")
+    store.add(a, "user", "İSTANBUL'da hava nasıl?")
+    b = store.create("Python dict")
+    store.add(b, "assistant", "I think a dict maps keys to values.")
+    store.create("Boş sohbet")
+    assert [c["id"] for c in store.search("istanbul")] == [a]
+    assert [c["id"] for c in store.search("ASAL")] == [a]
+    assert [c["id"] for c in store.search("i think")] == [b]
+    assert [c["id"] for c in store.search("dict values")] == [b]      # every word, anywhere
+    assert store.search("nowhere to be found") == []
+    assert len(store.search("   ")) == 3                              # no words: every chat
+
+
+def test_search_finds_words_spread_over_messages_and_a_renamed_title_and_stops_at_its_limit(store):
+    a = store.create("first")
+    store.add(a, "user", "Kedim nerede?")
+    store.add(a, "assistant", "Mutfakta, ILIK sütün yanında.")
+    store.rename(a, "Kayıp Kedi")
+    assert [c["id"] for c in store.search("kedim ılık")] == [a]       # two messages, one chat
+    assert [c["id"] for c in store.search("kayip")] == [a]            # the title as it is now
+    for i in range(5):
+        store.add(store.create(f"note {i}"), "user", "same words")
+    assert len(store.search("same words", limit=3)) == 3
+
+
+def test_a_history_file_from_before_search_is_upgraded_and_searchable(tmp_path):
+    """The first windows kept no folded copy of each message; their files must still be searched."""
+    import sqlite3
+
+    from ui import history as module
+
+    path = tmp_path / "history.db"
+    old = sqlite3.connect(path)
+    old.executescript(module.SCHEMA.replace(",\n    folded   TEXT    NOT NULL DEFAULT ''", ""))
+    old.execute("INSERT INTO chats (id, title, created, updated) VALUES (1, 'eski', 0, 0)")
+    old.execute("INSERT INTO messages (chat_id, role, text, created) VALUES (1, 'user', 'İSTANBUL hava', 0)")
+    old.commit()
+    assert "folded" not in {row[1] for row in old.execute("PRAGMA table_info(messages)")}
+    old.close()
+    history = History(path)
+    assert [c["id"] for c in history.search("istanbul")] == [1]
+    history.close()
+
+
+def test_delete_all_removes_every_chat_and_its_text_from_the_file(tmp_path):
+    path = tmp_path / "history.db"
+    history = History(path)
+    for i in range(3):
+        chat = history.create(f"chat {i}")
+        history.add(chat, "user", f"secret-delete-all-{i} " * 30)
+    assert history.delete_all() == 3
+    assert history.chats() == []
+    history.close()
+    assert b"secret-delete-all" not in path.read_bytes()
+
+
+def test_delete_all_from_the_window_clears_the_screen_and_is_refused_while_busy(store):
+    session, events, assistant = make(store, handler=slow_answer)
+    exchange(session, events)
+    assert session.send_text("busy")
+    assert not session.delete_all_chats()
+    wait_for(events, "assistant_done", count=2)
+    time.sleep(0.05)
+    assert session.delete_all_chats()
+    assert store.chats() == [] and session.chat_id is None
+    assert events[-1] == {"type": "chats", "chats": []}
+    assert session.search_chats("anything") == []

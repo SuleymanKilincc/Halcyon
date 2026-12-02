@@ -27,6 +27,18 @@
       "history.local": "Chats are kept only on this computer.",
       "history.off": "Chats are not being saved.",
       "copy": "Copy", "copied": "Copied", "copy.failed": "Could not copy",
+      "stop": "Stop the reply", "stopped": "stopped",
+      "chats.search": "Search chats", "chats.none": "No chat contains that.",
+      "settings.title": "Settings", "settings.close": "Close", "settings.chats": "Chats",
+      "settings.folder": "Show the folder", "settings.deleteAll": "Delete all chats",
+      "settings.deleteSure": "Delete them all? Click again", "settings.deleted": "All chats were deleted.",
+      "settings.count": "{n} chats, kept only on this computer.", "settings.model": "Model",
+      "settings.keys": "Keyboard", "settings.version": "Halcyon {v} · MIT license · runs fully on this computer",
+      "key.send": "Send", "key.newline": "New line", "key.new": "New chat", "key.search": "Search chats",
+      "key.stop": "Stop the reply", "key.rename": "Rename the chat (in the list)", "key.settings": "Settings",
+      "tool.read_file": "Reading", "tool.list_directory": "Looking in", "tool.search_files": "Searching files for",
+      "tool.search_web": "Searching the web for", "tool.fetch_webpage": "Opening",
+      "tool.get_system_stats": "Checking the system", "tool.other": "Using a tool",
     },
     tr: {
       "status.loading": "Yükleniyor", "status.ready": "Hazır", "status.listening": "Dinliyor",
@@ -50,6 +62,18 @@
       "history.local": "Sohbetler yalnızca bu bilgisayarda saklanır.",
       "history.off": "Sohbetler kaydedilmiyor.",
       "copy": "Kopyala", "copied": "Kopyalandı", "copy.failed": "Kopyalanamadı",
+      "stop": "Cevabı durdur", "stopped": "durduruldu",
+      "chats.search": "Sohbetlerde ara", "chats.none": "Bunu içeren bir sohbet yok.",
+      "settings.title": "Ayarlar", "settings.close": "Kapat", "settings.chats": "Sohbetler",
+      "settings.folder": "Klasörü göster", "settings.deleteAll": "Tüm sohbetleri sil",
+      "settings.deleteSure": "Hepsi silinsin mi? Tekrar tıkla", "settings.deleted": "Tüm sohbetler silindi.",
+      "settings.count": "{n} sohbet, yalnızca bu bilgisayarda saklanıyor.", "settings.model": "Model",
+      "settings.keys": "Klavye", "settings.version": "Halcyon {v} · MIT lisansı · tamamen bu bilgisayarda çalışır",
+      "key.send": "Gönder", "key.newline": "Yeni satır", "key.new": "Yeni sohbet", "key.search": "Sohbetlerde ara",
+      "key.stop": "Cevabı durdur", "key.rename": "Sohbeti yeniden adlandır (listede)", "key.settings": "Ayarlar",
+      "tool.read_file": "Okunuyor:", "tool.list_directory": "Klasöre bakılıyor:", "tool.search_files": "Dosyalarda aranıyor:",
+      "tool.search_web": "Web'de aranıyor:", "tool.fetch_webpage": "Sayfa açılıyor:",
+      "tool.get_system_stats": "Sistem durumuna bakılıyor", "tool.other": "Bir araç kullanılıyor:",
     },
   };
 
@@ -92,6 +116,8 @@
   let micOn = false;        // what the session says, not what was last clicked
   let micPending = false;   // a microphone request is on its way
   let sending = false;      // a message is on its way
+  let typing = false;       // a typed reply is being written (the send button is the stop button)
+  let stopping = false;     // the stop button was pressed
   let frame = 0;            // a render scheduled for the next frame
   let chats = [];           // [{id, title, pinned, updated}]
   let activeId = null;      // the saved chat on screen
@@ -99,6 +125,8 @@
   let draft = null;         // what has been typed into its name so far
   let confirming = null;    // the chat asking "delete?"
   let historyOn = true;
+  let found = null;         // search results, or null when not searching
+  let windowSettings = {};  // from the bridge: data folder, version
 
   // ------------------------------------------------------------- language
   function applyLanguage() {
@@ -106,6 +134,7 @@
     document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
     document.querySelectorAll("[data-i18n-title]").forEach((el) => { el.title = t(el.dataset.i18nTitle); });
     document.querySelectorAll("[data-i18n-aria]").forEach((el) => { el.setAttribute("aria-label", t(el.dataset.i18nAria)); });
+    document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => { el.placeholder = t(el.dataset.i18nPlaceholder); });
     document.querySelectorAll(".lang button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.lang === lang ? "true" : "false"));
     $("privacy").textContent = historyOn ? t("history.local") : t("history.off");
     mode.textContent = t(`mode.${modeKey}`);
@@ -124,8 +153,90 @@
     return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
 
-  // Code fences, inline code, bold, simple lists and paragraphs. Everything is escaped first:
-  // replies are text from a model, and a model can be made to write HTML.
+  // The Markdown a model writes: code fences, headings, lists, tables, inline code, bold, italic
+  // and links. Everything is escaped first: replies are text from a model, and a model can be
+  // made to write HTML. Only http(s) addresses become links, and they open in the browser
+  // (Bridge.open_link), never inside the window.
+  function inline(s) {
+    const codes = [];
+    s = s.replace(/`([^`\n]+)`/g, (m, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
+    // An address ends at a quote or a bracket, which arrive here escaped (&quot; &#39; &lt; &gt;).
+    const url = "https?:\\/\\/(?:(?!&quot;|&#39;|&lt;|&gt;)[^\\s)])+";
+    s = s
+      .replace(new RegExp(`\\[([^\\]\\n]+)\\]\\((${url})\\)`, "g"), '<a class="link" href="$2">$1</a>')
+      .replace(new RegExp(`(^|[\\s(])(${url})`, "g"), (m, pre, address) => {
+        const tail = /[.,;:!?]+$/.exec(address);           // a full stop after a link is not part of it
+        const clean = tail ? address.slice(0, -tail[0].length) : address;
+        return `${pre}<a class="link" href="${clean}">${clean}</a>${tail ? tail[0] : ""}`;
+      })
+      .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+      // Italic only when the asterisks hug a word: "2 * 3 * 4" is arithmetic, not emphasis.
+      .replace(/(^|[^*\w])\*(\S(?:[^*\n]*\S)?)\*(?!\w)/g, "$1<em>$2</em>");
+    return s.replace(/\u0000(\d+)\u0000/g, (m, i) => `<code>${codes[Number(i)]}</code>`);
+  }
+
+  const isTableRow = (line) => /^\s*\|.*\|\s*$/.test(line);
+  const isTableRule = (line) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line);
+  const cells = (line) => line.trim().replace(/^\||\|$/g, "").split("|").map((c) => inline(c.trim()));
+
+  function blocks(part) {
+    const lines = part.split("\n");
+    const out = [];
+    let paragraph = [];
+    const flush = () => {
+      if (paragraph.join("").trim()) out.push(`<p>${paragraph.map(inline).join("<br>")}</p>`);
+      paragraph = [];
+    };
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const heading = /^\s{0,3}(#{1,4})\s+(.+)$/.exec(line);
+      if (!line.trim()) { flush(); continue; }
+      if (heading) {
+        flush();
+        out.push(`<h${heading[1].length + 2}>${inline(heading[2])}</h${heading[1].length + 2}>`);
+        continue;
+      }
+      if (isTableRow(line) && i + 1 < lines.length && isTableRule(lines[i + 1])) {
+        flush();
+        const head = cells(line).map((c) => `<th>${c}</th>`).join("");
+        const rows = [];
+        i += 2;
+        while (i < lines.length && isTableRow(lines[i])) {
+          rows.push(`<tr>${cells(lines[i]).map((c) => `<td>${c}</td>`).join("")}</tr>`);
+          i++;
+        }
+        i--;
+        out.push(`<div class="table"><table><thead><tr>${head}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`);
+        continue;
+      }
+      const item = /^\s{0,3}([-*+]|\d{1,3}[.)])\s+(.+)$/.exec(line);
+      if (item) {
+        flush();
+        const ordered = /\d/.test(item[1]);
+        const items = [];
+        while (i < lines.length) {
+          const next = /^\s{0,3}([-*+]|\d{1,3}[.)])\s+(.+)$/.exec(lines[i]);
+          if (next && /\d/.test(next[1]) === ordered) { items.push(inline(next[2])); i++; continue; }
+          if (lines[i].trim() && /^\s{2,}\S/.test(lines[i]) && items.length) {
+            items[items.length - 1] += "<br>" + inline(lines[i].trim());   // a wrapped item
+            i++;
+            continue;
+          }
+          break;
+        }
+        i--;
+        const start = ordered ? Number.parseInt(item[1], 10) : 1;
+        const tag = ordered ? "ol" : "ul";
+        const attr = ordered && start !== 1 ? ` start="${start}"` : "";
+        out.push(`<${tag}${attr}>${items.map((x) => `<li>${x}</li>`).join("")}</${tag}>`);
+        continue;
+      }
+      paragraph.push(line);
+    }
+    flush();
+    return out.join("");
+  }
+
   function render(text) {
     const parts = escapeHtml(text).split(/```/);
     return parts.map((part, i) => {
@@ -133,15 +244,20 @@
         const code = part.replace(/^[\w+-]*\n/, "");
         return `<div class="code"><pre><code>${code.replace(/\n$/, "")}</code></pre></div>`;
       }
-      return part.split(/\n{2,}/).filter((p) => p.trim()).map((p) => {
-        const inline = p
-          .replace(/`([^`\n]+)`/g, "<code>$1</code>")
-          .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-          .replace(/\n/g, "<br>");
-        return `<p>${inline}</p>`;
-      }).join("");
+      return blocks(part);
     }).join("");
   }
+
+  // A link in a reply opens in the user's browser: navigating the window itself would replace
+  // the whole app with the page.
+  document.addEventListener("click", (e) => {
+    const link = e.target.closest && e.target.closest("a.link");
+    if (!link) return;
+    e.preventDefault();
+    const url = link.getAttribute("href");
+    if (live()) call("open_link", url);
+    else window.open(url, "_blank", "noopener");
+  });
 
   // ------------------------------------------------------------------- copy
   const COPY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h11a2 2 0 0 1 2 2v11h-2V5H8V3Zm-3 4h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Zm0 2v10h10V9H5Z"/></svg>';
@@ -249,12 +365,40 @@
     const ready = state !== "loading" && state !== "error";
     const busy = ["thinking", "transcribing", "speaking"].includes(state) && !micOn;
     input.disabled = !ready || micOn || busy;
-    send.disabled = input.disabled || sending || !input.value.trim();
+    // While a typed reply is written, the send button becomes the stop button.
+    const writing = typing && !micOn;
+    send.classList.toggle("stop", writing);
+    send.innerHTML = writing ? STOP_ICON : SEND_ICON;
+    send.title = writing ? t("stop") : t("send");
+    send.setAttribute("aria-label", send.title);
+    send.disabled = writing ? stopping : (input.disabled || sending || !input.value.trim());
     // Off while a typed reply is written: the voice loop would use the same model (review).
     mic.disabled = micPending || (!micOn && (!ready || busy));
     mic.setAttribute("aria-pressed", micOn ? "true" : "false");
     mic.title = micOn ? t("mic.off") : t("mic.on");
     input.placeholder = micOn ? t("input.voice") : t("input.placeholder");
+  }
+
+  const SEND_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6 3 10l12 2-12 2 .4 6.4Z"/></svg>';
+  const STOP_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>';
+
+  // What the reply is doing right now ("Reading report.pdf"), above the text it is writing.
+  // It stays afterwards as a short record of the steps, for this window only.
+  function showActivity(tool, detail) {
+    if (!current) { currentText = ""; current = addMessage("assistant", ""); current.classList.add("typing"); }
+    const wrap = current.parentElement;
+    let box = wrap.querySelector(".activity");
+    if (!box) {
+      box = document.createElement("div");
+      box.className = "activity";
+      wrap.insertBefore(box, current);
+    }
+    const label = TEXT[lang][`tool.${tool}`] || TEXT.en[`tool.${tool}`] ? t(`tool.${tool}`) : t("tool.other");
+    const line = document.createElement("div");
+    line.className = "activity-line";
+    line.textContent = detail ? `${label} ${detail}` : label;
+    box.appendChild(line);
+    scrollDown();
   }
 
   function addNote(text) {
@@ -285,6 +429,7 @@
       addMessage(m.role, m.text, m.via === "voice" ? t("via.voice") : "");
       if (m.status === "interrupted") addNote(t("interrupted"));
       if (m.status === "error") addNote(t("cut.error"));
+      if (m.status === "stopped") addNote(t("stopped"));
     });
     showWelcome(messages.length === 0);
     conversation.scrollTop = conversation.scrollHeight;
@@ -320,15 +465,16 @@
 
   function renderChats() {
     chatList.innerHTML = "";
-    if (!chats.length) {
+    const shown = found || chats;
+    if (!shown.length) {
       const empty = document.createElement("p");
       empty.className = "empty-list";
-      empty.textContent = historyOn ? t("chats.empty") : t("history.off");
+      empty.textContent = found ? t("chats.none") : historyOn ? t("chats.empty") : t("history.off");
       chatList.appendChild(empty);
       return;
     }
     let group = null;
-    chats.forEach((chat) => {
+    shown.forEach((chat) => {
       const g = groupOf(chat);
       if (g !== group) {
         group = g;
@@ -480,7 +626,7 @@
         break;
       case "chats":
         chats = event.chats || [];
-        renderChats();
+        if (search.value.trim()) runSearch(); else renderChats();
         break;
       case "chat":
         activeId = event.id;
@@ -492,6 +638,9 @@
         renderChats();
         break;
       case "user":
+        // Set here, not when send() returns: the reply can finish before that promise does,
+        // and the button would stay a stop button. Events arrive in order.
+        if (event.via !== "voice") { typing = true; updateControls(); }
         addMessage("user", event.text, event.via === "voice" ? t("via.voice") : "");
         break;
       case "assistant_start":
@@ -519,11 +668,18 @@
           if (!currentText.trim()) current.parentElement.remove();
         }
         current = null;
+        typing = false;
+        stopping = false;
+        updateControls();
         if (event.status === "interrupted") addNote(t("interrupted"));
+        else if (event.status === "stopped") addNote(t("stopped"));
         else if (event.status) {
           const match = /mode: (\w+)/.exec(event.status);
           if (match) { modeKey = match[1]; mode.textContent = t(`mode.${modeKey}`); }
         }
+        break;
+      case "activity":
+        showActivity(event.tool, event.detail);
         break;
       case "error": {
         const bubble = addMessage("assistant", event.message);
@@ -576,7 +732,12 @@
     updateControls();
   }
 
-  send.addEventListener("click", submit);
+  send.addEventListener("click", async () => {
+    if (!send.classList.contains("stop")) { submit(); return; }
+    stopping = true;
+    updateControls();
+    if (!(await call("stop"))) { stopping = false; updateControls(); }
+  });
   input.addEventListener("input", autosize);
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
@@ -597,6 +758,107 @@
     updateControls();
   });
 
+  // ----------------------------------------------------------------- search
+  const search = $("chat-search");
+  let searchTimer = 0;
+  let searchSeq = 0;
+
+  async function runSearch() {
+    const query = search.value.trim();
+    // Counted for an empty box too, so a search still on its way cannot fill it again (review).
+    const mine = ++searchSeq;
+    if (!query) { found = null; renderChats(); return; }
+    const result = await call("search_chats", query);
+    if (mine !== searchSeq) return;               // a newer search has started
+    found = Array.isArray(result) ? result : [];
+    renderChats();
+  }
+
+  search.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(runSearch, 150);
+  });
+  search.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      // Leaving the search is not "stop the reply" (found in review).
+      e.stopPropagation();
+      clearTimeout(searchTimer);
+      search.value = "";
+      runSearch();
+      search.blur();
+    }
+  });
+
+  // --------------------------------------------------------------- settings
+  const dialog = $("settings");
+  const deleteAll = $("delete-all");
+  let deleteArmed = false;
+
+  function fillSettings() {
+    const folder = windowSettings.data_folder || "";
+    const note = $("settings-chats");
+    note.textContent = historyOn ? t("settings.count").replace("{n}", chats.length) : t("history.off");
+    if (historyOn && folder) {
+      const path = document.createElement("code");
+      path.className = "settings-path";
+      path.textContent = folder;
+      note.append(document.createElement("br"), path);
+    }
+    $("open-folder").hidden = !folder || !live();
+    deleteAll.hidden = !historyOn || !chats.length;
+    deleteArmed = false;
+    deleteAll.textContent = t("settings.deleteAll");
+    $("settings-model").textContent = meta.textContent || "-";
+    $("settings-version").textContent = t("settings.version").replace("{v}", windowSettings.version || "dev");
+    const keys = [["Enter", "key.send"], ["Shift+Enter", "key.newline"], ["Ctrl+N", "key.new"],
+      ["Ctrl+K", "key.search"], ["Esc", "key.stop"], ["F2", "key.rename"], ["Ctrl+,", "key.settings"]];
+    const list = $("settings-keys");
+    list.innerHTML = "";
+    keys.forEach(([key, what]) => {
+      const dt = document.createElement("dt");
+      const kbd = document.createElement("kbd");
+      kbd.textContent = key;
+      dt.appendChild(kbd);
+      const dd = document.createElement("dd");
+      dd.textContent = t(what);
+      list.append(dt, dd);
+    });
+  }
+
+  function openSettings() { fillSettings(); if (!dialog.open) dialog.showModal(); }
+
+  $("open-settings").addEventListener("click", openSettings);
+  $("close-settings").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });   // the backdrop
+  $("open-folder").addEventListener("click", () => call("open_data_folder"));
+  deleteAll.addEventListener("click", async () => {
+    // Two clicks: the first arms it and says so; the second deletes everything.
+    if (!deleteArmed) { deleteArmed = true; deleteAll.textContent = t("settings.deleteSure"); return; }
+    if (await call("delete_all_chats")) {
+      search.value = "";
+      found = null;
+      dialog.close();
+      addNote(t("settings.deleted"));
+    } else {
+      dialog.close();
+      addNote(t("busy.switch"));
+    }
+  });
+
+  // --------------------------------------------------------------- keyboard
+  document.addEventListener("keydown", (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === "n") { e.preventDefault(); $("new-chat").click(); }
+    else if (mod && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      if (narrow()) document.body.classList.add("side-open");
+      document.body.classList.remove("side-hidden");
+      search.focus();
+      search.select();
+    } else if (mod && e.key === ",") { e.preventDefault(); openSettings(); }
+    else if (e.key === "Escape" && send.classList.contains("stop") && !dialog.open) { e.preventDefault(); send.click(); }
+  });
+
   window.halcyon = { receive };
 
   // ------------------------------------------------------------------ demo
@@ -610,6 +872,22 @@
       receive({ type: "conversation", id, messages: demoStore.messages[id] });
       return true;
     },
+    search_chats: (q) => {
+      const words = q.toLocaleLowerCase("tr").split(/\s+/).filter(Boolean);
+      return demoStore.chats.filter((c) => {
+        const body = [c.title, ...(demoStore.messages[c.id] || []).map((m) => m.text)].join(" ").toLocaleLowerCase("tr");
+        return words.every((w) => body.includes(w));
+      });
+    },
+    delete_all_chats: () => {
+      demoStore.chats = [];
+      demoStore.messages = {};
+      receive({ type: "conversation", id: null, messages: [] });
+      demoChats();
+      return true;
+    },
+    open_data_folder: () => false,
+    stop: () => demoStop(),
     rename_chat: (id, title) => demoEdit(id, (c) => { c.title = title; }),
     pin_chat: (id, pinned) => demoEdit(id, (c) => { c.pinned = pinned; }),
     delete_chat: (id) => {
@@ -645,20 +923,38 @@
     const answer = lang === "tr"
       ? "Bu bir **önizleme**: model bağlı değil. Gerçek pencereyi `python -m ui` ile aç."
       : "This is a **preview**: no model is connected. Open the real window with `python -m ui`.";
-    demoStore.messages[id].push({ role: "user", text, via: "text", status: "" },
-                                { role: "assistant", text: answer, via: "text", status: "" });
+    const reply = { role: "assistant", text: "", via: "text", status: "" };
+    demoStore.messages[id].push({ role: "user", text, via: "text", status: "" }, reply);
     const chat = demoStore.chats.find((c) => c.id === id);
     if (chat) chat.updated = Date.now() / 1000;
     const steps = [
-      { type: "user", text, via: "text" },
-      { type: "state", state: "thinking" },
-      { type: "assistant_start" },
+      () => receive({ type: "user", text, via: "text" }),
+      () => receive({ type: "state", state: "thinking" }),
+      () => receive({ type: "assistant_start" }),
     ];
-    answer.split(/(?<= )/).forEach((w) => steps.push({ type: "delta", text: w }));
-    steps.push({ type: "assistant_done", status: "mode: general | request: chat tier 0" }, { type: "state", state: "ready" });
-    steps.forEach((e, i) => setTimeout(() => receive(e), 60 * i));
-    setTimeout(demoChats, 60 * steps.length);
+    answer.split(/(?<= )/).forEach((w) => steps.push(() => { reply.text += w; receive({ type: "delta", text: w }); }));
+    steps.push(() => demoFinish("mode: general | request: chat tier 0"));
+    demoReplying = { reply };
+    demoTimers = steps.map((step, i) => setTimeout(step, 60 * i));
   }
+
+  // The stop button in the preview: the rest of the scheduled reply is dropped, the part shown stays.
+  let demoTimers = [];
+  let demoReplying = null;
+
+  function demoFinish(status) {
+    if (!demoReplying) return false;
+    demoTimers.forEach(clearTimeout);
+    demoTimers = [];
+    demoReplying.reply.status = status;
+    demoReplying = null;
+    receive({ type: "assistant_done", status });
+    receive({ type: "state", state: "ready" });
+    demoChats();
+    return true;
+  }
+
+  function demoStop() { return demoFinish("stopped"); }
 
   function demo() {
     const tr = lang === "tr";
@@ -704,6 +1000,7 @@
       applyLanguage();
     }
     if (settings.demo) demoMode = true;
+    windowSettings = settings;
     if (live()) api().ready(); else demo();
   }
   window.addEventListener("pywebviewready", begin);

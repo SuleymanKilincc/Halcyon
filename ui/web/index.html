@@ -13,10 +13,15 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5Z"/></svg>
         <span data-i18n="chat.new">New chat</span>
       </button>
+      <input class="chat-search" id="chat-search" type="search" autocomplete="off" spellcheck="false"
+             data-i18n-placeholder="chats.search" placeholder="Search chats">
     </div>
     <nav class="chat-list" id="chat-list"></nav>
     <div class="side-foot">
       <p class="privacy" id="privacy" data-i18n="history.local">Chats are kept only on this computer.</p>
+      <button class="icon-button" id="open-settings" type="button" data-i18n-title="settings.title" title="Settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4-2-1.6ZM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z" transform="translate(-1 0)"/></svg>
+      </button>
       <div class="lang" role="group" aria-label="Language / Dil">
         <button type="button" data-lang="tr">TR</button>
         <button type="button" data-lang="en">EN</button>
@@ -59,6 +64,32 @@
     </footer>
     <p class="meta" id="meta"></p>
   </div>
+
+  <dialog class="settings" id="settings" data-i18n-aria="settings.title" aria-label="Settings">
+    <div class="settings-head">
+      <h2 data-i18n="settings.title">Settings</h2>
+      <button class="icon-button" id="close-settings" type="button" data-i18n-title="settings.close" title="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5Z"/></svg>
+      </button>
+    </div>
+    <section>
+      <h3 data-i18n="settings.chats">Chats</h3>
+      <p class="settings-note" id="settings-chats"></p>
+      <div class="settings-actions">
+        <button type="button" id="open-folder" data-i18n="settings.folder">Show the folder</button>
+        <button type="button" class="danger" id="delete-all" data-i18n="settings.deleteAll">Delete all chats</button>
+      </div>
+    </section>
+    <section>
+      <h3 data-i18n="settings.model">Model</h3>
+      <p class="settings-note" id="settings-model"></p>
+    </section>
+    <section>
+      <h3 data-i18n="settings.keys">Keyboard</h3>
+      <dl class="keys" id="settings-keys"></dl>
+    </section>
+    <p class="settings-foot" id="settings-version"></p>
+  </dialog>
 
   <script src="app.js"></script>
 </body>

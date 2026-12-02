@@ -44,7 +44,8 @@ CREATE TABLE IF NOT EXISTS messages (
     text     TEXT    NOT NULL,
     via      TEXT    NOT NULL DEFAULT 'text',
     status   TEXT    NOT NULL DEFAULT '',
-    created  REAL    NOT NULL
+    created  REAL    NOT NULL,
+    folded   TEXT    NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS messages_by_chat ON messages(chat_id, id);
 """
@@ -67,6 +68,16 @@ def _owner_only(path: Path, mode: int) -> None:
     """
     if os.name == "posix":
         os.chmod(path, mode)
+
+
+def _fold(text: str) -> str:
+    """
+    Text for matching: lower case, with every i (I, İ, ı, i) the same letter. Folding the Turkish
+    way (I to ı) would miss "I think" when searching "i think"; folding the English way misses
+    "ISTANBUL" for "istanbul". Treating them as one letter finds both.
+    """
+    text = (text or "").translate(str.maketrans({"İ": "i", "I": "i", "ı": "i"}))
+    return text.casefold()
 
 
 def title_from(text: str) -> str:
@@ -93,11 +104,25 @@ class History:
             self._db.row_factory = sqlite3.Row
             self._db.execute("PRAGMA foreign_keys = ON")
             self._db.execute("PRAGMA secure_delete = ON")
+            self._db.create_function("fold", 1, _fold, deterministic=True)
             self._db.executescript(SCHEMA)
+            self._add_folded()
             self._db.commit()
         except sqlite3.Error:
             self._db.close()        # a damaged file: nothing left open behind the error
             raise
+
+    def _add_folded(self) -> None:
+        """
+        A file from before search kept no matching copy of each message: add the column and fill
+        it once. The copy is what search reads, so it runs in SQLite, stops at its limit, and does
+        not fold the whole history again on every key (found in review: 2.6 s a search on 100 000
+        messages, measured).
+        """
+        columns = {row[1] for row in self._db.execute("PRAGMA table_info(messages)")}
+        if "folded" not in columns:
+            self._db.execute("ALTER TABLE messages ADD COLUMN folded TEXT NOT NULL DEFAULT ''")
+            self._db.execute("UPDATE messages SET folded = fold(text)")
 
     # ------------------------------------------------------------------ writing
 
@@ -113,8 +138,8 @@ class History:
         with self._lock, self._db:
             if self._db.execute("SELECT 1 FROM chats WHERE id = ?", (chat_id,)).fetchone() is None:
                 return False            # deleted while the reply was being written
-            self._db.execute("INSERT INTO messages (chat_id, role, text, via, status, created) "
-                             "VALUES (?, ?, ?, ?, ?, ?)", (chat_id, role, text, via, status, now))
+            self._db.execute("INSERT INTO messages (chat_id, role, text, via, status, created, folded) "
+                             "VALUES (?, ?, ?, ?, ?, ?, ?)", (chat_id, role, text, via, status, now, _fold(text)))
             self._db.execute("UPDATE chats SET updated = ? WHERE id = ?", (now, chat_id))
             return True
 
@@ -134,6 +159,11 @@ class History:
         with self._lock, self._db:
             return self._db.execute("DELETE FROM chats WHERE id = ?", (chat_id,)).rowcount > 0
 
+    def delete_all(self) -> int:
+        """Every chat and message, overwritten on disk like a single delete. Returns how many chats."""
+        with self._lock, self._db:
+            return self._db.execute("DELETE FROM chats").rowcount
+
     # ------------------------------------------------------------------ reading
 
     def chats(self) -> list[dict]:
@@ -141,6 +171,26 @@ class History:
         with self._lock:
             rows = self._db.execute("SELECT id, title, pinned, updated FROM chats "
                                     "ORDER BY pinned DESC, updated DESC, id DESC").fetchall()
+        return [{"id": r["id"], "title": r["title"], "pinned": bool(r["pinned"]), "updated": r["updated"]}
+                for r in rows]
+
+    def search(self, query: str, limit: int = 50) -> list[dict]:
+        """
+        Chats in which every word appears, in the title or in any message, most recent first.
+        Matching ignores case for Turkish letters too (SQLite's own LIKE folds only A-Z), so it
+        reads the folded copy each message is stored with, and titles folded as they are read.
+        """
+        words = [w for w in _fold(query).split() if w]
+        if not words:
+            return self.chats()
+        has_word = ("(instr(fold(c.title), ?) > 0 OR EXISTS (SELECT 1 FROM messages m "
+                    "WHERE m.chat_id = c.id AND instr(m.folded, ?) > 0))")
+        sql = ("SELECT c.id, c.title, c.pinned, c.updated FROM chats c WHERE "
+               + " AND ".join([has_word] * len(words))
+               + " ORDER BY c.pinned DESC, c.updated DESC, c.id DESC LIMIT ?")
+        params = [w for word in words for w in (word, word)] + [max(1, int(limit))]
+        with self._lock:
+            rows = self._db.execute(sql, params).fetchall()
         return [{"id": r["id"], "title": r["title"], "pinned": bool(r["pinned"]), "updated": r["updated"]}
                 for r in rows]
 

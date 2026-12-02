@@ -71,6 +71,28 @@ def ollama_footprint(model: str, num_ctx: int) -> tuple[float, float]:
     raise RuntimeError(f"{model} did not appear in /api/ps after loading")
 
 
+def measure_overhead(models: list[str], contexts: tuple[int, ...] = (8192, 16384)) -> dict:
+    """
+    What freeing a loaded model gives back, against what Ollama says it holds: nvidia-smi before
+    and after loading, beside `size_vram`. The difference is the runner process's own memory
+    (its CUDA context and buffers), which /api/ps does not list but unloading frees too.
+    """
+    results: dict[str, dict[int, tuple[float, float]]] = {}
+    for model in models:
+        results[model] = {}
+        for ctx in contexts:
+            unload_all()
+            before = settle(3)
+            _, on_gpu = ollama_footprint(model, ctx)
+            after = settle(3)
+            device = (after - before) / 1024
+            results[model][ctx] = (on_gpu, device)
+            print(f"  {model:<12} {ctx // 1024:>2}k  Ollama says {on_gpu:5.2f} GB, the device lost "
+                  f"{device:5.2f} GB: {device - on_gpu:+.2f} GB not listed")
+    unload_all()
+    return results
+
+
 def measure_whisper(names: list[str]) -> dict[str, float]:
     import numpy as np
     from faster_whisper import WhisperModel
@@ -107,7 +129,17 @@ def main() -> int:
     parser.add_argument("--llm", action="append", help="language model(s) to measure")
     parser.add_argument("--whisper", nargs="*", default=["base", "small", "large-v3-turbo"])
     parser.add_argument("--json", help="also write the results to this file")
+    parser.add_argument("--overhead", action="store_true",
+                        help="only compare what Ollama reports with what the device loses (core/vram.py)")
     args = parser.parse_args()
+
+    if args.overhead:
+        print("Loaded model: reported by Ollama against measured on the device:")
+        overhead = measure_overhead(args.llm or installed_qwen())
+        if args.json:
+            with open(args.json, "w", encoding="utf-8") as handle:
+                json.dump({m: {str(c): v for c, v in d.items()} for m, d in overhead.items()}, handle, indent=2)
+        return 0
 
     unload_all()
     baseline = settle()

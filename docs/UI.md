@@ -2,8 +2,11 @@
 
 `python -m ui` (or `start_halcyon_gui.bat`) opens Halcyon in a desktop window. It has:
 
-- the conversation, with a copy button on every message and every code block;
-- the saved chats on the left, which you can open, rename, pin and delete;
+- the conversation, drawn from the Markdown models write (headings, lists, tables, code, links), with a copy button on every message and every code block;
+- the tools a reply uses, shown above it as it works ("Reading report.pdf", "Searching the web for ...");
+- a stop button in place of the send button while a reply is written;
+- the saved chats on the left, which you can search, open, rename, pin and delete;
+- settings (the gear, or Ctrl+,): where chats are kept, delete them all, the model, the shortcuts;
 - a live status: loading, ready, listening, thinking or speaking;
 - a message box and a microphone button.
 
@@ -79,6 +82,52 @@ The direction is a workspace in the spirit of Claude Code and Cursor, with Halcy
 - `python -m ui --demo` had never worked. WebView2 read `index.html?demo=1` as a file name and showed "File not found". The page is now opened by a plain file address and asks the bridge for its settings.
 
 **Without a model.** `python -m ui --demo`, or the page opened in a browser, plays sample chats with no model, for design work. Every control works there: open, new chat, rename, pin, delete, copy, language, and the narrow layout.
+
+**Second round in the real window** (1 December 2026), with the history in a temporary folder:
+
+- **Tool activity.** A question about README.md showed "Okunuyor: README.md" above the reply as the file was read.
+- **Stop.** A long answer was stopped mid-sentence. The window was free 0.3 s after the click, said "durduruldu", and saved the part it had written, marked as stopped. The next question was answered 2.5 s later, so no abandoned generation was left in the queue.
+- **Search.** Search found the chat by a word in a message.
+- **Markdown.** A list in the reply was drawn as a list.
+
+**Ollama 0.40 stops an abandoned stream.** Measured before building the stop button: a 1500-token generation takes 27 s. A one-token request sent right after abandoning such a stream waited 4.4 s, so most of the generation was not run.
+
+**Stop, after review of #8.** The reply is read on its own thread, so a stop no longer waits for the model's next chunk. Measured against Ollama with qwen3.5:9b:
+
+| Case | Before | After |
+|---|---|---|
+| Stop pressed 1 s into a cold model load | waited for the first token (~9 s load) | returned after 1.02 s |
+| Stop pressed 0.5 s into a long reply | at the next chunk | returned after 0.53 s, the shown text kept in the model's history |
+| Next question right after a stop | 2.5 s | 2.2 s |
+| First token of a warm reply | 0.13 s | 0.08 s (the extra thread costs nothing measurable) |
+
+Other fixes from the same review:
+
+- A stop pressed while the reply is still starting is kept. Before, it was erased, and the whole reply was then generated and saved as complete.
+- A stop between two tool calls runs neither the rest of the calls nor another round.
+- A file read refused after web content is not shown as "Reading".
+- Esc in the search box clears the search and no longer also stops the reply.
+
+**Search speed.** Each message is stored with a folded copy (lower case, every i alike). Search then runs in SQLite and stops at its limit; before, it folded the whole history in Python on every key. Worst case, a word found nowhere:
+
+| History | Before | After |
+|---|---|---|
+| 10 000 messages | 309 ms | 19 ms |
+| 100 000 messages | 2 634 ms | 189 ms |
+
+A file from before this change gets the column on first open: 3.1 s once, for 100 000 messages. The file grows by the size of the copy, about twice as large.
+
+**A restart while the model is still loaded.** Ollama lists less GPU memory than unloading a model frees: it leaves out the runner process's own memory. Measured with `python -m bench.vram --overhead`:
+
+| Model | Listed by Ollama (8k) | Freed on the device | Not listed |
+|---|---|---|---|
+| qwen3.5:2b | 2.31 GB | 3.03 GB | 0.72 GB |
+| qwen3.5:4b | 3.13 GB | 3.81 GB | 0.68 GB |
+| qwen3.5:9b | 5.26 GB | 6.21 GB | 0.95 GB |
+
+At 16k the gaps were 0.77, 0.66 and 0.98 GB. The planner now adds the lower figure per model (0.65 GB for a model not measured).
+
+Reproduced before the fix: a cold start saw 7.07 GB free and chose `gpu-9b-8k`. A restart with the 9B still loaded saw 6.10 GB and chose `gpu-9b-8k-small`. After the fix it sees 7.05 GB and chooses `gpu-9b-8k`, like a cold start. The 4B seen in the second window run above did not come back in this reproduction. That run had other differences, so its exact cause is not established.
 
 **Not yet:**
 

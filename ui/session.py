@@ -14,6 +14,7 @@ come back. Every event is a small dict that becomes JSON for the page:
     {"type": "info", "model": "...", "hardware": "...", "mode": "general"}
     {"type": "mic", "on": true | false}       (the microphone really is on or off now)
     {"type": "error", "message": "..."}
+    {"type": "activity", "tool": "read_file", "detail": "report.pdf"}   (a tool the reply is using)
 
 The work happens on background threads, so the window never freezes while a model loads or a
 reply is written. Pure Python with no window code, so it is tested without one
@@ -116,6 +117,7 @@ class Session:
         self._reply_via = "text"
         self._reply_failed = False          # an error arrived while the reply was being written
         self._restore: list[dict] | None = None   # a reopened chat, for a model still loading
+        self._stopping = False              # the stop button was pressed during this reply
 
     # ---------------------------------------------------------------- events
 
@@ -150,7 +152,8 @@ class Session:
                 # A reply an error cut short is kept, marked, so it is not shown or given back to
                 # the model as a finished answer (found in review).
                 status = ("error" if self._reply_failed
-                          else "interrupted" if event.get("status") == "interrupted" else "")
+                          else event.get("status") if event.get("status") in ("interrupted", "stopped")
+                          else "")
                 self.history.add(self.chat_id, "assistant", text, self._reply_via, status)
                 self._send_chats()
 
@@ -178,6 +181,8 @@ class Session:
         with self._lock:
             self.assistant = assistant
             self._apply_restore()      # a chat reopened while the model was loading
+        if hasattr(assistant.llm, "on_tool"):
+            assistant.llm.on_tool = self._on_tool
         self.emit({"type": "info", **self.assistant.describe, "mode": self._mode(),
                    "history": self.history is not None})
         self.emit({"type": "state", "state": "ready"})
@@ -197,6 +202,9 @@ class Session:
             if self._busy or self._voice is not None or self._mic_starting:
                 return False
             self._busy = True
+            # Reset here, with the turn claimed: reset on the worker it erased a stop pressed
+            # while the turn was starting (found in review).
+            self._stopping = False
         threading.Thread(target=self._answer_text, args=(text,), name="halcyon-ui-text", daemon=True).start()
         return True
 
@@ -212,16 +220,25 @@ class Session:
             transcript = Transcript(text=text, language=guess_language(text), language_probability=1.0,
                                     duration_ms=0, latency_ms=0)
             for delta in self.assistant.handler(transcript):
-                if delta:
+                # Read to its end even after a stop: the model ends the reply itself within a
+                # moment, and records what was shown (breaking out could lose it, found in review).
+                if delta and not self._stopping:
                     self.emit({"type": "delta", "text": delta})
-            self.emit({"type": "assistant_done", "status": self._status()})
+            self.emit({"type": "assistant_done", "status": "stopped" if self._stopping else self._status()})
         except Exception as exc:  # noqa: BLE001
             self.emit({"type": "error", "message": str(exc)})
             self.emit({"type": "assistant_done", "status": ""})
         finally:
             with self._lock:
                 self._busy = False
+                # A stop pressed as the reply ended must not stop the next one, typed or spoken.
+                self._clear_cancel()
             self.emit({"type": "state", "state": "listening" if self._voice is not None else "ready"})
+
+    def _clear_cancel(self) -> None:
+        clear = getattr(self.assistant.llm, "clear_cancel", None) if self.assistant else None
+        if clear is not None:
+            clear()
 
     # ----------------------------------------------------------------- voice
 
@@ -310,6 +327,35 @@ class Session:
     def close(self) -> None:
         self.mic_off()
 
+    def stop(self) -> bool:
+        """
+        The stop button: end the typed reply being written. What was written stays, marked as
+        stopped. False when nothing is being written.
+        """
+        with self._lock:
+            if not self._busy:
+                return False
+            self._stopping = True
+            # Under the lock, so it cannot land after the turn ended and stop the next one.
+            cancel = getattr(self.assistant.llm, "cancel", None) if self.assistant else None
+            if cancel is not None:
+                cancel()
+        return True
+
+    # Which argument says what a tool is working on, shown as "reading report.pdf".
+    _TOOL_DETAIL = ("file_path", "directory_path", "path", "query", "url", "text")
+
+    def _on_tool(self, name: str, arguments: dict) -> None:
+        detail = ""
+        for key in self._TOOL_DETAIL:
+            value = str(arguments.get(key) or "").strip()
+            if value:
+                if key.endswith("path"):
+                    value = value.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1] or value
+                detail = value if len(value) <= 60 else value[:57] + "..."
+                break
+        self.emit({"type": "activity", "tool": name, "detail": detail})
+
     # ----------------------------------------------------------------- chats
 
     def chats(self) -> list[dict]:
@@ -335,6 +381,21 @@ class Session:
             if not self._idle() or not self.history.exists(chat_id):
                 return False
             self._switch(chat_id, self.history.messages(chat_id))
+        return True
+
+    def search_chats(self, query: str) -> list[dict]:
+        return self.history.search(query) if self.history is not None else []
+
+    def delete_all_chats(self) -> bool:
+        """Delete every saved chat. Refused while a reply is written or the microphone is on."""
+        if self.history is None:
+            return False
+        with self._lock:
+            if not self._idle():
+                return False
+            self.history.delete_all()
+            self._switch(None, [])
+        self._send_chats()
         return True
 
     def rename_chat(self, chat_id: int, title: str) -> bool:
