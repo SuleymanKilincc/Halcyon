@@ -17,7 +17,7 @@ What it does, in order:
 11. **Creates "Halcyon" shortcuts** in the Start menu and on the desktop. They open the window with no console.
 12. **Checks the result** with `python -m installer.check`: it shows the setup the window will choose (its own planner, typing first) and stops with an error if PyTorch cannot use the NVIDIA card it was installed for, or if Ollama does not have the model. Then it offers to open Halcyon.
 
-Every command and its exit code goes to `install.log` in the Halcyon folder. If a step fails, setup stops, says so and points to the log. Running `install.bat` again skips the steps that are done, so it is also how you repair or update an installation.
+Every command and its exit code goes to `install.log` in the Halcyon folder, and so does every line of the last check, which says what is missing. The output of pip and Ollama stays on the screen only: sent through a pipe they would stop drawing their progress bars. If a step fails, setup stops, says so and points to the log. Running `install.bat` again skips the steps that are done, so it is also how you repair or update an installation.
 
 ```
 install.bat --plan        show what would be installed, change nothing
@@ -63,7 +63,7 @@ What is already on the computer (an Ollama model, a Whisper model in the Hugging
 
 ## Checked
 
-**Tests.** `tests/test_installer.py`, 38 tests, and `tests/test_textonly.py`, 10, no GPU, network or Ollama needed:
+**Tests.** `tests/test_installer.py`, 40 tests, and `tests/test_textonly.py`, 10, no GPU, network or Ollama needed:
 
 - the plan for the development card, for a busy desktop, for a 4 GB card, for no NVIDIA card, for a card too small for any model, for a driver too old for CUDA 12 (the processor plan, so no CUDA download is wasted);
 - a repair run does not count the installed packages against the disk again; a Piper voice without its config is not taken as downloaded;
@@ -82,9 +82,10 @@ What is already on the computer (an Ollama model, a Whisper model in the Hugging
 - `--plan` and `--uninstall` exclude each other, and setup uses the same Ollama server as the window;
 - a missing Edge WebView2 Runtime, which draws the window, is named in the plan and fails the last check;
 - `install.bat` looks for exactly the Python versions setup accepts; every message exists in both languages with the same blanks;
-- the shortcut and the window use the same icon file.
+- the shortcut and the window use the same icon file and the same taskbar id, so a pinned shortcut is the window's own icon;
+- the last check's lines reach the log as well as the screen.
 
-Thirty deliberate breaks of the code (each decision above undone in turn, the pip step, the last check, the fixes from review and the text-only copy among them) each turned a test red.
+Thirty-three deliberate breaks of the code (each decision above undone in turn, the pip step, the last check, the fixes from review and the text-only copy among them) each turned a test red.
 
 **Real installations**, each on a clean copy of the repository on the development laptop (RTX 4060 Laptop, 8 GB):
 

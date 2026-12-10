@@ -45,16 +45,67 @@ def torch_minimum(root: Path) -> tuple[int, ...]:
                 return (0,)
     return (0,)
 
+# The window's taskbar identity (ui/app.py sets it on the running process). Windows matches a
+# pinned shortcut to the running window by this id only when the shortcut carries it too (review),
+# and WScript.Shell cannot write it, so the property store is written through shell32.
+APP_ID = "Halcyon.Halcyon"
 SHORTCUT_PS = r"""
+$appId = @'
+using System;
+using System.Runtime.InteropServices;
+public static class HalcyonAppId {
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    public struct PropertyKey { public Guid fmtid; public uint pid; }
+    [StructLayout(LayoutKind.Explicit, Size = 16)]
+    public struct PropVariant { [FieldOffset(0)] public ushort vt; [FieldOffset(8)] public IntPtr p; }
+    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IPropertyStore {
+        [PreserveSig] int GetCount(out uint count);
+        [PreserveSig] int GetAt(uint index, out PropertyKey key);
+        [PreserveSig] int GetValue(ref PropertyKey key, out PropVariant value);
+        [PreserveSig] int SetValue(ref PropertyKey key, ref PropVariant value);
+        [PreserveSig] int Commit();
+    }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+    static extern void SHGetPropertyStoreFromParsingName(string path, IntPtr bindContext, int flags,
+        ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore store);
+    public static void Set(string path, string id) {
+        Guid iid = new Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99");
+        IPropertyStore store;
+        SHGetPropertyStoreFromParsingName(path, IntPtr.Zero, 2, ref iid, out store);   // GPS_READWRITE
+        PropertyKey key = new PropertyKey();
+        key.fmtid = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3");                 // System.AppUserModel.ID
+        key.pid = 5;
+        PropVariant value = new PropVariant();
+        value.vt = 31;                                                                  // VT_LPWSTR
+        value.p = Marshal.StringToCoTaskMemUni(id);
+        try {
+            Marshal.ThrowExceptionForHR(store.SetValue(ref key, ref value));
+            Marshal.ThrowExceptionForHR(store.Commit());
+        } finally {
+            Marshal.FreeCoTaskMem(value.p);
+            Marshal.ReleaseComObject(store);
+        }
+    }
+}
+'@
+$withId = $true
+try { Add-Type -TypeDefinition $appId -ErrorAction Stop } catch { $withId = $false }
 $ws = New-Object -ComObject WScript.Shell
 foreach ($dir in @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop'))) {
-    $link = $ws.CreateShortcut((Join-Path $dir 'Halcyon.lnk'))
+    $path = Join-Path $dir 'Halcyon.lnk'
+    $link = $ws.CreateShortcut($path)
     $link.TargetPath = $env:HALCYON_TARGET
     $link.Arguments = '-m ui'
     $link.WorkingDirectory = $env:HALCYON_DIR
     $link.IconLocation = $env:HALCYON_ICON
     $link.Description = 'Halcyon'
     $link.Save()
+    # Without the id the shortcut still opens Halcyon; a pinned one may then show a second icon.
+    if ($withId) {
+        try { [HalcyonAppId]::Set($path, $env:HALCYON_APP_ID) }
+        catch { Write-Warning "Halcyon.lnk: taskbar id not set ($($_.Exception.Message))" }
+    }
 }
 """
 # Only the links that open this copy's environment: another copy of Halcyon may have made its own.
@@ -95,10 +146,16 @@ class Installer:
         with open(self.log_path, "a", encoding="utf-8") as handle:
             handle.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {line}\n")
 
-    def call(self, cmd: list[str], *, quiet: bool = False, env: dict | None = None) -> int:
-        """Run a command in the setup folder. Its output goes to the console, where pip and ollama draw progress."""
+    def call(self, cmd: list[str], *, quiet: bool = False, env: dict | None = None, tee: bool = False) -> int:
+        """
+        Run a command in the setup folder. Its output goes to the console, where pip and ollama draw
+        progress bars; a pipe would turn those off. With `tee` (a command that draws none, like the
+        last check) each line also goes to install.log, so the log says why it failed (review).
+        """
         self.log("$ " + subprocess.list2cmdline([str(c) for c in cmd]))
         try:
+            if tee:
+                return self._tee([str(c) for c in cmd], env)
             sink = subprocess.DEVNULL if quiet else None
             code = subprocess.call([str(c) for c in cmd], cwd=self.root, stdout=sink, stderr=sink,
                                    env={**os.environ, **env} if env else None)
@@ -107,6 +164,17 @@ class Installer:
             return 127
         self.log(f"  exit {code}")
         return code
+
+    def _tee(self, cmd: list[str], env: dict | None) -> int:
+        with subprocess.Popen(cmd, cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, encoding="utf-8", errors="replace",
+                              env={**os.environ, "PYTHONIOENCODING": "utf-8", **(env or {})}) as process:
+            for line in process.stdout:
+                line = line.rstrip("\r\n")
+                self._out(line)
+                self.log("  | " + line)
+        self.log(f"  exit {process.returncode}")
+        return process.returncode
 
     def output(self, cmd: list[str]) -> str:
         self.log("$ " + subprocess.list2cmdline([str(c) for c in cmd]))
@@ -303,13 +371,14 @@ class Installer:
         self.must(self.call(["powershell", "-NoProfile", "-NonInteractive", "-Command", SHORTCUT_PS], env={
             "HALCYON_TARGET": str(venv_python(self.root, windowed=True)),
             "HALCYON_DIR": str(self.root),
+            "HALCYON_APP_ID": APP_ID,
             "HALCYON_ICON": str(self.root / ICON),
         }))
 
     def check(self) -> None:
         """What the window will run, and that PyTorch can use the card it was installed for."""
         cuda = ["--cuda"] if self.plan.cuda else []
-        self.must(self.call([self.python, "-m", "installer.check", *cuda, self.plan.llm_model]))
+        self.must(self.call([self.python, "-m", "installer.check", *cuda, self.plan.llm_model], tee=True))
 
     # ------------------------------------------------------------ the whole run
 
