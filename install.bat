@@ -24,6 +24,8 @@ if exist "%HALCYON_NEW_PY%" goto :installed
 echo Halcyon, Python 3.10, 3.11 ya da 3.12 ister; bu bilgisayarda yok.
 echo Halcyon needs Python 3.10, 3.11 or 3.12, and this computer has none.
 echo.
+REM --plan promises to change nothing, and there is nothing to uninstall without Python.
+echo.%* | findstr /i /c:"--plan" /c:"--uninstall" >nul && goto :nothing_to_do
 where winget >nul 2>&1
 if errorlevel 1 goto :no_winget
 set "HALCYON_ANSWER=e"
@@ -46,6 +48,12 @@ exit /b %HALCYON_CODE%
 :no_winget
 echo winget bulunamadı. Python 3.12'yi https://www.python.org/downloads/ adresinden kurup bunu yeniden çalıştırın.
 echo winget was not found. Install Python 3.12 from https://www.python.org/downloads/ and run this again.
+pause
+exit /b 1
+
+:nothing_to_do
+echo Hiçbir şey değiştirilmedi. Kurmak için install.bat'ı seçeneksiz çalıştırın.
+echo Nothing was changed. Run install.bat with no options to install.
 pause
 exit /b 1
 

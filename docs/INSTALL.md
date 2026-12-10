@@ -25,7 +25,9 @@ install.bat --lang en     messages in English (the default follows Windows' firs
 install.bat --uninstall   remove the Python environment and the shortcuts
 ```
 
-Uninstalling keeps your chats (`%LOCALAPPDATA%\Halcyon`) and the Ollama models, and says how to remove a model.
+`--plan` changes nothing: on a computer without Python it says so and stops, instead of offering to install Python. `--plan` and `--uninstall` cannot be given together.
+
+Uninstalling removes only the shortcuts that open this copy's environment, and says so if a file could not be removed (a Halcyon still open holds its environment). It keeps your chats (`%LOCALAPPDATA%\Halcyon`) and the Ollama models, and says how to remove a model.
 
 ## What it downloads
 
@@ -37,7 +39,7 @@ Sizes in GB (10⁹ bytes), measured 1 December 2026, the Python packages on 7 De
 | Python packages, with PyTorch for the processor | no NVIDIA card | 0.36 |
 | Ollama | not installed yet | 1.95 |
 | qwen3.5:9b / 4b / 2b / 27b | the one the plan chose | 6.55 / 3.32 / 2.68 / 17.48 |
-| Whisper large-v3-turbo / small / base | NVIDIA: large-v3-turbo, and small when the plan starts with it; processor: base | 1.62 / 0.49 / 0.15 |
+| Whisper large-v3-turbo / small / base | NVIDIA: large-v3-turbo and small; processor: base | 1.62 / 0.49 / 0.15 |
 | Piper voices, Turkish and English | always | 0.13 |
 
 What is already on the computer (an Ollama model, a Whisper model in the Hugging Face cache, the voices) is left out of the total.
@@ -46,7 +48,7 @@ What is already on the computer (an Ollama model, a Whisper model in the Hugging
 
 **Which model.** Setup asks the window's own planner (`core/vram.py`, typing first) which setup fits, so it downloads the model the window will use. The free graphics memory during setup depends on what happens to be open at that moment. A browser left open made it 6.4-6.5 GB instead of the usual 7.07 on the development card, and the plan dropped to the small Whisper. Setup now plans for the card with the usual desktop open (its total minus 0.9 GB, measured 0.83-0.92) or for what is free right now, whichever is more. The window plans again at every start in any case.
 
-**Both Whisper models on a GPU.** The window starts with the small Whisper when memory is short. Then the microphone takes the large one whenever it fits at that moment (docs/UI.md). So setup fetches the large one too, rather than leaving a 1.6 GB download for the first time you press the microphone.
+**Both Whisper models on a GPU.** The window starts with the small Whisper when memory is short. Then the microphone takes the large one whenever it fits at that moment (docs/UI.md). Which one a start picks depends on what else is open then, so setup fetches both, rather than leaving a 1.6 GB or 0.49 GB download for the first time you press the microphone.
 
 **pip updated first.** A new environment gets the pip its Python came with. On 7 December 2026 Python 3.10's pip 23.0.1 refused a wheel on PyTorch's index (it read the name `typing_extensions` as inconsistent with `typing-extensions`), tried to build that package from source and failed, so PyTorch never installed. Python 3.12's pip 25.0.1 had worked, and pip 26.3 resolved the same request on 3.10. It is a step of its own, so an older environment is repaired in place instead of being rebuilt.
 
@@ -58,9 +60,11 @@ What is already on the computer (an Ollama model, a Whisper model in the Hugging
 
 ## Checked
 
-**Tests.** `tests/test_installer.py`, 28 tests, no GPU, network or Ollama needed:
+**Tests.** `tests/test_installer.py`, 34 tests, no GPU, network or Ollama needed:
 
-- the plan for the development card, for a busy desktop, for a 4 GB card, for no NVIDIA card, for a card too small for any model, for an old driver;
+- the plan for the development card, for a busy desktop, for a 4 GB card, for no NVIDIA card, for a card too small for any model, for a driver too old for CUDA 12 (the processor plan, so no CUDA download is wasted);
+- a repair run does not count the installed packages against the disk again; a Piper voice without its config is not taken as downloaded;
+- a PyTorch older than `requirements.txt` asks for is not taken as installed;
 - what is already downloaded is not counted again; low disk space and a missing winget are found before anything is downloaded;
 - every model the planner can choose has a download size;
 - `nvidia-smi` output, and the Hugging Face cache, are read correctly;
@@ -69,11 +73,12 @@ What is already on the computer (an Ollama model, a Whisper model in the Hugging
 - torch comes only from PyTorch's index and is pinned; a processor torch left from an earlier run is replaced;
 - Ollama is installed only after asking, and a server that never answers stops setup;
 - the last check asks for the model and the card the plan chose; it fails when PyTorch cannot use the card or Ollama lacks the model, and only warns when the card is busy at that moment;
-- uninstalling asks first, with "no" as the default;
+- uninstalling asks first, with "no" as the default, removes only this copy's shortcuts, and says what it could not remove;
+- `--plan` and `--uninstall` exclude each other, and setup uses the same Ollama server as the window;
 - `install.bat` looks for exactly the Python versions setup accepts; every message exists in both languages with the same blanks;
 - the shortcut and the window use the same icon file.
 
-Eleven deliberate breaks of the code (each decision above undone in turn, the pip step and the last check among them) each turned a test red.
+Seventeen deliberate breaks of the code (each decision above undone in turn, the pip step, the last check and the fixes from review among them) each turned a test red.
 
 **Real installations**, each on a clean copy of the repository on the development laptop (RTX 4060 Laptop, 8 GB):
 

@@ -15,7 +15,7 @@ import time
 import traceback
 from pathlib import Path
 
-from installer.machine import find_ollama, ollama_models, read_machine
+from installer.machine import OLLAMA_HOST, find_ollama, ollama_models, read_machine
 from installer.plan import InstallPlan, make_plan
 from installer.text import text, yes
 
@@ -27,6 +27,22 @@ ICON = Path("ui") / "halcyon.ico"
 # typing-extensions against typing_extensions), tried to build it from source and failed, so
 # torch never installed. Python 3.12's pip 25.0.1 had worked; an upgraded pip (26.3) resolved it.
 PIP_MIN = 25
+
+
+def torch_minimum(root: Path) -> tuple[int, ...]:
+    """The lowest torch requirements.txt accepts (`torch>=2.4.0` -> (2, 4, 0)); (0,) if it names none."""
+    try:
+        lines = (root / "requirements.txt").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return (0,)
+    for line in lines:
+        line = line.split("#")[0].strip().replace(" ", "")
+        if line.startswith("torch>="):
+            try:
+                return tuple(int(x) for x in line[len("torch>="):].split(",")[0].split("."))
+            except ValueError:
+                return (0,)
+    return (0,)
 
 SHORTCUT_PS = r"""
 $ws = New-Object -ComObject WScript.Shell
@@ -40,10 +56,17 @@ foreach ($dir in @([Environment]::GetFolderPath('Programs'), [Environment]::GetF
     $link.Save()
 }
 """
+# Only the links that open this copy's environment: another copy of Halcyon may have made its own.
 REMOVE_SHORTCUTS_PS = r"""
+$ws = New-Object -ComObject WScript.Shell
+$failed = 0
 foreach ($dir in @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop'))) {
-    Remove-Item -LiteralPath (Join-Path $dir 'Halcyon.lnk') -ErrorAction SilentlyContinue
+    $path = Join-Path $dir 'Halcyon.lnk'
+    if (-not (Test-Path -LiteralPath $path)) { continue }
+    if ($ws.CreateShortcut($path).TargetPath -ne $env:HALCYON_TARGET) { continue }
+    try { Remove-Item -LiteralPath $path -ErrorAction Stop } catch { $failed = 1 }
 }
+exit $failed
 """
 
 
@@ -162,8 +185,13 @@ class Installer:
         self.must(self.call([self.python, "-m", "pip", "install", "--upgrade", "pip"]))
 
     def torch_done(self) -> bool:
+        # The right kind (CUDA or not) and new enough for requirements.txt: an older torch would be
+        # pinned by install_packages and then conflict with requirements.txt on every run (review).
+        low = torch_minimum(self.root)
         return self.works(str(self.python), "-c",
-                          f"import sys, torch; sys.exit((torch.version.cuda is not None) != {self.plan.cuda})")
+                          "import sys, torch; "
+                          "v = tuple(int(x) for x in torch.__version__.split('+')[0].split('.')[:3]); "
+                          f"sys.exit((torch.version.cuda is not None) != {self.plan.cuda} or v < {low})")
 
     def install_torch(self) -> None:
         # Only from PyTorch's own index: with it as an extra index, pip prefers PyPI's newer
@@ -259,9 +287,21 @@ class Installer:
         if not self.confirm("ask.remove", default=False):
             self.say("cancelled")
             return 1
-        if os.name == "nt":
-            self.call(["powershell", "-NoProfile", "-NonInteractive", "-Command", REMOVE_SHORTCUTS_PS])
-        shutil.rmtree(self.root / "venv", ignore_errors=True)
+        left = []
+        if os.name == "nt" and self.call(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                                          REMOVE_SHORTCUTS_PS],
+                                         env={"HALCYON_TARGET": str(venv_python(self.root, windowed=True))}):
+            left.append("Halcyon.lnk")
+        venv = self.root / "venv"
+        problems = []
+        shutil.rmtree(venv, onerror=lambda func, path, exc: problems.append(path))
+        if venv.exists():
+            self.log(f"  could not remove: {problems[:5]}")
+            left.append(str(venv))
+        if left:
+            # A running Halcyon holds its environment's files (review: this was reported as removed).
+            self.say("remove_failed", what=", ".join(left))
+            return 1
         chats = Path(os.environ.get("LOCALAPPDATA", "~")) / "Halcyon"
         self.say("removed", chats=chats, model=self.plan.llm_model)
         return 0
@@ -294,14 +334,19 @@ def show_plan(installer: Installer, plan: InstallPlan, machine) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m installer", description="Set up Halcyon on this computer.")
     parser.add_argument("--yes", action="store_true", help="answer yes to every question")
-    parser.add_argument("--plan", action="store_true", help="show what would be installed, change nothing")
-    parser.add_argument("--uninstall", action="store_true", help="remove the Python environment and the shortcuts")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--plan", action="store_true", help="show what would be installed, change nothing")
+    mode.add_argument("--uninstall", action="store_true", help="remove the Python environment and the shortcuts")
     parser.add_argument("--lang", choices=("tr", "en"), help="the language of the messages")
     args = parser.parse_args(argv)
 
     from ui.app import system_language
 
     lang = args.lang or system_language()
+    # The window talks to Ollama at localhost:11434 (config.py). The server setup starts, and every
+    # ollama command it runs, inherit this, so they all use that one server (review: an
+    # OLLAMA_HOST set to another port made setup probe one server and pull into another).
+    os.environ["OLLAMA_HOST"] = OLLAMA_HOST
     if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
         sys.stdout.reconfigure(encoding="utf-8")   # Turkish letters in a cp1252/cp857 console
     print(text(lang, "title"))

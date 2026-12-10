@@ -39,6 +39,8 @@ TEXT = {
     "cancelled": ("Kurulum iptal edildi; hiçbir şey değiştirilmedi.", "Setup cancelled; nothing was changed."),
     "step": ("[{n}/{of}] {what}", "[{n}/{of}] {what}"),
     "step.venv": ("Python ortamı hazırlanıyor", "Preparing the Python environment"),
+    "remove_failed": ("Kaldırılamadı: {what}. Halcyon açıksa kapatıp yeniden deneyin.",
+                      "Could not remove: {what}. If Halcyon is open, close it and try again."),
     "step.pip": ("pip güncelleniyor", "Updating pip"),
     "step.torch": ("PyTorch kuruluyor ({kind})", "Installing PyTorch ({kind})"),
     "step.packages": ("Python paketleri kuruluyor", "Installing the Python packages"),

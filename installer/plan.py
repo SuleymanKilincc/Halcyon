@@ -56,6 +56,7 @@ class Machine:
     free_disk_gb: float
     pulled: frozenset[str] = frozenset()   # models Ollama already has
     cached: frozenset[str] = frozenset()   # speech downloads already here: "whisper-small", "voices"
+    packages: bool = False                  # an environment from an earlier run is there to reuse
 
 
 @dataclass(frozen=True)
@@ -96,21 +97,28 @@ def make_plan(machine: Machine) -> InstallPlan:
     # every start. So plan for the card with the usual desktop open, or what is free now if more.
     usable = max(gpu.free_gib, gpu.total_gib - DEFAULT_RESERVED_GIB) if gpu else 0.0
     plan = choose(usable, None, TYPING_LADDER)[0] if gpu else None
+    if plan is not None and not gpu.driver_ok:
+        # CUDA 12 cannot start on it: a CUDA PyTorch and a GPU model would be downloaded for nothing
+        # and the last check would fail (review). The processor plan, as the note says.
+        notes.append("driver")
+        plan = None
     if plan is not None:
         llm, stt, profile = plan.llm_model, plan.stt_model, plan.name
-        if not gpu.driver_ok:
-            notes.append("driver")
     else:
         llm, stt, profile = BATTERY.llm_model, BATTERY.stt_model, BATTERY.name
-        if gpu is not None:
+        if gpu is not None and not notes:
             notes.append("gpu_too_small")
     cuda = plan is not None
-    # On the GPU the microphone takes the large Whisper whenever it fits (core.vram.speech_model_now),
-    # so it is fetched even when the plan starts with the small one.
-    whisper = tuple(dict.fromkeys((stt, "large-v3-turbo") if cuda else (stt,)))
+    # On the GPU the window starts with the small Whisper when memory is short and the microphone
+    # takes the large one whenever it fits (core.vram.speech_model_now). Which one a start picks
+    # depends on what else is open then, so both are fetched (review: a busy desktop later meant
+    # a 0.49 GB download at the first press of the microphone).
+    whisper = tuple(dict.fromkeys((stt, "large-v3-turbo", "small") if cuda else (stt,)))
 
     downloads = [Download("packages", PACKAGES_CUDA_GB if cuda else PACKAGES_CPU_GB)]
     disk = PACKAGES_CUDA_DISK_GB if cuda else PACKAGES_CPU_DISK_GB
+    if machine.packages:
+        disk = 0.0          # a repair reuses what is installed; not charged again (review)
     if not machine.ollama:
         downloads.append(Download("ollama", OLLAMA_SETUP_GB))
         disk += OLLAMA_DISK_GB

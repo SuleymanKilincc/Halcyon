@@ -11,7 +11,8 @@ from pathlib import Path
 
 from installer.plan import Gpu, Machine
 
-OLLAMA_URL = "http://127.0.0.1:11434"
+OLLAMA_HOST = "127.0.0.1:11434"      # the window's server (config.OLLAMA_BASE_URL); setup pins it
+OLLAMA_URL = f"http://{OLLAMA_HOST}"
 
 
 def parse_nvidia_smi(output: str) -> tuple[str, float, float, tuple[int, ...]] | None:
@@ -98,7 +99,8 @@ def cached_speech(root: Path, env=os.environ) -> frozenset[str]:
     from voice.settings import TTSSettings
 
     voices = root / "models" / "piper"
-    if all((voices / v / f"{v}.onnx").is_file() for v in TTSSettings().voices.values()):
+    if all((voices / v / f"{v}.onnx").is_file() and (voices / v / f"{v}.onnx.json").is_file()
+           for v in TTSSettings().voices.values()):
         found.add("voices")
     return frozenset(found)
 
@@ -111,4 +113,5 @@ def read_machine(root: Path) -> Machine:
         free_disk_gb=shutil.disk_usage(root).free / 1e9,
         pulled=ollama_models() or frozenset(),
         cached=cached_speech(root),
+        packages=(root / "venv" / "pyvenv.cfg").is_file(),
     )

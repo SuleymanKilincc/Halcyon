@@ -27,6 +27,11 @@ def problems(expected_cuda: bool, torch_cuda: bool, model: str, installed: set[s
         errors.append("Ollama does not answer; start it, then run install.bat again.")
     elif model not in installed:
         errors.append(f"{model} is not in Ollama; run install.bat again to download it.")
+    elif chosen != model and chosen not in installed:
+        # The window would not start now: it checks its model before anything else (review).
+        warnings.append(f"Right now the graphics memory is too busy for {model}, and the window would "
+                        f"need {chosen}, which is not downloaded. Close programs that use the graphics "
+                        f"card, or run: ollama pull {chosen}")
     elif chosen != model:
         warnings.append(f"The window would start with {chosen} right now, not {model}: the graphics "
                         "memory is busy. It plans again at every start.")

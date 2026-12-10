@@ -38,9 +38,11 @@ def machine(gpu=RTX_4060, **kw):
 
 def test_the_dev_card_gets_what_the_window_chooses_and_the_cuda_wheels():
     plan = make_plan(machine())
-    assert (plan.profile, plan.llm_model, plan.whisper) == ("gpu-9b-8k", "qwen3.5:9b", ("large-v3-turbo",))
+    assert (plan.profile, plan.llm_model) == ("gpu-9b-8k", "qwen3.5:9b")
+    assert plan.whisper == ("large-v3-turbo", "small")      # a busier start takes the small one
     assert plan.cuda and plan.torch_index == TORCH_CUDA_INDEX
-    assert [d.what for d in plan.downloads] == ["packages", "qwen3.5:9b", "whisper-large-v3-turbo", "voices"]
+    assert [d.what for d in plan.downloads] == ["packages", "qwen3.5:9b", "whisper-large-v3-turbo",
+                                                "whisper-small", "voices"]
 
 
 def test_a_busy_desktop_during_setup_does_not_shrink_the_plan():
@@ -68,16 +70,26 @@ def test_a_card_too_small_for_any_model_runs_on_the_processor_and_says_why():
     assert plan.notes == ("gpu_too_small",)
 
 
-def test_an_old_driver_is_named_but_the_cuda_plan_stays():
+def test_an_old_driver_gets_the_processor_plan_and_says_why():
     plan = make_plan(machine(Gpu(RTX_4060.name, 7.996, 7.07, (472, 12))))
-    assert plan.cuda and plan.notes == ("driver",)
+    assert not plan.cuda and plan.llm_model == "qwen3.5:2b" and plan.notes == ("driver",)
+    assert plan.torch_index == TORCH_CPU_INDEX               # no 2.6 GB CUDA download for nothing
     assert Gpu("x", 8, 7, (528, 33)).driver_ok and not Gpu("x", 8, 7, (528, 24)).driver_ok
 
 
 def test_what_is_already_here_is_not_counted_again():
     plan = make_plan(machine(pulled=frozenset({"qwen3.5:9b"}),
-                             cached=frozenset({"whisper-large-v3-turbo", "voices"})))
+                             cached=frozenset({"whisper-large-v3-turbo", "whisper-small", "voices"})))
     assert [d.what for d in plan.downloads] == ["packages"]
+
+
+def test_a_repair_run_does_not_charge_the_installed_packages_against_the_disk_again():
+    fresh = make_plan(machine(free_disk_gb=3.0, pulled=frozenset({"qwen3.5:9b"}),
+                              cached=frozenset({"whisper-large-v3-turbo", "whisper-small", "voices"})))
+    assert "disk" in fresh.notes
+    repair = make_plan(machine(free_disk_gb=3.0, packages=True, pulled=frozenset({"qwen3.5:9b"}),
+                               cached=frozenset({"whisper-large-v3-turbo", "whisper-small", "voices"})))
+    assert repair.notes == () and repair.disk_gb == 0
 
 
 def test_a_computer_without_ollama_downloads_it_and_without_winget_is_told_where_to_get_it():
@@ -124,6 +136,10 @@ def test_speech_models_already_downloaded_are_found_where_huggingface_keeps_them
         folder = tmp_path / "models" / "piper" / voice
         folder.mkdir(parents=True)
         (folder / f"{voice}.onnx").write_bytes(b"x")
+    # A voice without its config is not ready: the speech step would fetch the config (review).
+    assert cached_speech(tmp_path, {"HF_HUB_CACHE": str(hub)}) == {"whisper-small"}
+    for voice in ("tr_TR-dfki-medium", "en_US-ryan-medium"):
+        (tmp_path / "models" / "piper" / voice / f"{voice}.onnx.json").write_text("{}")
     assert cached_speech(tmp_path, {"HF_HUB_CACHE": str(hub)}) == {"whisper-small", "voices"}
     assert hub_cache({"HF_HOME": str(tmp_path)}) == tmp_path / "hub"
 
@@ -135,7 +151,7 @@ class FakeInstaller(Installer):
 
     def __init__(self, root, plan, *, ready=(), fail=None, ollama="C:/Ollama/ollama.exe",
                  server=True, answers=(), assume_yes=False):
-        self.lines, self.calls, self.started = [], [], []
+        self.lines, self.calls, self.started, self.probes = [], [], [], []
         self.ready, self.fail, self._ollama, self.server = set(ready), fail, ollama, server
         self.answers = list(answers)
         super().__init__(root, plan, "en", assume_yes=assume_yes, ask=self._answer,
@@ -152,6 +168,7 @@ class FakeInstaller(Installer):
         cmd = [str(c) for c in cmd]
         line = " ".join(cmd)
         if quiet:      # a check
+            self.probes.append(cmd)
             checks = {"sys.version_info": "venv", "pip.__version__": "pip", "torch.version.cuda": "torch",
                       "--check": "speech"}
             for marker, name in checks.items():
@@ -213,8 +230,38 @@ def test_the_check_fails_when_torch_cannot_use_the_card_or_the_model_is_missing(
     assert "Ollama does not answer" in problems(True, True, "qwen3.5:9b", None, "qwen3.5:2b")[0][0]
     assert "not in Ollama" in problems(True, True, "qwen3.5:9b", set(), "qwen3.5:2b")[0][0]
     # A busy card right now is only a note: the window plans again at every start.
-    errors, warnings = problems(True, True, "qwen3.5:9b", ok, "qwen3.5:2b")
+    errors, warnings = problems(True, True, "qwen3.5:9b", ok | {"qwen3.5:2b"}, "qwen3.5:2b")
     assert errors == [] and "busy" in warnings[0]
+    # ...but when the model it would fall back to is not there, say what to do (review).
+    errors, warnings = problems(True, True, "qwen3.5:9b", ok, "qwen3.5:2b")
+    assert errors == [] and "ollama pull qwen3.5:2b" in warnings[0]
+
+
+def test_torch_older_than_requirements_is_not_taken_as_installed(tmp_path):
+    from installer.main import torch_minimum
+
+    (tmp_path / "requirements.txt").write_text("numpy<2\ntorch>=2.4.0   # CUDA build\n", encoding="utf-8")
+    assert torch_minimum(tmp_path) == (2, 4, 0)
+    assert torch_minimum(tmp_path / "none") == (0,)
+    fake = FakeInstaller(tmp_path, make_plan(machine()))
+    fake.torch_done()
+    probe = " ".join(fake.probes[-1])
+    assert "torch.__version__" in probe and "(2, 4, 0)" in probe
+
+
+def test_plan_and_uninstall_cannot_be_asked_together(capsys):
+    from installer.main import main
+
+    with pytest.raises(SystemExit):
+        main(["--plan", "--uninstall"])
+
+
+def test_setup_and_its_ollama_commands_use_the_windows_server(monkeypatch):
+    from installer.machine import OLLAMA_HOST, OLLAMA_URL
+
+    import config
+
+    assert config.OLLAMA_BASE_URL.replace("localhost", "127.0.0.1") == OLLAMA_URL == f"http://{OLLAMA_HOST}"
 
 
 def test_a_fresh_setup_runs_every_step_in_order(tmp_path):
@@ -308,6 +355,22 @@ def test_uninstall_asks_first_and_keeps_chats_and_models(tmp_path):
     remove = FakeInstaller(tmp_path, make_plan(machine()), answers=["y"])
     assert remove.uninstall() == 0 and not (tmp_path / "venv").exists()
     assert any("ollama rm qwen3.5:9b" in line for line in remove.lines)
+
+
+def test_uninstall_says_when_something_is_left(tmp_path, monkeypatch):
+    import installer.main as main_module
+
+    (tmp_path / "venv").mkdir()
+    monkeypatch.setattr(main_module.shutil, "rmtree", lambda path, onerror=None: onerror(None, str(path), None))
+    stuck = FakeInstaller(tmp_path, make_plan(machine()), answers=["y"])
+    assert stuck.uninstall() == 1
+    assert any("Could not remove" in line and "venv" in line for line in stuck.lines)
+
+
+def test_uninstall_removes_only_the_links_that_open_this_copy():
+    from installer.main import REMOVE_SHORTCUTS_PS
+
+    assert "TargetPath -ne $env:HALCYON_TARGET" in REMOVE_SHORTCUTS_PS
 
 
 # ------------------------------------------------------------ the launcher, the words, the icon
