@@ -57,6 +57,7 @@ class Machine:
     pulled: frozenset[str] = frozenset()   # models Ollama already has
     cached: frozenset[str] = frozenset()   # speech downloads already here: "whisper-small", "voices"
     packages: bool = False                  # an environment from an earlier run is there to reuse
+    webview2: bool = True                   # the Edge WebView2 Runtime the window draws with
 
 
 @dataclass(frozen=True)
@@ -132,6 +133,8 @@ def make_plan(machine: Machine) -> InstallPlan:
             disk += item.gb
     if not machine.ollama and not machine.winget:
         notes.append("no_winget")
+    if not machine.webview2:
+        notes.append("webview2")
     if machine.free_disk_gb < disk:
         notes.append("disk")
     return InstallPlan(cuda, llm, stt, whisper, profile, tuple(downloads), round(disk, 1), tuple(notes))

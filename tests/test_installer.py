@@ -98,6 +98,25 @@ def test_a_computer_without_ollama_downloads_it_and_without_winget_is_told_where
     assert make_plan(machine(ollama=False, winget=False)).notes == ("no_winget",)
 
 
+def test_a_missing_webview2_runtime_is_named_before_anything_is_downloaded():
+    from installer.machine import WEBVIEW2_KEYS, webview2_version
+
+    assert make_plan(machine(webview2=False)).notes == ("webview2",)
+
+    def registry(values):
+        def read(hive, key):
+            if (hive, key) in values:
+                return values[(hive, key)]
+            raise OSError("no such key")
+        return read
+
+    user_key = WEBVIEW2_KEYS[-1]                              # installed for this user only
+    assert user_key[0] == "HKEY_CURRENT_USER"
+    assert webview2_version(registry({user_key: "158.0.4370.61"})) == "158.0.4370.61"
+    assert webview2_version(registry({user_key: "0.0.0.0"})) is None      # left by an uninstall
+    assert webview2_version(registry({})) is None
+
+
 def test_too_little_disk_is_found_before_anything_is_downloaded():
     plan = make_plan(machine(free_disk_gb=5.0))
     assert "disk" in plan.notes

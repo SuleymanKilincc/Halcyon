@@ -57,6 +57,11 @@ def main(argv: list[str] | None = None) -> int:
     print()
     print(profile.describe())
     errors, warnings = problems(args.cuda, torch.cuda.is_available(), args.model, installed, profile.llm_model)
+    from installer.machine import webview2_version
+
+    if webview2_version() is None:
+        errors.append("The Microsoft Edge WebView2 Runtime is not installed, and the window is drawn "
+                      "with it. Install it from https://developer.microsoft.com/microsoft-edge/webview2/")
     for line in warnings:
         print(f"\nNote: {line}")
     for line in errors:
