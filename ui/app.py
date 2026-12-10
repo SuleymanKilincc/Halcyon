@@ -20,6 +20,22 @@ from pathlib import Path
 
 WEB = Path(__file__).resolve().parent / "web"
 __version__ = "0.3.0-dev"
+ICON = Path(__file__).resolve().parent / "halcyon.ico"
+# The taskbar groups windows by this name. Without one of its own the window is python.exe's,
+# and Windows shows Python's icon on the taskbar instead of Halcyon's.
+APP_ID = "Halcyon.Halcyon"
+
+
+def own_taskbar_entry() -> None:
+    """Give this process its own taskbar entry (Windows only; elsewhere nothing to do)."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+    except (AttributeError, OSError):
+        pass
 
 
 class Bridge:
@@ -214,6 +230,7 @@ def main() -> int:
     from ui.history import default_path
     from ui.session import Session
 
+    own_taskbar_entry()
     bridge = Bridge(language=system_language(), demo=args.demo, data_folder=str(default_path().parent))
     history, problem = (None, None) if args.demo or args.no_history else open_history()
     if problem:
@@ -229,7 +246,9 @@ def main() -> int:
     try:
         # Not private: pywebview's default forgets the page's storage when the window closes, so
         # the TR/EN choice and the folded chat list were lost on every restart (found in review).
-        webview.start(debug=args.debug, private_mode=False, storage_path=str(default_path().parent / "webview"))
+        # icon: pywebview documents it for GTK and Qt only, but its Windows form uses it too (6.2).
+        webview.start(debug=args.debug, private_mode=False, storage_path=str(default_path().parent / "webview"),
+                      icon=str(ICON))
     finally:
         if session is not None:
             session.close()

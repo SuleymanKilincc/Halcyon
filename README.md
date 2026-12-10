@@ -116,7 +116,11 @@ A few problems that shaped the design. Details and raw measurements are in [`doc
 | Desktop UI | CustomTkinter |
 | Storage | SQLite + SQLAlchemy |
 
-Everything is Python 3.10.
+Python 3.10 to 3.12; setup prefers 3.12 ([docs/INSTALL.md](docs/INSTALL.md)). It does not install on 3.13 yet.
+
+## Install
+
+On Windows, double-click **`install.bat`**. It finds or installs Python, reads the graphics card, shows every download with its size and asks before fetching any of them, then sets up its own Python environment, Ollama, the language model the card can run and the speech models, and adds a Halcyon shortcut to the Start menu and the desktop. Running it again repairs or updates. See [docs/INSTALL.md](docs/INSTALL.md).
 
 ## Usage
 
@@ -142,7 +146,7 @@ pip install -r requirements-test.txt
 pytest
 ```
 
-566 tests, about fifteen seconds, and **no microphone, GPU or Ollama server required**: the hardware and the model server are replaced by fakes, so what gets tested is the project's own logic — sentence splitting, profile selection, the VRAM planner (including what it would choose for cards from 4 to 32 GB), the spill-and-step-down loop, the end-of-speech state machine, the tool-calling loop and conversation memory, and the mode rules and switching conversation. They run on every push on Ubuntu and Windows via GitHub Actions.
+603 tests, about fifteen seconds, and **no microphone, GPU or Ollama server required**: the hardware and the model server are replaced by fakes, so what gets tested is the project's own logic — sentence splitting, profile selection, the VRAM planner (including what it would choose for cards from 4 to 32 GB), the spill-and-step-down loop, the end-of-speech state machine, the tool-calling loop and conversation memory, and the mode rules and switching conversation. They run on every push on Ubuntu and Windows via GitHub Actions.
 
 The tests were checked by deliberately breaking the code: a one-character change to a threshold, and reverting a past bug fix, each turned exactly the right test red.
 
@@ -154,6 +158,7 @@ voice/              the speech pipeline: VAD, STT, TTS, audio I/O, turn state ma
 bench/              latency, recognition quality, honesty about capabilities, memory per model, code and world-keeping evaluations for the deep-mode models, technical tasks through the tool loop
 tests/              automated tests (pytest)
 scripts/manual/     interactive checks that need a human (audio, windows, keyboard input)
+installer/          setup (install.bat): the plan from the card and the downloads with their sizes, then each step, skipped when done
 tools.py            tool implementations (files, terminal, web, browser, archives, hardware)
 agent.py            text-mode agent with the full tool set (LangGraph)
 ui/                 the window (python -m ui): session logic, saved chats, the pywebview bridge, the page
@@ -186,7 +191,7 @@ Ordered by what unlocks the most next. Nothing here is promised for a date; item
 - [ ] **Spoken confirmation layer + audit log.** Asks before it writes, deletes or runs anything, and logs what it did. Unlocks the file and shell tools by voice.
 - [ ] **Long scenarios and more machines.** Deep mode and its two packs exist and are measured on one machine ([docs/MODES.md](docs/MODES.md)); a story that runs for hours needs a persistent world file kept outside the chat context, the packs for smaller and larger machines are estimates until someone runs them, and spoken code needs a screen channel so it can be shown while the voice describes it.
 - [ ] **Faster tool turns.** Tool-using replies currently take 3-4.5 s to first audio; speaking a short acknowledgement while the tool runs hides most of it.
-- [ ] **Easy setup.** A one-command installer that checks the GPU, picks the model size and the deep-mode pack (core/packs.py already says which fits), and announces every download and its size before fetching it; later, a packaged Windows installer. The GPU planner and the download-size announcements already exist; the installer wrapped around them does not.
+- [x] **Easy setup.** `install.bat` checks the GPU, picks the model the window will use, and announces every download and its size before fetching it ([docs/INSTALL.md](docs/INSTALL.md)). Still to come: the deep-mode packs at setup, and a single signed installer file.
 
 **Then**
 - [ ] **Persistent memory** with semantic search, stored locally.
