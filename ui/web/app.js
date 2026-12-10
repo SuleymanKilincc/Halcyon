@@ -992,9 +992,11 @@
   const BRIDGE_WAIT_MS = 30000;
   // The window's settings come from the bridge, not the address: WebView2 could not open
   // index.html?demo=1 at all ("File not found"). A browser preview still uses ?demo and ?lang.
+  let noBridge = null;      // the message shown when the bridge was late; removed if it comes after all
   async function begin() {
     if (started) return;
     started = true;
+    if (noBridge) { noBridge.remove(); noBridge = null; setState("loading"); }
     if (!api()) { demo(); return; }
     let settings = {};
     try { settings = (await api().settings()) || {}; } catch (e) { settings = {}; }
@@ -1007,16 +1009,18 @@
     if (live()) api().ready(); else demo();
   }
   window.addEventListener("pywebviewready", begin);
-  // The window opens the page as a file (ui/app.py page_url); a browser preview serves it over
-  // http and has no bridge, so it plays the demo. The window waits for its bridge however long it
-  // takes: a timer there would turn a slow start into the demo, with sample chats that
-  // looked real. If the bridge never comes, it says so instead.
-  const inWindow = location.protocol === "file:";
+  // The window is Edge WebView2, which gives every page window.chrome.webview; a browser does not,
+  // whether it opens the page over http or as a file, and plays the demo. The window waits for
+  // its bridge however long it takes: a timer there would turn a slow start into the demo, with
+  // sample chats that looked real. If the bridge never comes, it says so instead, and takes the
+  // message back if the bridge comes after all.
+  const inWindow = !!(window.chrome && window.chrome.webview);
   if (api() && typeof api().ready === "function") begin();   // the bridge came before this script
   else if (!inWindow) setTimeout(() => { if (!window.pywebview) begin(); }, 300);
   else setTimeout(() => {
     if (started) return;
     setState("error");
-    receive({ type: "error", message: t("no.bridge") });
+    noBridge = addMessage("assistant", t("no.bridge")).parentElement;
+    noBridge.classList.add("error");
   }, BRIDGE_WAIT_MS);
 })();
