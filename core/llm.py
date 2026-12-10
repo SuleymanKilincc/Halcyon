@@ -60,6 +60,7 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 from core.profiles import Profile
+from core.textonly import wire_name
 
 HALCYON_PERSONA = (
     "You are Halcyon: a calm, loyal assistant running entirely on the user's own "
@@ -371,6 +372,7 @@ class SpeechLLM:
         self.profile = profile
         self.model = profile.llm_model
         self.base_url = base_url
+        self._wire: tuple[str, str] = ("", "")
         self.system = system
         self.history_turns = history_turns
         self._client = ollama.Client(host=base_url)
@@ -482,6 +484,17 @@ class SpeechLLM:
     def end_switch(self) -> None:
         self._switching.clear()
 
+    @property
+    def ollama_model(self) -> str:
+        """
+        The name sent to Ollama: the text-only copy of the model when Ollama has one
+        (core/textonly.py), else the model itself. `model` stays the plan's name, which the
+        planner's tables and the mode router compare against. Asked once per model.
+        """
+        if self._wire[0] != self.model:
+            self._wire = (self.model, wire_name(self.model, installed_models(self.base_url)))
+        return self._wire[1]
+
     def placement(self) -> tuple[float, float] | None:
         """
         (GB the model needs, GB of it actually on the GPU), from Ollama.
@@ -494,14 +507,14 @@ class SpeechLLM:
         except Exception:  # noqa: BLE001 - a failed check must not stop the assistant
             return None
         for entry in loaded:
-            if entry.get("name") == self.model:
+            if entry.get("name") == self.ollama_model:
                 return entry.get("size", 0) / 1024**3, entry.get("size_vram", 0) / 1024**3
         return None
 
     def unload(self) -> None:
         """Ask Ollama to drop this model from memory now."""
         try:
-            self._client.generate(model=self.model, prompt="", keep_alive=0)
+            self._client.generate(model=self.ollama_model, prompt="", keep_alive=0)
         except Exception:  # noqa: BLE001
             pass
 
@@ -557,7 +570,7 @@ class SpeechLLM:
         if num_predict is not None:
             options["num_predict"] = num_predict
         payload: dict[str, Any] = {
-            "model": self.model,
+            "model": self.ollama_model,
             "messages": [{"role": "system", "content": system or self.system}, *messages],
             "stream": True,
             "options": options,

@@ -41,6 +41,7 @@ TEXT = {
     "step.venv": ("Python ortamı hazırlanıyor", "Preparing the Python environment"),
     "remove_failed": ("Kaldırılamadı: {what}. Halcyon açıksa kapatıp yeniden deneyin.",
                       "Could not remove: {what}. If Halcyon is open, close it and try again."),
+    "step.textonly": ("Modelin yalnız metin kopyası hazırlanıyor", "Making a text-only copy of the model"),
     "step.pip": ("pip güncelleniyor", "Updating pip"),
     "step.torch": ("PyTorch kuruluyor ({kind})", "Installing PyTorch ({kind})"),
     "step.packages": ("Python paketleri kuruluyor", "Installing the Python packages"),

@@ -310,6 +310,39 @@ def test_an_old_pip_is_upgraded_before_torch_without_rebuilding_the_environment(
     assert fake.calls[0][-4:] == ["pip", "install", "--upgrade", "pip"]
 
 
+def test_a_text_only_copy_is_made_after_the_model_without_its_projector(tmp_path):
+    from test_textonly import gguf
+
+    model, projector = gguf(tmp_path / "model", "qwen35"), gguf(tmp_path / "mmproj", "clip")
+
+    class Shows(FakeInstaller):
+        def output(self, cmd):
+            if "show" in [str(c) for c in cmd]:
+                return f"FROM {model}\nFROM {projector}\nPARSER qwen3.5"
+            return super().output(cmd)
+
+    fake = Shows(tmp_path, make_plan(machine()), ready={"venv", "pip", "torch", "model", "speech"}, answers=["n"])
+    assert fake.run() == 0
+    create = next(c for c in fake.calls if "create" in c)
+    assert create[-3:-1] == ["qwen3.5:9b-text", "-f"]
+    assert Path(create[-1]).read_text(encoding="utf-8") == f"FROM {model}\nPARSER qwen3.5\n"
+
+    class HasCopy(Shows):
+        def ollama_models(self):
+            return frozenset({"qwen3.5:9b", "qwen3.5:9b-text"})
+
+    again = HasCopy(tmp_path / "again", make_plan(machine()), ready={"venv", "pip", "torch", "model", "speech"}, answers=["n"])
+    assert again.run() == 0
+    assert not any("create" in c for c in again.calls)
+
+
+def test_a_model_without_a_projector_gets_no_copy(tmp_path):
+    fake = FakeInstaller(tmp_path, make_plan(machine()), ready={"venv", "pip", "torch", "model", "speech"},
+                         answers=["n"])
+    assert fake.run() == 0
+    assert not any("create" in c for c in fake.calls)
+
+
 def test_a_failed_step_stops_setup_and_says_where_the_log_is(tmp_path):
     fake = FakeInstaller(tmp_path, make_plan(machine()), fail=" pull ")
     assert fake.run() == 1

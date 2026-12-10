@@ -256,6 +256,8 @@ The desktop and other programs held 0.83–0.92 GiB with nothing of ours loaded,
 
 Because that headroom is not documented and was not fully predictable, the plan is only a first guess. `core/fit.py` then asks Ollama (`/api/ps`) how much of the loaded model is on the GPU; if any of it spilled, it unloads the model and steps down one rung. Forced onto 9B at 16k on the 8 GB card, it reported *"only 84% on the GPU"* — the same split measured by hand earlier — and settled on 9B at 8k at 100%.
 
+A model that comes with a vision projector loses part of the card to it. On 10 December 2026 the registry's `qwen3.5:9b` had one, and Ollama set 1152 MiB aside for it on every load: 9B at 8k was then 88% on the GPU on an idle card, at 36 tok/s instead of ~41. Halcyon uses only text, so setup makes a copy without the projector (`qwen3.5:9b-text`, same files, no download) and the client sends that name to Ollama when it exists (`core/textonly.py`). The copy runs 33 of 33 layers on the GPU at 41 tok/s. The planner's tables keep the model's own name ([docs/INSTALL.md](INSTALL.md)).
+
 The language model is loaded and checked before Whisper, so a step down can still switch to a smaller speech model.
 
 The profile can be forced with `--profile` (`auto`, `battery`, or any configuration name such as `gpu-4b-8k`) or the `HALCYON_PROFILE` environment variable.

@@ -15,6 +15,7 @@ import time
 import traceback
 from pathlib import Path
 
+from core.textonly import text_name, text_only_modelfile
 from installer.machine import OLLAMA_HOST, find_ollama, ollama_models, read_machine
 from installer.plan import InstallPlan, make_plan
 from installer.text import text, yes
@@ -109,7 +110,10 @@ class Installer:
 
     def output(self, cmd: list[str]) -> str:
         self.log("$ " + subprocess.list2cmdline([str(c) for c in cmd]))
-        result = subprocess.run([str(c) for c in cmd], cwd=self.root, capture_output=True, text=True)
+        # UTF-8: `ollama show --modelfile` prints the model's license, which the console code page
+        # cannot always decode.
+        result = subprocess.run([str(c) for c in cmd], cwd=self.root, capture_output=True, text=True,
+                                encoding="utf-8", errors="replace")
         self.log(f"  exit {result.returncode}")
         return result.stdout.strip() if result.returncode == 0 else ""
 
@@ -163,6 +167,7 @@ class Installer:
             ("packages", text(self.lang, "step.packages"), lambda: False, self.install_packages),
             ("ollama", text(self.lang, "step.ollama"), lambda: False, self.prepare_ollama),
             ("model", text(self.lang, "step.model", name=self.plan.llm_model), self.model_done, self.pull_model),
+            ("textonly", text(self.lang, "step.textonly"), self.text_only_done, self.make_text_only),
             ("speech", text(self.lang, "step.speech"), self.speech_done, self.fetch_speech),
             ("shortcut", text(self.lang, "step.shortcut"), lambda: False, self.make_shortcuts),
             ("check", text(self.lang, "step.check"), lambda: False, self.check),
@@ -235,6 +240,26 @@ class Installer:
 
     def pull_model(self) -> None:
         self.must(self.call([self.find_ollama() or "ollama", "pull", self.plan.llm_model]))
+
+    def text_only_done(self) -> bool:
+        return text_name(self.plan.llm_model) in (self.ollama_models() or ())
+
+    def make_text_only(self) -> None:
+        """
+        A copy of the model without its vision projector, which Halcyon never uses and which
+        pushed part of the 9B off the card (core/textonly.py). Made from the same files: no
+        download, almost no disk. The window uses it when it exists.
+        """
+        ollama = self.find_ollama() or "ollama"
+        shown = self.output([ollama, "show", self.plan.llm_model, "--modelfile"])
+        modelfile = text_only_modelfile(shown) if shown else None
+        if modelfile is None:
+            self.log("  no vision projector, or the model could not be read: no copy needed")
+            return
+        path = self.root / "venv" / "halcyon-text.Modelfile"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(modelfile, encoding="utf-8")
+        self.must(self.call([ollama, "create", text_name(self.plan.llm_model), "-f", path]))
 
     def speech_done(self) -> bool:
         return self.works(str(self.python), "-m", "installer.speech", *self.plan.whisper, "--check")
