@@ -183,7 +183,7 @@ class FakeInstaller(Installer):
         self.lines.append(question)
         return self.answers.pop(0) if self.answers else ""
 
-    def call(self, cmd, *, quiet=False, env=None):
+    def call(self, cmd, *, quiet=False, env=None, tee=False):
         cmd = [str(c) for c in cmd]
         line = " ".join(cmd)
         if quiet:      # a check
@@ -424,3 +424,39 @@ def test_the_shortcut_and_the_window_use_the_same_windows_icon():
     data = WINDOW_ICON.read_bytes()
     assert data[:4] == b"\x00\x00\x01\x00"
     assert int.from_bytes(data[4:6], "little") >= 4      # several sizes, so it is sharp in every place
+
+
+def test_the_last_check_says_in_the_log_why_it_failed(tmp_path):
+    """The check draws no progress bar, so its lines can go to the log too (review)."""
+    import sys
+
+    shown = []
+    real = Installer(tmp_path, make_plan(machine()), "en", out=shown.append, log=tmp_path / "install.log")
+    code = real.call([sys.executable, "-c", "print('ERROR: Ollama has no qwen3.5:9b'); raise SystemExit(1)"],
+                     tee=True)
+    assert code == 1
+    assert shown == ["ERROR: Ollama has no qwen3.5:9b"]
+    assert "  | ERROR: Ollama has no qwen3.5:9b" in (tmp_path / "install.log").read_text(encoding="utf-8")
+
+    fake = FakeInstaller(tmp_path / "fake", make_plan(machine()))
+    teed = []
+    fake.call = lambda cmd, quiet=False, env=None, tee=False: teed.append(tee) or 0
+    fake.check()
+    assert teed == [True]
+
+
+def test_the_shortcuts_carry_the_windows_taskbar_id(tmp_path, monkeypatch):
+    """A pinned shortcut is matched to the running window only by the same id (review)."""
+    import installer.main as main
+    from installer.main import APP_ID, SHORTCUT_PS
+    from ui.app import APP_ID as WINDOW_ID
+
+    assert APP_ID == WINDOW_ID
+    assert "9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3" in SHORTCUT_PS          # System.AppUserModel.ID
+    assert "[HalcyonAppId]::Set($path, $env:HALCYON_APP_ID)" in SHORTCUT_PS
+    fake = FakeInstaller(tmp_path, make_plan(machine()))
+    seen = {}
+    fake.call = lambda cmd, quiet=False, env=None, tee=False: seen.update(env or {}) or 0
+    monkeypatch.setattr(main.os, "name", "nt")
+    fake.make_shortcuts()
+    assert seen["HALCYON_APP_ID"] == APP_ID
