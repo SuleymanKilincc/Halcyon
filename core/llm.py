@@ -60,6 +60,7 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 from core.profiles import Profile
+from core.textonly import wire_name
 
 HALCYON_PERSONA = (
     "You are Halcyon: a calm, loyal assistant running entirely on the user's own "
@@ -371,6 +372,9 @@ class SpeechLLM:
         self.profile = profile
         self.model = profile.llm_model
         self.base_url = base_url
+        # The models Ollama has, as the caller found them (use_inventory). None: send `model` as it
+        # is, which is what a bench or a manual --model asks for.
+        self._installed: frozenset[str] | None = None
         self.system = system
         self.history_turns = history_turns
         self._client = ollama.Client(host=base_url)
@@ -482,6 +486,36 @@ class SpeechLLM:
     def end_switch(self) -> None:
         self._switching.clear()
 
+    def use_inventory(self, installed: set[str] | frozenset[str] | None) -> None:
+        """
+        The models Ollama has, as the window found them at start. From then on a model with a
+        text-only copy (core/textonly.py) is sent to Ollama under the copy's name. Nothing is
+        asked here or during a turn: the window already asked, and a lookup inside a turn would
+        sit before the point where Stop can end it (review).
+        """
+        self._installed = frozenset(installed) if installed is not None else None
+
+    @property
+    def ollama_model(self) -> str:
+        """
+        The name sent to Ollama: the text-only copy of the model when the inventory has one,
+        else the model itself. `model` stays the plan's name, which the planner's tables and
+        the mode router compare against.
+        """
+        return wire_name(self.model, self._installed)
+
+    def _forget_copy(self, error: Exception) -> bool:
+        """
+        A request for the copy failed because Ollama no longer has it (removed while the window
+        was open): forget it, so this and every later request names the model itself. True when
+        the request should be sent again.
+        """
+        name = self.ollama_model
+        if name == self.model or getattr(error, "status_code", None) != 404:
+            return False
+        self._installed = self._installed - {name} if self._installed is not None else None
+        return True
+
     def placement(self) -> tuple[float, float] | None:
         """
         (GB the model needs, GB of it actually on the GPU), from Ollama.
@@ -494,14 +528,14 @@ class SpeechLLM:
         except Exception:  # noqa: BLE001 - a failed check must not stop the assistant
             return None
         for entry in loaded:
-            if entry.get("name") == self.model:
+            if entry.get("name") == self.ollama_model:
                 return entry.get("size", 0) / 1024**3, entry.get("size_vram", 0) / 1024**3
         return None
 
     def unload(self) -> None:
         """Ask Ollama to drop this model from memory now."""
         try:
-            self._client.generate(model=self.model, prompt="", keep_alive=0)
+            self._client.generate(model=self.ollama_model, prompt="", keep_alive=0)
         except Exception:  # noqa: BLE001
             pass
 
@@ -557,7 +591,7 @@ class SpeechLLM:
         if num_predict is not None:
             options["num_predict"] = num_predict
         payload: dict[str, Any] = {
-            "model": self.model,
+            "model": self.ollama_model,
             "messages": [{"role": "system", "content": system or self.system}, *messages],
             "stream": True,
             "options": options,
@@ -568,7 +602,27 @@ class SpeechLLM:
             payload["think"] = self.profile.llm_reasoning
         if use_tools and self._tool_specs and self._tools_enabled:
             payload["tools"] = self._tool_specs
-        return self._client.chat(**payload)
+        return self._chat(payload)
+
+    def _chat(self, payload: dict[str, Any]) -> Iterator[Any]:
+        """
+        The streamed reply, sent once more under the model's own name if Ollama no longer has
+        the text-only copy. A streamed request fails when its first chunk is read, not when it
+        is made, and the reading happens on the cancellable reader's thread (_until_cancelled),
+        so this is a generator: nothing here runs before that reader starts.
+        """
+        try:
+            stream = iter(self._client.chat(**payload))
+            first = next(stream)
+        except StopIteration:
+            return
+        except Exception as error:  # noqa: BLE001 - only a vanished copy is handled here
+            if not self._forget_copy(error):
+                raise
+            yield from self._client.chat(**{**payload, "model": self.ollama_model})
+            return
+        yield first
+        yield from stream
 
     def stream(self, prompt: str, system: str | None = None,
                language: str | None = None) -> Iterator[str]:

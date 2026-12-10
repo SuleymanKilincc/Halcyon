@@ -49,6 +49,7 @@ def main(argv: list[str] | None = None) -> int:
     from core.hardware import detect
     from core.llm import installed_models
     from core.profiles import resolve
+    from core.textonly import wire_name
 
     hardware = detect()
     installed = installed_models()
@@ -56,6 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     print(hardware.summary())
     print()
     print(profile.describe())
+    print(f"  sent to Ollama as: {wire_name(profile.llm_model, installed)}")
     errors, warnings = problems(args.cuda, torch.cuda.is_available(), args.model, installed, profile.llm_model)
     from installer.machine import webview2_version
 

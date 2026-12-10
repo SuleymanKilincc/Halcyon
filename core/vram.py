@@ -28,6 +28,8 @@ import subprocess
 import urllib.request
 from dataclasses import dataclass
 
+from core.textonly import base_name
+
 # --------------------------------------------------------------- measurements
 # Measured on an RTX 4060 Laptop GPU (8 GB) with bench/vram.py.
 
@@ -252,7 +254,8 @@ def reclaimable_vram_gib(payload: dict) -> float:
     for model in payload.get("models", []):
         on_gpu = model.get("size_vram", 0)
         if on_gpu:
-            total += on_gpu + RUNNER_GIB.get(model.get("name", ""), RUNNER_DEFAULT_GIB) * 2**30
+            name = base_name(model.get("name", ""))     # a text-only copy runs like its model
+            total += on_gpu + RUNNER_GIB.get(name, RUNNER_DEFAULT_GIB) * 2**30
     return total / 2**30
 
 

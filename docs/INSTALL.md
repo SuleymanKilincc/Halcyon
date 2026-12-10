@@ -12,9 +12,10 @@ What it does, in order:
 6. **Installs the other packages** from `requirements.txt`.
 7. **Prepares Ollama**, the program that runs the language models. If it is missing, it asks before installing it with winget (1.95 GB), then starts it if it is not running.
 8. **Downloads the language model** the plan chose (`ollama pull`, which shows its own progress).
-9. **Downloads the speech models**: Whisper for recognition and the Turkish and English Piper voices, so the first press of the microphone does not wait for them.
-10. **Creates "Halcyon" shortcuts** in the Start menu and on the desktop. They open the window with no console.
-11. **Checks the result** with `python -m installer.check`: it shows the setup the window will choose (its own planner, typing first) and stops with an error if PyTorch cannot use the NVIDIA card it was installed for, or if Ollama does not have the model. Then it offers to open Halcyon.
+9. **Makes a text-only copy of the model** (`qwen3.5:9b-text`) when it comes with a vision projector, which Halcyon does not use. It is made from the same files: nothing is downloaded and it takes almost no disk. The window uses the copy when it exists.
+10. **Downloads the speech models**: Whisper for recognition and the Turkish and English Piper voices, so the first press of the microphone does not wait for them.
+11. **Creates "Halcyon" shortcuts** in the Start menu and on the desktop. They open the window with no console.
+12. **Checks the result** with `python -m installer.check`: it shows the setup the window will choose (its own planner, typing first) and stops with an error if PyTorch cannot use the NVIDIA card it was installed for, or if Ollama does not have the model. Then it offers to open Halcyon.
 
 Every command and its exit code goes to `install.log` in the Halcyon folder, and so does every line of the last check, which says what is missing. The output of pip and Ollama stays on the screen only: sent through a pipe they would stop drawing their progress bars. If a step fails, setup stops, says so and points to the log. Running `install.bat` again skips the steps that are done, so it is also how you repair or update an installation.
 
@@ -50,6 +51,8 @@ What is already on the computer (an Ollama model, a Whisper model in the Hugging
 
 **Both Whisper models on a GPU.** The window starts with the small Whisper when memory is short. Then the microphone takes the large one whenever it fits at that moment (docs/UI.md). Which one a start picks depends on what else is open then, so setup fetches both, rather than leaving a 1.6 GB or 0.49 GB download for the first time you press the microphone.
 
+**A text-only copy of the model.** On 10 December 2026 `qwen3.5:9b` came from the Ollama registry with a vision projector (0.92 GB). Ollama 0.40.18 loaded it with every request and set 1152 MiB aside for it, so on the 8 GB card one of the 33 layers went to the processor: 88% of the model on the GPU at 8k context, 36 tokens per second. That was on an otherwise idle card, where the documented run had been 100% and about 41. A copy made from the same weights without the projector put 33 of 33 layers on the GPU, used 0.84 GiB less, wrote 41 tokens per second, gave the same answer to the same prompt and still called tools. Halcyon reads and writes only text. So setup makes the copy (`core/textonly.py` drops the `FROM` line whose file is a `clip` projector), and the window sends the copy's name to Ollama when it exists, keeping the model's own name for the planner's measured tables.
+
 **pip updated first.** A new environment gets the pip its Python came with. On 7 December 2026 Python 3.10's pip 23.0.1 refused a wheel on PyTorch's index (it read the name `typing_extensions` as inconsistent with `typing-extensions`), tried to build that package from source and failed, so PyTorch never installed. Python 3.12's pip 25.0.1 had worked, and pip 26.3 resolved the same request on 3.10. It is a step of its own, so an older environment is repaired in place instead of being rebuilt.
 
 **PyTorch only from PyTorch's index.** On 1 December 2026, with the CUDA index given to pip as an *extra* index, Python 3.11 and 3.12 resolved to PyPI's `torch 2.15.0`, which on Windows is processor-only, over `2.14.1+cu126`. pip takes the highest version from any index. So torch is installed alone from its own index. Then the version that landed is pinned with a constraints file while the rest of `requirements.txt` is installed, so no other package can swap it back.
@@ -60,7 +63,7 @@ What is already on the computer (an Ollama model, a Whisper model in the Hugging
 
 ## Checked
 
-**Tests.** `tests/test_installer.py`, 37 tests, no GPU, network or Ollama needed:
+**Tests.** `tests/test_installer.py`, 40 tests, and `tests/test_textonly.py`, 10, no GPU, network or Ollama needed:
 
 - the plan for the development card, for a busy desktop, for a 4 GB card, for no NVIDIA card, for a card too small for any model, for a driver too old for CUDA 12 (the processor plan, so no CUDA download is wasted);
 - a repair run does not count the installed packages against the disk again; a Piper voice without its config is not taken as downloaded;
@@ -73,6 +76,8 @@ What is already on the computer (an Ollama model, a Whisper model in the Hugging
 - torch comes only from PyTorch's index and is pinned; a processor torch left from an earlier run is replaced;
 - Ollama is installed only after asking, and a server that never answers stops setup;
 - the last check asks for the model and the card the plan chose; it fails when PyTorch cannot use the card or Ollama lacks the model, and only warns when the card is busy at that moment;
+- the text-only copy drops exactly the projector's line, read from the file's own metadata key by key; only Ollama's own blob files are opened; a model with no projector gets no copy, a copy made from the model's current files is not made again, and one left from older weights is; a model that cannot be inspected is named in a warning and setup goes on;
+- the window sends the copy's name for its requests and its unload, keeps the plan's name for everything else, and counts a loaded copy like its model; it asks Ollama for its models once at start, never during a reply, falls back to the model itself if the copy disappears while it is open, and a manual `--model` is sent by its exact name;
 - uninstalling asks first, with "no" as the default, removes only this copy's shortcuts, and says what it could not remove;
 - `--plan` and `--uninstall` exclude each other, and setup uses the same Ollama server as the window;
 - a missing Edge WebView2 Runtime, which draws the window, is named in the plan and fails the last check;
@@ -80,16 +85,16 @@ What is already on the computer (an Ollama model, a Whisper model in the Hugging
 - the shortcut and the window use the same icon file and the same taskbar id, so a pinned shortcut is the window's own icon;
 - the last check's lines reach the log as well as the screen.
 
-Twenty-one deliberate breaks of the code (each decision above undone in turn, the pip step, the last check and the fixes from review among them) each turned a test red.
+Thirty-three deliberate breaks of the code (each decision above undone in turn, the pip step, the last check, the fixes from review and the text-only copy among them) each turned a test red.
 
 **Real installations**, each on a clean copy of the repository on the development laptop (RTX 4060 Laptop, 8 GB):
 
 - *1 December 2026, Python 3.12.* Every step ran, exit 0, in 23 minutes (1373 s). The environment came to 5.12 GB. The shortcuts were made and the window opened, but it showed the demo's sample chats: the page had started the demo when the bridge to Python was not there within 300 ms. That could not be made to happen again (the bridge came within 20-160 ms on Python 3.10 and 3.12, also with nothing compiled yet), but the timer is gone: in the window the page now waits for the bridge, and says so if it never comes.
-- *7 and 10 December 2026, Python 3.10.* PyTorch failed to install: Python 3.10's own pip could not read PyTorch's index (see *pip updated first*). With the pip step added and the same old-pip environment put back, setup updated pip and installed PyTorch and the packages. It was stopped halfway through downloading `qwen3.5:9b` (2.4 of 5.6 GB). Run again three days later, it skipped the environment, pip and PyTorch as done, went on with the download where it had stopped, then fetched the speech models, made the shortcuts and passed the check (`gpu-9b-8k`, CUDA available): exit 0. The model download took 42 minutes at about 3 MB/s, most of the time. The window opened from that environment reached Python, said *Ready* and loaded `qwen3.5:9b` on the card.
+- *7 and 10 December 2026, Python 3.10.* PyTorch failed to install: Python 3.10's own pip could not read PyTorch's index (see *pip updated first*). With the pip step added and the same old-pip environment put back, setup updated pip and installed PyTorch and the packages. It was stopped halfway through downloading `qwen3.5:9b` (2.4 of 5.6 GB). Run again three days later, it skipped the environment, pip and PyTorch as done, went on with the download where it had stopped, then fetched the speech models, made the shortcuts and passed the check (`gpu-9b-8k`, CUDA available): exit 0. The model download took 42 minutes at about 3 MB/s, most of the time. The window opened from that environment reached Python, said *Ready* and loaded `qwen3.5:9b`, with 12% of it on the processor (see *A text-only copy of the model*). With the copy step added, setup ran again in 26 seconds: it skipped every download, made `qwen3.5:9b-text`, and the check named it as what goes to Ollama. The window it opened loaded the copy with 33 of 33 layers on the GPU.
 
 **Not yet:**
 
 - It has not been run on a computer that never had Python, Ollama or the models: Windows 11 Home has no Windows Sandbox to make one.
 - The deep-mode model packs are not downloaded by setup; the window names the `ollama pull` command when a pack is missing.
 - No single signed installer file, no automatic updates.
-- Setup downloads only the model the plan chose. When something else holds graphics memory, the window cannot step down to a smaller model, because none is there: on 10 December 12% of `qwen3.5:9b` ran on the processor and the window said so. `ollama pull qwen3.5:4b` gives it one to step down to.
+- Setup downloads only the model the plan chose. When something else holds graphics memory, the window cannot step down to a smaller model, because none is there, and part of the model runs on the processor. `ollama pull qwen3.5:4b` gives it one to step down to.

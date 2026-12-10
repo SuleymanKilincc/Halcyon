@@ -329,6 +329,77 @@ def test_an_old_pip_is_upgraded_before_torch_without_rebuilding_the_environment(
     assert fake.calls[0][-4:] == ["pip", "install", "--upgrade", "pip"]
 
 
+def test_a_text_only_copy_is_made_after_the_model_without_its_projector(tmp_path):
+    model, projector, old = shows_a_projector(tmp_path)
+
+    fake = Shows(tmp_path, make_plan(machine()), ready={"venv", "pip", "torch", "model", "speech"}, answers=["n"])
+    assert fake.run() == 0
+    create = next(c for c in fake.calls if "create" in c)
+    assert create[-3:-1] == ["qwen3.5:9b-text", "-f"]
+    assert Path(create[-1]).read_text(encoding="utf-8") == f"FROM {model}\nPARSER qwen3.5\n"
+
+    again = Shows(tmp_path / "again", make_plan(machine()), ready={"venv", "pip", "torch", "model", "speech"},
+                  answers=["n"], copy=model)
+    assert again.run() == 0
+    assert not any("create" in c for c in again.calls)
+
+    # `ollama pull` brought newer weights; the copy still has the old ones: it is made again (review).
+    stale = Shows(tmp_path / "stale", make_plan(machine()), ready={"venv", "pip", "torch", "model", "speech"},
+                  answers=["n"], copy=old)
+    assert stale.run() == 0
+    assert any("create" in c for c in stale.calls)
+
+
+class Shows(FakeInstaller):
+    """`ollama show --modelfile`: the model with its projector, and (with `copy`) a copy of `copy`."""
+
+    def __init__(self, *args, copy=None, **kwargs):
+        self.copy = copy
+        super().__init__(*args, **kwargs)
+
+    def output(self, cmd):
+        cmd = [str(c) for c in cmd]
+        if "show" in cmd:
+            if cmd[2].endswith("-text"):
+                return f"FROM {self.copy}\nPARSER qwen3.5" if self.copy else ""
+            return self.shown
+        return super().output(cmd)
+
+    def ollama_models(self):
+        found = super().ollama_models()
+        return found | {"qwen3.5:9b-text"} if found is not None and self.copy else found
+
+
+def shows_a_projector(tmp_path):
+    from test_textonly import blob
+
+    model, projector, old = blob(tmp_path, "qwen35"), blob(tmp_path, "clip"), blob(tmp_path, "qwen35", "old")
+    Shows.shown = f"FROM {model}\nFROM {projector}\nPARSER qwen3.5"
+    return model, projector, old
+
+
+def test_a_model_that_cannot_be_inspected_is_named_and_setup_goes_on(tmp_path):
+    shows_a_projector(tmp_path)
+    Shows.shown = f"FROM {tmp_path / 'elsewhere.gguf'}\nPARSER qwen3.5"       # not one of Ollama's blobs
+    fake = Shows(tmp_path, make_plan(machine()), ready={"venv", "pip", "torch", "model", "speech"}, answers=["n"])
+    assert fake.run() == 0
+    assert not any("create" in c for c in fake.calls)
+    assert any("could not be inspected" in line for line in fake.lines)
+
+    Shows.shown = ""                                                            # `ollama show` failed
+    failed = Shows(tmp_path / "show", make_plan(machine()), ready={"venv", "pip", "torch", "model", "speech"},
+                   answers=["n"])
+    assert failed.run() == 0
+    assert any("could not be inspected" in line for line in failed.lines)
+
+
+def test_a_model_without_a_projector_gets_no_copy(tmp_path):
+    fake = FakeInstaller(tmp_path, make_plan(machine()), ready={"venv", "pip", "torch", "model", "speech"},
+                         answers=["n"])
+    assert fake.run() == 0
+    assert not any("create" in c for c in fake.calls)
+
+
 def test_a_failed_step_stops_setup_and_says_where_the_log_is(tmp_path):
     fake = FakeInstaller(tmp_path, make_plan(machine()), fail=" pull ")
     assert fake.run() == 1
