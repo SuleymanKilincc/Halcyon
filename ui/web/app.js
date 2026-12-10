@@ -28,6 +28,7 @@
       "history.off": "Chats are not being saved.",
       "copy": "Copy", "copied": "Copied", "copy.failed": "Could not copy",
       "stop": "Stop the reply", "stopped": "stopped",
+      "no.bridge": "The window could not reach Halcyon. Close it and open Halcyon again; if this keeps happening, run install.bat to repair it.",
       "chats.search": "Search chats", "chats.none": "No chat contains that.",
       "settings.title": "Settings", "settings.close": "Close", "settings.chats": "Chats",
       "settings.folder": "Show the folder", "settings.deleteAll": "Delete all chats",
@@ -63,6 +64,7 @@
       "history.off": "Sohbetler kaydedilmiyor.",
       "copy": "Kopyala", "copied": "Kopyalandı", "copy.failed": "Kopyalanamadı",
       "stop": "Cevabı durdur", "stopped": "durduruldu",
+      "no.bridge": "Pencere Halcyon'a ulaşamadı. Kapatıp Halcyon'u yeniden aç; sürerse onarmak için install.bat'ı çalıştır.",
       "chats.search": "Sohbetlerde ara", "chats.none": "Bunu içeren bir sohbet yok.",
       "settings.title": "Ayarlar", "settings.close": "Kapat", "settings.chats": "Sohbetler",
       "settings.folder": "Klasörü göster", "settings.deleteAll": "Tüm sohbetleri sil",
@@ -987,6 +989,7 @@
   applyLanguage();
   setState("loading");
   let started = false;
+  const BRIDGE_WAIT_MS = 30000;
   // The window's settings come from the bridge, not the address: WebView2 could not open
   // index.html?demo=1 at all ("File not found"). A browser preview still uses ?demo and ?lang.
   async function begin() {
@@ -1004,5 +1007,16 @@
     if (live()) api().ready(); else demo();
   }
   window.addEventListener("pywebviewready", begin);
-  setTimeout(() => { if (!window.pywebview) begin(); }, 300);
+  // The window opens the page as a file (ui/app.py page_url); a browser preview serves it over
+  // http and has no bridge, so it plays the demo. The window waits for its bridge however long it
+  // takes: a timer there would turn a slow start into the demo, with sample chats that
+  // looked real. If the bridge never comes, it says so instead.
+  const inWindow = location.protocol === "file:";
+  if (api() && typeof api().ready === "function") begin();   // the bridge came before this script
+  else if (!inWindow) setTimeout(() => { if (!window.pywebview) begin(); }, 300);
+  else setTimeout(() => {
+    if (started) return;
+    setState("error");
+    receive({ type: "error", message: t("no.bridge") });
+  }, BRIDGE_WAIT_MS);
 })();
