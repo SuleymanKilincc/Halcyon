@@ -63,7 +63,7 @@ What is already on the computer (an Ollama model, a Whisper model in the Hugging
 
 ## Checked
 
-**Tests.** `tests/test_installer.py`, 36 tests, and `tests/test_textonly.py`, 7, no GPU, network or Ollama needed:
+**Tests.** `tests/test_installer.py`, 37 tests, and `tests/test_textonly.py`, 7, no GPU, network or Ollama needed:
 
 - the plan for the development card, for a busy desktop, for a 4 GB card, for no NVIDIA card, for a card too small for any model, for a driver too old for CUDA 12 (the processor plan, so no CUDA download is wasted);
 - a repair run does not count the installed packages against the disk again; a Piper voice without its config is not taken as downloaded;
@@ -79,10 +79,11 @@ What is already on the computer (an Ollama model, a Whisper model in the Hugging
 - the text-only copy drops exactly the projector's line, read from the file's own header; a model with no projector gets no copy, and a copy already there is not made again; the window sends the copy's name for its requests and its unload, keeps the plan's name for everything else, and counts a loaded copy like its model;
 - uninstalling asks first, with "no" as the default, removes only this copy's shortcuts, and says what it could not remove;
 - `--plan` and `--uninstall` exclude each other, and setup uses the same Ollama server as the window;
+- a missing Edge WebView2 Runtime, which draws the window, is named in the plan and fails the last check;
 - `install.bat` looks for exactly the Python versions setup accepts; every message exists in both languages with the same blanks;
 - the shortcut and the window use the same icon file.
 
-Twenty-one deliberate breaks of the code (each decision above undone in turn, the pip step, the last check, the fixes from review and the text-only copy among them) each turned a test red.
+Twenty-two deliberate breaks of the code (each decision above undone in turn, the pip step, the last check, the fixes from review and the text-only copy among them) each turned a test red.
 
 **Real installations**, each on a clean copy of the repository on the development laptop (RTX 4060 Laptop, 8 GB):
 

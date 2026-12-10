@@ -105,6 +105,40 @@ def cached_speech(root: Path, env=os.environ) -> frozenset[str]:
     return frozenset(found)
 
 
+# The Edge WebView2 Runtime's client id; where it is registered for all users or this user
+# (Microsoft's "Detect if a WebView2 Runtime is already installed").
+WEBVIEW2_ID = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+WEBVIEW2_KEYS = (
+    ("HKEY_LOCAL_MACHINE", "SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\" + WEBVIEW2_ID),
+    ("HKEY_LOCAL_MACHINE", "SOFTWARE\\Microsoft\\EdgeUpdate\\Clients\\" + WEBVIEW2_ID),
+    ("HKEY_CURRENT_USER", "Software\\Microsoft\\EdgeUpdate\\Clients\\" + WEBVIEW2_ID),
+)
+
+
+def webview2_version(read=None) -> str | None:
+    """
+    The installed Edge WebView2 Runtime's version, or None. The window draws its page with it;
+    without it pywebview falls back to a renderer that cannot run the page (review). Elsewhere than
+    Windows there is nothing to look for: "".
+    """
+    if os.name != "nt" and read is None:
+        return ""
+    if read is None:
+        import winreg
+
+        def read(hive, key):
+            with winreg.OpenKey(getattr(winreg, hive), key) as handle:
+                return winreg.QueryValueEx(handle, "pv")[0]
+    for hive, key in WEBVIEW2_KEYS:
+        try:
+            version = read(hive, key)
+        except OSError:
+            continue
+        if version and version != "0.0.0.0":
+            return version
+    return None
+
+
 def read_machine(root: Path) -> Machine:
     return Machine(
         gpu=read_gpu(),
@@ -114,4 +148,5 @@ def read_machine(root: Path) -> Machine:
         pulled=ollama_models() or frozenset(),
         cached=cached_speech(root),
         packages=(root / "venv" / "pyvenv.cfg").is_file(),
+        webview2=webview2_version() is not None,
     )

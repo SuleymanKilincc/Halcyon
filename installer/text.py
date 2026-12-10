@@ -26,6 +26,12 @@ TEXT = {
                     "graphics card; without it Halcyon runs on the processor."),
     "note.gpu_too_small": ("Ekran kartının belleği hiçbir model için yetmiyor; işlemci kullanılacak.",
                            "The graphics card has too little memory for any model; the processor is used."),
+    "note.webview2": ("Uyarı: Microsoft Edge WebView2 Runtime bulunamadı; Halcyon penceresi onunla çizilir. "
+                      "Kurulumdan sonra https://developer.microsoft.com/microsoft-edge/webview2/ adresinden "
+                      "kurun.",
+                      "Warning: the Microsoft Edge WebView2 Runtime was not found; the Halcyon window is "
+                      "drawn with it. Install it from https://developer.microsoft.com/microsoft-edge/webview2/ "
+                      "after setup."),
     "note.no_winget": ("Ollama kurulu değil ve winget bulunamadı. Ollama'yı https://ollama.com adresinden "
                        "kurup bu kurulumu yeniden çalıştırın.",
                        "Ollama is not installed and winget was not found. Install Ollama from "
