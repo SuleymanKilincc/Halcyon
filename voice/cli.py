@@ -69,7 +69,8 @@ def make_echo_handler():
     return handler
 
 
-def make_llm_handler(profile, tools, *, modes=True, spoken=True, hardware=None, installed=None):  # noqa: ANN001
+def make_llm_handler(profile, tools, *, modes=True, spoken=True, hardware=None, installed=None,  # noqa: ANN001
+                     text_copy=True):
     """
     The language model and the handler that talks to it, plus the mode controller (or None).
 
@@ -79,6 +80,8 @@ def make_llm_handler(profile, tools, *, modes=True, spoken=True, hardware=None, 
     model deep mode runs on follows from the hardware (core/packs.py).
     """
     llm = build_llm(profile, tools=tools)
+    if text_copy:
+        llm.use_inventory(installed)   # the text-only copy of the model, when setup made one
     # Typing can wait for a deeper search; a spoken turn should not go silent for long.
     llm.max_tool_rounds = SPOKEN_TOOL_ROUNDS if spoken else TYPED_TOOL_ROUNDS
     # Load the weights now. Otherwise the first thing the user says pays a
@@ -220,7 +223,8 @@ def main() -> int:
             print(f"Tools: {describe_voice_tools(include_gated=args.unsafe_tools)}")
         llm, handler, controller = make_llm_handler(profile, tools, modes=not args.no_modes,
                                                     spoken=not args.text, hardware=hardware,
-                                                    installed=installed)
+                                                    installed=installed,
+                                                    text_copy=not args.model)   # --model: that exact name
         # The plan was chosen from measured sizes; confirm the card agrees.
         profile = fit_to_gpu(llm, profile, installed)
         if controller is not None:

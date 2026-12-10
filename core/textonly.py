@@ -14,6 +14,7 @@ Only the name sent to Ollama changes, and only when the copy exists: `wire_name`
 
 from __future__ import annotations
 
+import re
 import struct
 from pathlib import Path
 
@@ -41,40 +42,101 @@ def wire_name(model: str, installed: set[str] | frozenset[str] | None) -> str:
     return copy if installed and copy in installed else model
 
 
+class NotInspectable(ValueError):
+    """The model's Modelfile names a file that is not a readable GGUF blob in Ollama's store."""
+
+
+# The value types of GGUF metadata and the size of each fixed-size one (the GGUF spec).
+_FIXED = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
+_ARRAY = 9
+_BLOB = re.compile(r"sha256-[0-9a-f]{64}")
+
+
+def _read(f, size: int) -> bytes:
+    data = f.read(size)
+    if len(data) != size:
+        raise ValueError("the file ends inside its header")
+    return data
+
+
+def _skip(f, kind: int) -> None:
+    if kind in _FIXED:
+        f.seek(_FIXED[kind], 1)
+    elif kind == _GGUF_STRING:
+        (length,) = struct.unpack("<Q", _read(f, 8))
+        f.seek(length, 1)
+    elif kind == _ARRAY:
+        inner, count = struct.unpack("<IQ", _read(f, 12))
+        if inner in _FIXED:
+            f.seek(_FIXED[inner] * count, 1)
+        else:
+            for _ in range(count):
+                _skip(f, inner)
+    else:
+        raise ValueError(f"unknown GGUF value type {kind}")
+
+
 def gguf_architecture(path: str | Path) -> str | None:
-    """`general.architecture` from a GGUF file's header ("clip" for a vision projector), or None."""
+    """
+    `general.architecture` from a GGUF file's metadata ("clip" for a vision projector), or None
+    when the file is not GGUF or has no such key. The metadata is walked key by key, so a value
+    that happens to contain the key's text is not taken for it (review).
+    """
     try:
         with open(path, "rb") as f:
-            head = f.read(1 << 16)
-    except OSError:
+            if _read(f, 4) != b"GGUF":
+                return None
+            version, _tensors, count = struct.unpack("<IQQ", _read(f, 20))
+            if version < 2:                      # version 1 used 32-bit lengths; Ollama writes 3
+                return None
+            for _ in range(count):
+                (length,) = struct.unpack("<Q", _read(f, 8))
+                if length > 1 << 16:
+                    return None
+                key = _read(f, length)
+                (kind,) = struct.unpack("<I", _read(f, 4))
+                if key == b"general.architecture" and kind == _GGUF_STRING:
+                    (size,) = struct.unpack("<Q", _read(f, 8))
+                    return _read(f, min(size, 256)).decode("utf-8", "replace")
+                _skip(f, kind)
+    except (OSError, ValueError, struct.error):
         return None
-    if head[:4] != b"GGUF":
-        return None
-    key = b"general.architecture"
-    at = head.find(key)
-    if at < 0:
-        return None
-    at += len(key)
-    try:
-        kind, length = struct.unpack_from("<IQ", head, at)
-    except struct.error:
-        return None
-    if kind != _GGUF_STRING or length > 256:
-        return None
-    return head[at + 12: at + 12 + length].decode("utf-8", "replace")
+    return None
+
+
+def from_lines(modelfile: str | None) -> list[str]:
+    """The FROM lines of a Modelfile, which name the files a model is made of."""
+    return [line for line in (modelfile or "").splitlines() if line.startswith("FROM ")]
+
+
+def _blob(line: str) -> Path:
+    """
+    The file a FROM line of `ollama show --modelfile` names, which must be one of Ollama's own
+    blobs (sha256-<64 hex digits>, a regular file): setup opens it and hands the rest back to
+    `ollama create`, so a path outside Ollama's store is refused (review).
+    """
+    path = Path(line[5:].strip())
+    if not _BLOB.fullmatch(path.name) or not path.is_file():
+        raise NotInspectable(f"not one of Ollama's model files: {path}")
+    return path
 
 
 def text_only_modelfile(modelfile: str, architecture=gguf_architecture) -> str | None:
     """
     The Modelfile of `ollama show <model> --modelfile` without the FROM lines that load a vision
-    projector, or None when the model has none (nothing to make).
+    projector, or None when the model has none (nothing to make). NotInspectable when a FROM line
+    is not a readable model file: "could not look" is not "no projector" (review).
     """
     kept, dropped = [], 0
     for line in modelfile.splitlines():
-        if line.startswith("FROM ") and architecture(line[5:].strip()) == "clip":
-            dropped += 1
-            continue
+        if line.startswith("FROM "):
+            found = architecture(_blob(line))
+            if found is None:
+                raise NotInspectable(f"no GGUF architecture in {line[5:].strip()}")
+            if found == "clip":
+                dropped += 1
+                continue
         kept.append(line)
-    if not dropped or not any(line.startswith("FROM ") for line in kept):
+    if not dropped or not from_lines("\n".join(kept)):
         return None
     return "\n".join(kept) + "\n"

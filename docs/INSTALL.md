@@ -63,7 +63,7 @@ What is already on the computer (an Ollama model, a Whisper model in the Hugging
 
 ## Checked
 
-**Tests.** `tests/test_installer.py`, 37 tests, and `tests/test_textonly.py`, 7, no GPU, network or Ollama needed:
+**Tests.** `tests/test_installer.py`, 38 tests, and `tests/test_textonly.py`, 10, no GPU, network or Ollama needed:
 
 - the plan for the development card, for a busy desktop, for a 4 GB card, for no NVIDIA card, for a card too small for any model, for a driver too old for CUDA 12 (the processor plan, so no CUDA download is wasted);
 - a repair run does not count the installed packages against the disk again; a Piper voice without its config is not taken as downloaded;
@@ -76,14 +76,15 @@ What is already on the computer (an Ollama model, a Whisper model in the Hugging
 - torch comes only from PyTorch's index and is pinned; a processor torch left from an earlier run is replaced;
 - Ollama is installed only after asking, and a server that never answers stops setup;
 - the last check asks for the model and the card the plan chose; it fails when PyTorch cannot use the card or Ollama lacks the model, and only warns when the card is busy at that moment;
-- the text-only copy drops exactly the projector's line, read from the file's own header; a model with no projector gets no copy, and a copy already there is not made again; the window sends the copy's name for its requests and its unload, keeps the plan's name for everything else, and counts a loaded copy like its model;
+- the text-only copy drops exactly the projector's line, read from the file's own metadata key by key; only Ollama's own blob files are opened; a model with no projector gets no copy, a copy made from the model's current files is not made again, and one left from older weights is; a model that cannot be inspected is named in a warning and setup goes on;
+- the window sends the copy's name for its requests and its unload, keeps the plan's name for everything else, and counts a loaded copy like its model; it asks Ollama for its models once at start, never during a reply, falls back to the model itself if the copy disappears while it is open, and a manual `--model` is sent by its exact name;
 - uninstalling asks first, with "no" as the default, removes only this copy's shortcuts, and says what it could not remove;
 - `--plan` and `--uninstall` exclude each other, and setup uses the same Ollama server as the window;
 - a missing Edge WebView2 Runtime, which draws the window, is named in the plan and fails the last check;
 - `install.bat` looks for exactly the Python versions setup accepts; every message exists in both languages with the same blanks;
 - the shortcut and the window use the same icon file.
 
-Twenty-two deliberate breaks of the code (each decision above undone in turn, the pip step, the last check, the fixes from review and the text-only copy among them) each turned a test red.
+Thirty deliberate breaks of the code (each decision above undone in turn, the pip step, the last check, the fixes from review and the text-only copy among them) each turned a test red.
 
 **Real installations**, each on a clean copy of the repository on the development laptop (RTX 4060 Laptop, 8 GB):
 

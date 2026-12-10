@@ -47,6 +47,10 @@ TEXT = {
     "step.venv": ("Python ortamı hazırlanıyor", "Preparing the Python environment"),
     "remove_failed": ("Kaldırılamadı: {what}. Halcyon açıksa kapatıp yeniden deneyin.",
                       "Could not remove: {what}. If Halcyon is open, close it and try again."),
+    "textonly_skipped": ("Uyarı: {model} incelenemedi ({why}); yalnız metin kopyası yapılmadı. Halcyon yine "
+                         "çalışır, yalnızca biraz daha yavaş. Kurulumu yeniden çalıştırmak bunu tekrar dener.",
+                         "Warning: {model} could not be inspected ({why}), so no text-only copy was made. "
+                         "Halcyon still works, only a little slower. Running setup again tries once more."),
     "step.textonly": ("Modelin yalnız metin kopyası hazırlanıyor", "Making a text-only copy of the model"),
     "step.pip": ("pip güncelleniyor", "Updating pip"),
     "step.torch": ("PyTorch kuruluyor ({kind})", "Installing PyTorch ({kind})"),
