@@ -399,13 +399,40 @@ class Session:
                 return STOPPED
             spoken = not self._busy
             self._questions[number] = (waiter, box)
-        self.emit({"type": "confirm", **request})
+        loop = self._voice if spoken else None
+        listen = getattr(loop, "listen", None)
+        self.emit({"type": "confirm", **request, "spoken": listen is not None})
         answer, deadline = NO_ANSWER, time.monotonic() + self.answer_seconds
+
+        def ended() -> bool:
+            return bool(self._stopping or self._cancelled()
+                        or (spoken and (self._voice is None or self._mic_closing)))
+
+        prompt = ""
+        if listen is not None:
+            from core.approval import spoken_question
+            prompt = spoken_question(request, getattr(loop, "language", None))
+        request["via"] = "screen"
         while time.monotonic() < deadline:
+            if listen is not None and not waiter.is_set() and not ended():
+                # A spoken turn: read the question out and listen for the answer. A click on the
+                # card still counts, and ends the listening.
+                heard = listen(prompt, until=lambda: waiter.is_set() or ended(),
+                               timeout=max(0.0, deadline - time.monotonic()))
+                if heard is not None and not waiter.is_set():
+                    from core.approval import spoken_answer, spoken_retry
+                    said = spoken_answer(heard.text)
+                    self.emit({"type": "confirm_heard", "id": number, "text": heard.text})
+                    if said is not None:
+                        request.update(via="voice", heard=heard.text)
+                        answer = said
+                        break
+                    prompt = spoken_retry(getattr(loop, "language", None))
+                    continue
             if waiter.wait(0.05):
                 answer = YES if box and box[0] == YES else NO
                 break
-            if self._stopping or self._cancelled() or (spoken and (self._voice is None or self._mic_closing)):
+            if ended():
                 answer = STOPPED
                 break
         with self._lock:

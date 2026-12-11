@@ -46,7 +46,8 @@
       "op.delete": "Delete a file", "op.sensitive": "Write a sensitive file",
       "ask.yes": "Allow", "ask.no": "Don't allow", "ask.yes.done": "Allowed",
       "ask.no.done": "Not allowed: nothing was changed", "ask.none.done": "No answer in time: nothing was changed",
-      "ask.stopped.done": "Stopped: nothing was changed",
+      "ask.stopped.done": "Stopped: nothing was changed", "ask.heard": "Heard",
+      "ask.say": "You can also answer out loud: yes or no.",
     },
     tr: {
       "status.loading": "Yükleniyor", "status.ready": "Hazır", "status.listening": "Dinliyor",
@@ -89,7 +90,8 @@
       "op.delete": "Dosya sil", "op.sensitive": "Hassas bir dosya yaz",
       "ask.yes": "İzin ver", "ask.no": "İzin verme", "ask.yes.done": "İzin verildi",
       "ask.no.done": "İzin verilmedi: hiçbir şey değişmedi", "ask.none.done": "Zamanında cevap gelmedi: hiçbir şey değişmedi",
-      "ask.stopped.done": "Durduruldu: hiçbir şey değişmedi",
+      "ask.stopped.done": "Durduruldu: hiçbir şey değişmedi", "ask.heard": "Duyulan",
+      "ask.say": "Sesle de cevap verebilirsin: evet ya da hayır.",
     },
   };
 
@@ -459,9 +461,19 @@
     }
     buttons.append(yes, no);
     card.append(buttons);
+    if (q.spoken) card.append(element("div", "question-say", t("ask.say")));
     current.parentElement.insertBefore(card, current);
     questions[q.id] = card;
     scrollDown();
+  }
+
+  // What the microphone heard as an answer, so a misheard one can be seen.
+  function questionHeard(id, text) {
+    const card = questions[id];
+    if (!card) return;
+    let line = card.querySelector(".question-heard");
+    if (!line) { line = element("div", "question-heard", ""); card.append(line); }
+    line.textContent = `${t("ask.heard")}: “${text}”`;
   }
 
   function settleQuestion(id, answer) {
@@ -758,6 +770,9 @@
         break;
       case "confirm":
         showQuestion(event);
+        break;
+      case "confirm_heard":
+        questionHeard(event.id, event.text);
         break;
       case "confirm_done":
         settleQuestion(event.id, event.answer);

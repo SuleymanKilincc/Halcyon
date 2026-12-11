@@ -311,3 +311,186 @@ def test_other_requests_are_streamed_and_not_thought_through():
     llm = make_llm([[text("Senin için bir şiir yazdım: ...")]], tools=file_tools())
     assert "".join(llm.stream("bana bir şiir yaz", language="tr")) == "Senin için bir şiir yazdım: ..."
     assert llm._client.requests[0].get("think") is False
+
+
+# ------------------------------------------------------------------ answering out loud
+
+@pytest.mark.parametrize("said, meant", [
+    ("Evet.", YES), ("evet sil", YES), ("Tamam.", YES), ("Yes, delete it.", YES), ("Okay, go ahead.", YES),
+    ("Hayır.", NO), ("İptal.", NO), ("Silme!", NO), ("No.", NO), ("Cancel that.", NO),
+    # a word of refusal next to a yes is a no, never a yes
+    ("Evet, yapma.", NO), ("Yes, no, wait.", NO), ("I don't know.", NO),
+    # not an answer: asked again
+    ("sil", None), ("hmm", None), ("Evet ama önce bana içeriği oku lütfen", None), ("What file?", None), ("", None),
+])
+def test_what_a_spoken_answer_means(said, meant):
+    from core.approval import spoken_answer
+
+    assert spoken_answer(said) == meant
+
+
+def test_the_question_read_out_names_the_file_not_its_path():
+    from core.approval import spoken_question
+
+    request = {"operation": "Delete File", "details": "Path: C:\\w\\old.txt"}
+    assert spoken_question(request, "tr") == "old.txt dosyasını sileyim mi? Evet ya da hayır deyin."
+    request = {"operation": "Create File", "details": "Path: C:/w/n.txt\nSize: 3 bytes"}
+    assert spoken_question(request, "en") == "Shall I create n.txt? Say yes or no."
+    assert spoken_question({"operation": "Something new"}, "de") == "Shall I change this file? Say yes or no."
+
+
+def heard(text):
+    from voice.stt import Transcript
+
+    return Transcript(text=text, language="tr", language_probability=1.0, duration_ms=0, latency_ms=0)
+
+
+def listening_loop(answers, language="tr"):
+    """A voice loop that hears `answers` in turn when asked; None waits for a click (or the end)."""
+    from test_ui_session import FakeVoiceLoop
+
+    class Listening(FakeVoiceLoop):
+        prompts = []
+
+        def __init__(self, handler, events):
+            super().__init__(handler, events)
+            self.language = language
+            self._answers = list(answers)
+
+        def listen(self, prompt, until, timeout):
+            self.prompts.append(prompt)
+            said = self._answers.pop(0) if self._answers else None
+            if said is None:
+                deadline = time.time() + timeout
+                while not until() and time.time() < deadline:
+                    time.sleep(0.01)
+                return None
+            return heard(said)
+
+    return Listening
+
+
+def entries(tmp_path, event):
+    return [e for e in AuditLog(tmp_path / "audit.jsonl").entries() if e["event"] == event]
+
+
+def test_a_spoken_yes_answers_the_question_and_is_recorded(tmp_path):
+    loop = listening_loop(["Evet, sil."])
+    loop.prompts = []
+    session, events = make_session(tmp_path, asking_handler(), voice_loop=loop)
+    assert session.mic_on()
+    assert wait_for(events, "confirm")["spoken"] is True
+    assert wait_for(events, "confirm_done")["answer"] == YES
+    wait_for(events, "assistant_done")
+    assert reply(events) == "deleted"
+    assert loop.prompts == ["a.txt dosyasını sileyim mi? Evet ya da hayır deyin."]
+    assert wait_for(events, "confirm_heard")["text"] == "Evet, sil."
+    assert entries(tmp_path, "answer")[-1] == {**entries(tmp_path, "answer")[-1], "answer": YES, "via": "voice",
+                                               "heard": "Evet, sil."}
+    session.mic_off()
+
+
+def test_a_spoken_yes_with_a_refusal_in_it_changes_nothing(tmp_path):
+    session, events = make_session(tmp_path, asking_handler(), voice_loop=listening_loop(["Evet, yapma."]))
+    assert session.mic_on()
+    assert wait_for(events, "confirm_done")["answer"] == NO
+    wait_for(events, "assistant_done")
+    assert reply(events) == "kept"
+    session.mic_off()
+
+
+def test_what_is_not_an_answer_is_asked_again(tmp_path):
+    loop = listening_loop(["hmm", "Evet."])
+    loop.prompts = []
+    session, events = make_session(tmp_path, asking_handler(), voice_loop=loop)
+    assert session.mic_on()
+    assert wait_for(events, "confirm_done")["answer"] == YES
+    assert loop.prompts[1] == "Anlayamadım. Evet ya da hayır deyin."
+    session.mic_off()
+
+
+def test_a_click_still_answers_a_spoken_question(tmp_path):
+    session, events = make_session(tmp_path, asking_handler(), voice_loop=listening_loop([None]))
+    assert session.mic_on()
+    number = wait_for(events, "confirm")["id"]
+    assert session.answer(number, False)
+    assert wait_for(events, "confirm_done")["answer"] == NO
+    assert entries(tmp_path, "answer")[-1]["via"] == "screen"
+    session.mic_off()
+
+
+def test_a_typed_turn_is_not_read_out(tmp_path):
+    session, events = make_session(tmp_path, asking_handler())
+    assert session.send_text("delete it")
+    assert wait_for(events, "confirm")["spoken"] is False
+    session.answer(wait_for(events, "confirm")["id"], False)
+    wait_for(events, "assistant_done")
+
+
+# ------------------------------------------------------------------ the loop's own listening
+
+class Frames:
+    """A microphone with a fixed number of frames; drained before listening."""
+
+    def __init__(self, count):
+        self.count, self.drained = count, 0
+
+    def frames(self, stop):
+        for _ in range(self.count):
+            if stop.is_set():
+                return
+            yield object()
+
+    def drain(self):
+        self.drained += 1
+
+
+def bare_loop(utterances, frames=10, texts=("Evet.",)):
+    """A VoiceLoop without models: each `utterances` index is a frame that ends speech."""
+    import types
+
+    from voice.pipeline import VoiceEvents, VoiceLoop
+    from voice.vad import VADEvent
+
+    loop = VoiceLoop.__new__(VoiceLoop)
+    loop.events, loop.player, loop._language = VoiceEvents(), None, "tr"
+    loop._stop, loop._interrupted = threading.Event(), threading.Event()
+    loop._mic = Frames(frames)
+    loop.state = None
+    pushed = []
+
+    def push(frame):
+        pushed.append(frame)
+        if len(pushed) in utterances:
+            return VADEvent.SPEECH_END, types.SimpleNamespace(audio=b"")
+        return None, None
+
+    loop.detector = types.SimpleNamespace(push=push, reset=lambda: None)
+    said = list(texts)
+    loop.transcriber = types.SimpleNamespace(transcribe=lambda audio: heard(said.pop(0)))
+    loop._speak = lambda sentence, language, timings: loop.spoke.append(sentence) or True
+    loop.spoke = []
+    return loop
+
+
+def test_the_loop_says_the_question_and_returns_what_it_heard():
+    loop = bare_loop({3})
+    assert loop.listen("Sileyim mi?", until=lambda: False, timeout=5).text == "Evet."
+    assert loop.spoke == ["Sileyim mi?"]
+    assert loop._mic.drained == 1          # its own voice, picked up by the microphone, is not the answer
+
+
+def test_the_loop_skips_silence_heard_as_speech():
+    loop = bare_loop({2, 4}, texts=("", "Hayır."))
+    assert loop.listen("", until=lambda: False, timeout=5).text == "Hayır."
+
+
+def test_the_loop_stops_listening_when_answered_elsewhere_or_stopped():
+    assert bare_loop({5}).listen("", until=lambda: True, timeout=5) is None
+    loop = bare_loop({5})
+    loop._interrupted.set()
+    assert loop.listen("", until=lambda: False, timeout=5) is None
+    assert bare_loop({5}).listen("", until=lambda: False, timeout=0) is None
+    loop = bare_loop({5})
+    loop._mic = None                          # not running: nothing to listen with
+    assert loop.listen("", until=lambda: False, timeout=5) is None
