@@ -54,6 +54,18 @@ def make(handler=answer, voice_loop=None):
     return session, events, assistant
 
 
+
+def settle(session, timeout=5.0):
+    """Wait until nothing owns the model. assistant_done is sent just before the reply lets go of
+    it, so a fixed short sleep was not enough on a slow CI machine (Windows, December 2026)."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        with session._lock:
+            if session._idle():
+                return
+        time.sleep(0.01)
+    raise AssertionError("the session stayed busy")
+
 def wait_for(events, kind, count=1, timeout=3.0):
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -113,7 +125,7 @@ def test_one_reply_at_a_time():
     assert session.send_text("first")
     assert not session.send_text("second")              # still writing the first
     wait_for(events, "assistant_done")
-    time.sleep(0.05)
+    settle(session)
     assert session.send_text("third")
 
 
@@ -133,7 +145,7 @@ def test_a_reply_that_fails_half_way_says_so_and_the_session_carries_on():
     session.send_text("hi")
     wait_for(events, "assistant_done")
     assert any(e["type"] == "error" and "model went away" in e["message"] for e in events)
-    time.sleep(0.05)
+    settle(session)
     assert session.send_text("again")
 
 
@@ -305,7 +317,7 @@ def test_the_page_hears_the_microphone_go_on_and_off_even_after_an_error():
     mics = [e["on"] for e in events if e["type"] == "mic"]
     assert mics == [True, False]
     assert any("no input device" in e.get("message", "") for e in events)
-    time.sleep(0.05)
+    settle(session)
     assert session.send_text("typing works again")
 
 
@@ -388,7 +400,7 @@ def test_the_stop_button_ends_a_typed_reply_and_says_so():
     done =[e for e in events if e["type"] == "assistant_done"][-1]
     assert done["status"] == "stopped"
     assert len([e for e in events if e["type"] == "delta"]) < 4
-    time.sleep(0.05)
+    settle(session)
     assert session.send_text("again")                        # the window is free again
 
 

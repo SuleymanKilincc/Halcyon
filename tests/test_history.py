@@ -14,7 +14,7 @@ import time
 import pytest
 
 from core.profiles import PERFORMANCE
-from test_ui_session import FakeController, FakeVoiceLoop, answer, failing_answer, slow_answer, wait_for
+from test_ui_session import FakeController, FakeVoiceLoop, answer, failing_answer, settle, slow_answer, wait_for
 from ui.history import History, default_path, title_from
 from ui.session import Assistant, Session
 
@@ -210,7 +210,7 @@ def test_no_switching_while_a_reply_is_written_or_the_microphone_is_on(store):
     assert session.send_text("busy now")
     assert not session.open_chat(first) and not session.new_chat()
     wait_for(events, "assistant_done", count=2)
-    time.sleep(0.05)
+    settle(session)
     assert session.mic_on()
     assert not session.open_chat(first) and not session.new_chat()
     session.mic_off()
@@ -457,7 +457,7 @@ def test_delete_all_from_the_window_clears_the_screen_and_is_refused_while_busy(
     assert session.send_text("busy")
     assert not session.delete_all_chats()
     wait_for(events, "assistant_done", count=2)
-    time.sleep(0.05)
+    settle(session)
     assert session.delete_all_chats()
     assert store.chats() == [] and session.chat_id is None
     assert events[-1] == {"type": "chats", "chats": []}
