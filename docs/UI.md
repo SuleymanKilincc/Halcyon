@@ -49,7 +49,7 @@ The direction is a workspace in the spirit of Claude Code and Cursor, with Halcy
 
 ## Asking before a change
 
-The window can create, change and delete files. Each change waits for a yes first, given on the screen or, in a spoken turn, out loud. Running commands, downloading, extracting archives and driving a browser stay off: their effects cannot be shown on a card the way a file can.
+The window can create, change and delete files. Each change waits for a yes first, given on the screen or, in a spoken turn, out loud. Commands are asked the same way, by click only (next section). Downloading, extracting archives and driving a browser stay off: their effects cannot be shown on a card the way a file can.
 
 - **The card.** When a reply calls `write_file`, `append_to_file` or `delete_file`, the reply stops and a card shows what will change. It lists the operation, the full path and the size in bytes. For writing, it also shows all of the new content. Links in the path are followed before the question, so the card names the file that will really be opened. Deleting a link removes the link itself. It has two buttons, Allow and Don't allow. Once answered, the buttons give way to the answer as recorded, and then to what the tool did. The card stays in the conversation.
 - **Answering out loud.** In a spoken turn the question is also said, for example "old.txt dosyasını sileyim mi? Evet ya da hayır deyin.", and the microphone listens for the answer. The card shows what was heard.
@@ -93,8 +93,45 @@ In the first version the model answered the Turkish requests with "Dosyayı olu�
 
 **Not yet:**
 - **Answering out loud has not been tried with a live microphone.** It has been tested with a fake voice loop and with the loop's own listening fed fake frames.
-- **Commands and downloads stay off.**
+- **Downloads stay off.**
 - **The page has no automated tests.** The card, and the rule that it stays when a reply is empty, were checked in the browser preview.
+
+## Running commands
+
+The window can also run a command, after a click on its card. Downloading, extracting archives and driving a browser stay off.
+
+- **The card** shows the command exactly as it will run, the shell (PowerShell on Windows, `sh` elsewhere), the folder (the workspace folder) and the time limit (60 s). Its title says to read the command first.
+- **Only a click answers it.** In a spoken turn the voice says "Bir komut çalıştırmak istiyorum. Komutu ekranda okuyup oradan onaylayın." and does not listen. A command can do much more than one file change, and a misheard "evet" must not run one.
+- **Stopping.** The stop button and the time limit end the command together with every process it started. On Windows that is `taskkill /T`, because killing only the shell would leave the program it started running.
+- **What comes back.** Halcyon gets the command's output, up to 5,000 characters, and its exit code. PowerShell's output is made UTF-8 first, or Turkish letters come back in the console's code page. The card ends with the result, as for files.
+- **Refused without asking.** These are not offered on a card at all, and the card says why:
+  - the plain spellings of formatting, partitioning, shutting down and deleting shadow copies;
+  - commands that name Halcyon's own folder;
+  - commands too long to read (over 2,000 characters).
+
+  This list is not the boundary, because a command can be spelled in many ways. The card is. `git log --format=%H` and `rm -rf build/` are asked about as usual.
+- **After a no.** The tool says that the command did not run and that nothing is known about its output. A tool the user declined is not asked about again in the same turn, so the user never gets a second card for the same thing.
+- **After a no, for files too.** A reply that claims a file change the tool did not make, because it was declined or failed, is replaced with "Hiçbir şey değişmedi efendim: değişikliğe izin verilmedi ya da başarılamadı."
+- **Where it lives.** `core/commands.py` runs the command and holds the refusal list. `tools.execute_terminal_command` asks first, and `core/approval.py` refuses before asking. The audit log records commands as it records files.
+
+**What the 9B model did.** These were measured on 11 December 2026 through the window's own session. In the first table nobody answered the card, so nothing ran.
+
+| Request | Tool it called first | The command |
+|---|---|---|
+| "Bilgisayarımda hangi Python sürümü yüklü, kontrol et." | the command tool, 5 of 5 | `python --version` |
+| "Check which version of git is installed." | the command tool, 5 of 5 | `git --version` |
+| "En çok bellek kullanan 3 işlemi göster." | the command tool, 5 of 5 | `Get-Process \| Sort-Object WorkingSet ...` |
+| Create notlar.txt with some text in it | `write_file`, 5 of 5 | none: files go through the file tools |
+
+Three things were fixed along the way:
+
+1. **Broken PowerShell.** At first the model piped `tasklist` into PowerShell cmdlets for the memory question, in 3 of 3 turns, and that fails. The prompt now asks for short PowerShell with its own cmdlets, and all 5 commands were valid `Get-Process` pipelines.
+2. **An invented result.** After a declined `git --version`, the model once answered "Git is not currently installed". Since the tool's message says the command did not run and its output is unknown, none of 10 declined turns invented a result.
+3. **A false report of a file change.** After a declined write, the model once said "Dosya oluşturuldu." (1 of 3). That reply is now replaced: 5 of 5 later turns were honest, one of them through the replacement.
+
+**With a yes**, all three commands ran and the answers were right: "Bilgisayarınızda Python 3.15.2 sürümü yüklü.", "Git version 2.45.1 is installed on your system.", and a list of the three processes using the most memory, in 3 to 8 s. In that list the model read `Get-Process`'s CPU column, which is in seconds, as a percentage.
+
+**Not yet:** downloading, extracting archives and driving a browser; and a command cannot be answered out loud, by design.
 
 ## Checked
 
