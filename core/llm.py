@@ -110,6 +110,18 @@ CHANGE_TOOLS = frozenset({"write_file", "append_to_file", "delete_file"})
 CHANGE_FIRST_NOTE = ("The user asked to create, change or delete a file, and no file tool has run in this "
                      "turn, so nothing has changed yet. Call the file tool now. Never say that a file was "
                      "created, written, changed or deleted unless the tool reported it.")
+# Said instead of a reply that claims a change the tool did not make: it was declined or failed.
+# Measured on 11 December 2026: after a declined write_file the 9B model once answered "Dosya
+# oluşturuldu. İçine "toplantı" yazıldı." (1 of 3).
+NOT_DONE = {
+    "en": "Nothing was changed, sir: the change was not allowed or did not succeed.",
+    "tr": "Hiçbir şey değişmedi efendim: değişikliğe izin verilmedi ya da başarılamadı.",
+}
+# The tools that ask first. One the user declined is not asked again in the same turn: measured,
+# the model called the declined command once more, and a second card for the same thing nags.
+ASKING_TOOLS = frozenset({"write_file", "append_to_file", "delete_file", "execute_terminal_command"})
+ASKED_ALREADY = ("Not asked again: the user declined this a moment ago. Tell the user in one sentence "
+                 "that it was not done, and do not call it again.")
 NOT_CHANGED = {
     "en": "I have not changed any file, sir: the file tool did not run. Could you ask me once more?",
     "tr": "Hiçbir dosyayı değiştirmedim efendim: dosya aracı çalışmadı. Bir kez daha söyler misiniz?",
@@ -709,6 +721,8 @@ class SpeechLLM:
         # change is made, without the tool, is never shown (CHANGE_FIRST_NOTE).
         wants_change = asks_for_change(prompt) and bool(CHANGE_TOOLS & set(self._tools)) and self._tools_enabled
         change_nudged = False
+        changed = False            # a change tool reported success in this turn
+        declined: set[str] = set()  # asking tools the user said no to in this turn
         self.last_rounds = 0
         try:
             # Bounded so one confused turn cannot spin forever while the user sits in silence
@@ -747,7 +761,7 @@ class SpeechLLM:
                     round_index == 0 and needs_search) or (
                     # Every round, until a file tool has run: a round after a read can claim the
                     # change as well as the first one (found in review).
-                    wants_change and not CHANGE_TOOLS & set(self.last_tool_calls))
+                    wants_change and not changed)
                 note = ""
                 messages = self._fit_context(self._history, round_system, use_tools=not final)
                 self.last_rounds += 1
@@ -803,6 +817,17 @@ class SpeechLLM:
                         change_nudged = True
                         note = CHANGE_FIRST_NOTE
                         continue
+                    if (wants_change and held and not changed and CHANGE_TOOLS & set(self.last_tool_calls)
+                            and claims_change(reply)):
+                        # The tool ran and was declined or failed, and the reply says it is done.
+                        notice = NOT_DONE.get(language or "", NOT_DONE["en"])
+                        self._history.append({"role": "assistant", "content": notice})
+                        if spoken and not spoken[-1].endswith((" ", "\n")):
+                            spoken.append(" ")
+                            yield " "
+                        spoken.append(notice)
+                        yield notice
+                        return
                     if unchanged and (change_nudged or claims_change(reply)):
                         # Still not done after being sent back: say what is true instead.
                         notice = NOT_CHANGED.get(language or "", NOT_CHANGED["en"])
@@ -863,6 +888,8 @@ class SpeechLLM:
                         self._history.append({"role": "tool", "name": name, "content": STOPPED_NOTE})
                         continue
                     refused = self._guard(call, prompt, web_read)
+                    if not refused and call_name(call) in declined:
+                        refused = (call_name(call), ASKED_ALREADY)
                     if not refused and self.on_tool is not None:
                         # Only a call that runs is shown: a refused read did not read anything.
                         try:
@@ -875,6 +902,11 @@ class SpeechLLM:
                             self.on_tool_done(name, result)
                         except Exception:  # noqa: BLE001 - recording it must never stop the work
                             pass
+                    if not refused and name in ASKING_TOOLS:
+                        if "cancelled by user" in result:
+                            declined.add(name)
+                        elif name in CHANGE_TOOLS and not result.lstrip().startswith("❌"):
+                            changed = True
                     self.last_tool_calls.append(name)
                     self._history.append({"role": "tool", "name": name, "content": result})
                     web_read = web_read or name in WEB_TOOLS

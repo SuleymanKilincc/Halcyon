@@ -41,10 +41,11 @@
       "tool.search_web": "Searching the web for", "tool.fetch_webpage": "Opening",
       "tool.get_system_stats": "Checking the system", "tool.other": "Using a tool",
       "tool.write_file": "Writing", "tool.append_to_file": "Adding to", "tool.delete_file": "Deleting",
-      "ask.title": "Halcyon wants to change a file. Allow it?", "ask.content": "New content",
+      "ask.title": "Halcyon wants to change a file. Allow it?",
+      "ask.title.command": "Halcyon wants to run a command. Read it, then allow it or not.", "ask.content": "New content",
       "op.create": "Create a file", "op.overwrite": "Replace a file", "op.append": "Add to a file",
       "op.delete": "Delete a file", "op.sensitive": "Write a sensitive file",
-      "op.append.sensitive": "Add to a sensitive file", "ask.refused": "Not asked, not done", "ask.refused.title": "A change Halcyon will not make",
+      "op.append.sensitive": "Add to a sensitive file", "op.command": "Run a command", "ask.refused": "Not asked, not done", "ask.refused.title": "A change Halcyon will not make",
       "ask.result": "Result", "ask.unrecorded": "This result could not be written to the record of changes.",
       "ask.failed.done": "Could not be recorded: nothing was changed",
       "ask.yes": "Allow", "ask.no": "Don't allow", "ask.yes.done": "Allowed",
@@ -88,10 +89,11 @@
       "tool.search_web": "Web'de aranıyor:", "tool.fetch_webpage": "Sayfa açılıyor:",
       "tool.get_system_stats": "Sistem durumuna bakılıyor", "tool.other": "Bir araç kullanılıyor:",
       "tool.write_file": "Yazılıyor:", "tool.append_to_file": "Ekleniyor:", "tool.delete_file": "Siliniyor:",
-      "ask.title": "Halcyon bir dosyayı değiştirmek istiyor. İzin veriyor musun?", "ask.content": "Yeni içerik",
+      "ask.title": "Halcyon bir dosyayı değiştirmek istiyor. İzin veriyor musun?",
+      "ask.title.command": "Halcyon bir komut çalıştırmak istiyor. Önce oku, sonra karar ver.", "ask.content": "Yeni içerik",
       "op.create": "Dosya oluştur", "op.overwrite": "Dosyanın yerine yaz", "op.append": "Dosyaya ekle",
       "op.delete": "Dosya sil", "op.sensitive": "Hassas bir dosya yaz",
-      "op.append.sensitive": "Hassas bir dosyaya ekle", "ask.refused": "Sorulmadı, yapılmadı", "ask.refused.title": "Halcyon'un yapmayacağı bir değişiklik",
+      "op.append.sensitive": "Hassas bir dosyaya ekle", "op.command": "Komut çalıştır", "ask.refused": "Sorulmadı, yapılmadı", "ask.refused.title": "Halcyon'un yapmayacağı bir değişiklik",
       "ask.result": "Sonuç", "ask.unrecorded": "Bu sonuç değişiklik kaydına yazılamadı.",
       "ask.failed.done": "Kaydedilemedi: hiçbir şey değişmedi",
       "ask.yes": "İzin ver", "ask.no": "İzin verme", "ask.yes.done": "İzin verildi",
@@ -434,7 +436,7 @@
   const OPERATIONS = {
     "Create File": "op.create", "Overwrite File": "op.overwrite", "Append to File": "op.append",
     "Delete File": "op.delete", "Write Sensitive File": "op.sensitive",
-    "Append to Sensitive File": "op.append.sensitive",
+    "Append to Sensitive File": "op.append.sensitive", "Run Command": "op.command",
   };
   const SETTLED = { yes: "ask.yes.done", no: "ask.no.done", "no answer": "ask.none.done", stopped: "ask.stopped.done",
                     error: "ask.failed.done" };
@@ -450,8 +452,9 @@
     if (!current) { currentText = ""; current = addMessage("assistant", ""); current.classList.add("typing"); }
     const card = element("div", "question");
     card.setAttribute("role", "group");
-    card.setAttribute("aria-label", t("ask.title"));
-    card.append(element("div", "question-title", t(q.refused ? "ask.refused.title" : "ask.title")),
+    const title = q.refused ? "ask.refused.title" : (q.operation === "Run Command" ? "ask.title.command" : "ask.title");
+    card.setAttribute("aria-label", t(title));
+    card.append(element("div", "question-title", t(title)),
                 element("div", "question-what", OPERATIONS[q.operation] ? t(OPERATIONS[q.operation]) : q.operation),
                 element("pre", "question-details", q.details || ""));
     if (q.refused) {

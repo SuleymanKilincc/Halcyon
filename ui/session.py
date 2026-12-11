@@ -205,6 +205,8 @@ class Session:
             self.approvals = Approvals(self._ask, self.audit, tell=self.emit,
                                        protected=(self.audit.path.parent,))
             config.set_approval_callback(self.approvals)
+            # A running command ends when the reply is stopped (core/commands.py).
+            config.set_cancel_check(lambda: bool(self._stopping or self._cancelled()))
             if hasattr(assistant.llm, "on_tool_done"):
                 assistant.llm.on_tool_done = self.approvals.note_result
         self.emit({"type": "info", **self.assistant.describe, "mode": self._mode(),
@@ -422,8 +424,14 @@ class Session:
 
         prompt = ""
         if listen is not None:
-            from core.approval import spoken_question
+            from core.approval import SCREEN_ONLY, spoken_question
             prompt = spoken_question(request, getattr(loop, "language", None))
+            if request["operation"] in SCREEN_ONLY:
+                # Said once, and not listened for: only a click answers it.
+                say = getattr(loop, "say", None)
+                if say is not None:
+                    say(prompt)
+                listen = None
         request["via"] = "screen"
         while time.monotonic() < deadline:
             if listen is not None and not waiter.is_set() and not ended():

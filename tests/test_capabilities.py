@@ -34,7 +34,7 @@ def test_disabled_tools_are_listed_as_things_it_cannot_do():
 
 def test_the_reason_and_the_expected_reply_are_stated():
     text = statement(VOICE_SAFE_TOOLS)
-    assert "spoken confirmation" in text
+    assert "nothing here can ask the user before them" in text
     assert "say in one sentence that you cannot do it yet" in text
 
 

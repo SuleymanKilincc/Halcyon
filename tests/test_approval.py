@@ -20,6 +20,7 @@ from core.approval import CONFIRMED_TOOLS, NO, NO_ANSWER, STOPPED, YES, Approval
 def no_callback_left_behind():
     yield
     config.set_approval_callback(None)
+    config.set_cancel_check(None)
 
 
 def asked_by(answer):
@@ -129,7 +130,9 @@ def test_the_confirmed_tools_are_the_ones_the_prompt_describes():
     assert "asks the user on the screen" not in plain
     assert "asks the user before anything changes" in asking and "do not ask for permission in your reply" in asking
     cannot = asking.split("What you cannot do yet:")[1]
-    assert "delete files" not in cannot and "run commands" in cannot
+    assert "delete files" not in cannot and "run commands" not in cannot and "download files" in cannot
+    assert "call execute_terminal_command" in asking
+    assert "call execute_terminal_command" not in capability_statement([Tool("read_file"), Tool("write_file")])
 
 
 def test_the_tool_loop_hands_back_what_a_call_that_ran_returned():
@@ -816,3 +819,36 @@ def test_the_stop_button_ends_a_spoken_question(tmp_path):
     wait_for(events, "assistant_done")
     assert reply(events) == "kept"
     session.mic_off()
+
+
+# ------------------------------------------------------------------ after a no
+
+def test_a_change_declined_is_not_reported_as_made():
+    """Measured: "Dosya oluşturuldu." after the write was declined."""
+    from core.llm import NOT_DONE
+    from test_llm_tool_loop import make_llm, text, tool_call
+
+    llm = make_llm([[tool_call("delete_file", file_path="C:/t/n.txt")],
+                    [text("Dosya silindi.")]], tools=file_tools())
+    shown = "".join(llm.stream("C:/t/n.txt dosyasını sil", language="tr"))
+    assert shown == NOT_DONE["tr"]
+
+
+def test_an_honest_reply_after_a_no_is_shown():
+    from test_llm_tool_loop import make_llm, text, tool_call
+
+    llm = make_llm([[tool_call("delete_file", file_path="C:/t/n.txt")],
+                    [text("Silme işlemi iptal edildi.")]], tools=file_tools())
+    assert "".join(llm.stream("C:/t/n.txt dosyasını sil", language="tr")) == "Silme işlemi iptal edildi."
+
+
+def test_a_declined_tool_is_not_asked_again_in_the_same_turn():
+    from core.llm import ASKED_ALREADY
+    from test_llm_tool_loop import make_llm, text, tool_call
+
+    llm = make_llm([[tool_call("delete_file", file_path="C:/t/n.txt")],
+                    [tool_call("delete_file", file_path="C:/t/n.txt")],
+                    [text("Silinmedi.")]], tools=file_tools())
+    assert "".join(llm.stream("C:/t/n.txt dosyasını sil", language="tr")) == "Silinmedi."
+    results = [m["content"] for m in llm._history if m["role"] == "tool"]
+    assert results == ["Operation cancelled by user", ASKED_ALREADY]

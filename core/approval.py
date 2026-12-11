@@ -36,7 +36,11 @@ from typing import Any, Callable
 
 # Enabled in the window because each one asks first. Running commands, downloading, extracting
 # and driving a browser stay off: their effects cannot be shown on a card the way a file can.
-CONFIRMED_TOOLS = ("write_file", "append_to_file", "delete_file")
+CONFIRMED_TOOLS = ("write_file", "append_to_file", "delete_file", "execute_terminal_command")
+
+# Questions only a click answers. A command can do far more than one file change, and a misheard
+# "evet" must not run one: in a spoken turn the voice says to answer on the screen.
+SCREEN_ONLY = ("Run Command",)
 
 # How long a question waits for an answer before it counts as a no.
 ANSWER_SECONDS = 120.0
@@ -104,6 +108,7 @@ _SPOKEN = {
         "Delete File": "{name} dosyasını sileyim mi?",
         "Append to Sensitive File": "{name} önemli bir dosya. Ekleyeyim mi?",
         "": "Bu dosyayı değiştireyim mi?",
+        "Run Command": "Bir komut çalıştırmak istiyorum. Komutu ekranda okuyup oradan onaylayın.",
         "say": " Evet ya da hayır deyin.",
         "again": "Anlayamadım. Evet ya da hayır deyin.",
     },
@@ -115,6 +120,7 @@ _SPOKEN = {
         "Delete File": "Shall I delete {name}?",
         "Append to Sensitive File": "{name} is an important file. Shall I add to it?",
         "": "Shall I change this file?",
+        "Run Command": "I would like to run a command. Read it on the screen and answer there.",
         "say": " Say yes or no.",
         "again": "I did not catch that. Say yes or no.",
     },
@@ -124,6 +130,8 @@ _SPOKEN = {
 def spoken_question(request: dict, language: str | None) -> str:
     """The question read out in a spoken turn: the file's name, not its whole path."""
     lines = _SPOKEN.get(language or "", _SPOKEN["en"])
+    if request.get("operation") in SCREEN_ONLY:
+        return lines[request["operation"]]
     path = ""
     for line in str(request.get("details") or "").splitlines():
         if line.startswith("Path:"):
@@ -272,7 +280,11 @@ class Approvals:
 
     # ------------------------------------------------------------ the question
 
-    def _refusal(self, target: Path | None, arguments: dict) -> str:
+    def _refusal(self, target: Path | None, arguments: dict, operation: str = "", details: str = "") -> str:
+        if operation == "Run Command":
+            from core.commands import command_of, refusal
+            # The command the card shows is the one checked, whatever the call said.
+            return refusal(command_of(details), self.protected)
         content = arguments.get("content")
         if content is not None and len(str(content)) > PREVIEW_CHARS:
             return f"the new content is {len(str(content))} characters, more than the card can show in full"
@@ -315,7 +327,7 @@ class Approvals:
         }
         logged = {key: (short(value, LOGGED_CHARS) if key == "content" else value)
                   for key, value in arguments.items()}
-        refused = self._refusal(target, arguments)
+        refused = self._refusal(target, arguments, operation, details)
         if refused:
             self._write({"event": "refused", "id": request["id"], "tool": name, "operation": operation,
                          "details": details, "reason": refused})

@@ -96,43 +96,26 @@ def execute_terminal_command(command: str) -> str:
         execute_terminal_command("ls -la")
         execute_terminal_command("python --version")
     """
-    # Check for dangerous commands
-    if is_dangerous_command(command):
-        return f"❌ BLOCKED: This command contains potentially dangerous operations: {command}"
-    
-    # Request user approval
-    if not get_user_approval("Terminal Command Execution", f"Command: {command}"):
-        return "❌ Operation cancelled by user"
-    
-    try:
-        # Determine shell based on OS
-        shell = sys.platform == "win32"
-        
-        # Execute command
-        result = subprocess.run(
-            command,
-            shell=True,
-            capture_output=True,
-            text=True,
-            timeout=30,
-            cwd=str(config.WORKSPACE_DIR)
-        )
-        
-        # Combine stdout and stderr
-        output = result.stdout
-        if result.stderr:
-            output += f"\n[STDERR]: {result.stderr}"
-        
-        # Truncate if too long
-        if len(output) > config.MAX_OUTPUT_LENGTH:
-            output = output[:config.MAX_OUTPUT_LENGTH] + "\n... (output truncated)"
-        
-        return output if output else "✓ Command executed successfully (no output)"
-        
-    except subprocess.TimeoutExpired:
-        return "❌ Command execution timeout (30 seconds exceeded)"
-    except Exception as e:
-        return f"❌ Error executing command: {str(e)}"
+    # Refused before asking: see core/commands.py. Not a security boundary; the question is.
+    from core import commands
+
+    reason = commands.refusal(command)
+    if reason:
+        return f"❌ Not run, and not asked: {reason}."
+
+    # The question shows the command exactly as it will run, where, and for how long.
+    folder = config.WORKSPACE_DIR
+    details = (f"Command: {command}\nShell: {commands.SHELL}\nFolder: {folder}\n"
+               f"Time limit: {commands.TIME_LIMIT:g} s")
+    if not get_user_approval("Run Command", details):
+        # Said plainly: measured, after a declined "git --version" the 9B model answered "Git is not
+        # currently installed", as if the command had run.
+        return ("❌ Operation cancelled by user: the command did not run, so nothing is known about "
+                "what it would have shown.")
+
+    folder.mkdir(parents=True, exist_ok=True)
+    # The window's stop button ends the command and everything it started (config.set_cancel_check).
+    return commands.run(command, folder, cancelled=config.get_cancel_check())
 
 # ============================================================================
 # FILE SYSTEM TOOLS
