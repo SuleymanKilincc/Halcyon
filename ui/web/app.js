@@ -40,6 +40,13 @@
       "tool.read_file": "Reading", "tool.list_directory": "Looking in", "tool.search_files": "Searching files for",
       "tool.search_web": "Searching the web for", "tool.fetch_webpage": "Opening",
       "tool.get_system_stats": "Checking the system", "tool.other": "Using a tool",
+      "tool.write_file": "Writing", "tool.append_to_file": "Adding to", "tool.delete_file": "Deleting",
+      "ask.title": "Halcyon wants to change a file. Allow it?", "ask.content": "New content",
+      "op.create": "Create a file", "op.overwrite": "Replace a file", "op.append": "Add to a file",
+      "op.delete": "Delete a file", "op.sensitive": "Write a sensitive file",
+      "ask.yes": "Allow", "ask.no": "Don't allow", "ask.yes.done": "Allowed",
+      "ask.no.done": "Not allowed: nothing was changed", "ask.none.done": "No answer in time: nothing was changed",
+      "ask.stopped.done": "Stopped: nothing was changed",
     },
     tr: {
       "status.loading": "Yükleniyor", "status.ready": "Hazır", "status.listening": "Dinliyor",
@@ -76,6 +83,13 @@
       "tool.read_file": "Okunuyor:", "tool.list_directory": "Klasöre bakılıyor:", "tool.search_files": "Dosyalarda aranıyor:",
       "tool.search_web": "Web'de aranıyor:", "tool.fetch_webpage": "Sayfa açılıyor:",
       "tool.get_system_stats": "Sistem durumuna bakılıyor", "tool.other": "Bir araç kullanılıyor:",
+      "tool.write_file": "Yazılıyor:", "tool.append_to_file": "Ekleniyor:", "tool.delete_file": "Siliniyor:",
+      "ask.title": "Halcyon bir dosyayı değiştirmek istiyor. İzin veriyor musun?", "ask.content": "Yeni içerik",
+      "op.create": "Dosya oluştur", "op.overwrite": "Dosyanın yerine yaz", "op.append": "Dosyaya ekle",
+      "op.delete": "Dosya sil", "op.sensitive": "Hassas bir dosya yaz",
+      "ask.yes": "İzin ver", "ask.no": "İzin verme", "ask.yes.done": "İzin verildi",
+      "ask.no.done": "İzin verilmedi: hiçbir şey değişmedi", "ask.none.done": "Zamanında cevap gelmedi: hiçbir şey değişmedi",
+      "ask.stopped.done": "Durduruldu: hiçbir şey değişmedi",
     },
   };
 
@@ -403,6 +417,61 @@
     scrollDown();
   }
 
+  // A question about a change (core/approval.py): what will change, and two buttons. The reply
+  // waits for the answer; once it is given, or the question ends, the buttons give way to what
+  // happened. Everything is set as text: a file's content comes from the model.
+  const questions = {};
+  const OPERATIONS = {
+    "Create File": "op.create", "Overwrite File": "op.overwrite", "Append to File": "op.append",
+    "Delete File": "op.delete", "Write Sensitive File": "op.sensitive",
+  };
+  const SETTLED = { yes: "ask.yes.done", no: "ask.no.done", "no answer": "ask.none.done", stopped: "ask.stopped.done" };
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    node.className = className;
+    if (text) node.textContent = text;
+    return node;
+  }
+
+  function showQuestion(q) {
+    if (!current) { currentText = ""; current = addMessage("assistant", ""); current.classList.add("typing"); }
+    const card = element("div", "question");
+    card.setAttribute("role", "group");
+    card.setAttribute("aria-label", t("ask.title"));
+    card.append(element("div", "question-title", t("ask.title")),
+                element("div", "question-what", OPERATIONS[q.operation] ? t(OPERATIONS[q.operation]) : q.operation),
+                element("pre", "question-details", q.details || ""));
+    if (q.preview) {
+      card.append(element("div", "question-label", t("ask.content")), element("pre", "question-preview", q.preview));
+    }
+    const buttons = element("div", "question-buttons");
+    const yes = element("button", "question-yes", t("ask.yes"));
+    const no = element("button", "question-no", t("ask.no"));
+    for (const [button, answer] of [[yes, true], [no, false]]) {
+      button.type = "button";
+      button.addEventListener("click", async () => {
+        buttons.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+        if (!(await call("answer", q.id, answer)) && questions[q.id]) {
+          buttons.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+        }
+      });
+    }
+    buttons.append(yes, no);
+    card.append(buttons);
+    current.parentElement.insertBefore(card, current);
+    questions[q.id] = card;
+    scrollDown();
+  }
+
+  function settleQuestion(id, answer) {
+    const card = questions[id];
+    if (!card) return;
+    delete questions[id];
+    const done = element("div", `question-done ${answer === "yes" ? "yes" : "no"}`, t(SETTLED[answer] || "ask.no.done"));
+    card.querySelector(".question-buttons").replaceWith(done);
+  }
+
   function addNote(text) {
     const note = document.createElement("div");
     note.className = "note";
@@ -667,7 +736,11 @@
         if (frame) { cancelAnimationFrame(frame); flush(); }
         if (current) {
           current.classList.remove("typing");
-          if (!currentText.trim()) current.parentElement.remove();
+          // An empty reply leaves nothing to show, except a question it asked: what was decided stays.
+          if (!currentText.trim()) {
+            if (current.parentElement.querySelector(".question")) current.remove();
+            else current.parentElement.remove();
+          }
         }
         current = null;
         typing = false;
@@ -682,6 +755,12 @@
         break;
       case "activity":
         showActivity(event.tool, event.detail);
+        break;
+      case "confirm":
+        showQuestion(event);
+        break;
+      case "confirm_done":
+        settleQuestion(event.id, event.answer);
         break;
       case "error": {
         const bubble = addMessage("assistant", event.message);

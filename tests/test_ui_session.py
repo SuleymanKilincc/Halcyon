@@ -242,7 +242,7 @@ def test_the_page_sees_only_the_calls_it_needs():
     """pywebview exposes every public attribute to the page and walks into it."""
     public = {name for name in vars(Bridge()) if not name.startswith("_")} |              {name for name in dir(Bridge) if not name.startswith("_")}
     assert public == {"ready", "send", "mic", "emit", "chats", "new_chat", "open_chat", "rename_chat",
-                      "pin_chat", "delete_chat", "settings", "stop",
+                      "pin_chat", "delete_chat", "settings", "stop", "answer",
                       "open_link", "search_chats", "delete_all_chats", "open_data_folder"}
 
 

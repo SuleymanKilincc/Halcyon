@@ -99,6 +99,47 @@ GIVE_UP = {
     "tr": "Bunu tamamlayamadım efendim.",
 }
 
+# The file tools that change something (core/approval.py CONFIRMED_TOOLS).
+CHANGE_TOOLS = frozenset({"write_file", "append_to_file", "delete_file"})
+# Measured on 11 December 2026 with the window's prompt: asked in Turkish to create a file and then
+# to delete one, the 9B model called no tool and answered "Dosyayı oluşturdum." and "Dosyayı
+# sildim."; run again, "Bu klasörde bir dosya oluşturacağım." and "Tamam, siliyorum." (the same
+# requests in English called the tools). So a turn that asked for a change and ran no file tool
+# is sent back once, whatever the reply says, unless it asks the user something; if it still runs
+# none, the reply is not shown and NOT_CHANGED is said instead.
+CHANGE_FIRST_NOTE = ("The user asked to create, change or delete a file, and no file tool has run in this "
+                     "turn, so nothing has changed yet. Call the file tool now. Never say that a file was "
+                     "created, written, changed or deleted unless the tool reported it.")
+NOT_CHANGED = {
+    "en": "I have not changed any file, sir: the file tool did not run. Could you ask me once more?",
+    "tr": "Hiçbir dosyayı değiştirmedim efendim: dosya aracı çalışmadı. Bir kez daha söyler misiniz?",
+}
+# A request to change a file: a verb of changing, and a file or a folder named. "Bir şiir yaz" is
+# not one, so a poem's "yazdım" is not taken for a claim about a file.
+_CHANGE_VERB = re.compile(
+    r"\b(?:create|make|write|save|delete|remove|erase|append|add|edit|update|change|rename)\b"
+    r"|oluştur\w*|yaz\w*|kaydet\w*|\bsil\w*|ekle\w*|güncelle\w*|değiştir\w*|düzenle\w*",
+    re.IGNORECASE)
+_FILE_WORD = re.compile(r"\b(?:files?|folders?|director(?:y|ies))\b|dosya\w*|klasör\w*", re.IGNORECASE)
+# What a reply says when it claims the change is done.
+_CLAIMS_CHANGE = re.compile(
+    r"\b(?:I(?:'ve| have)?|has been|have been|was|were)\s+(?:(?!not\b|never\b)\w+\s+)?"
+    r"(?:created|written|wrote|saved|deleted|removed|added|appended|updated|changed|edited)\b"
+    r"|\b(?:oluşturdum|oluşturuldu|yazdım|yazıldı|kaydettim|kaydedildi|sildim|silindi|ekledim|eklendi"
+    r"|güncelledim|güncellendi|değiştirdim|değiştirildi|düzenledim)\b",
+    re.IGNORECASE)
+
+
+def asks_for_change(text: str) -> bool:
+    """Does the user's message ask to create, change or delete a file?"""
+    text = text or ""
+    return bool(_CHANGE_VERB.search(text)) and (bool(_FILE_WORD.search(text)) or mentions_path(text))
+
+
+def claims_change(text: str) -> bool:
+    """Does a reply say that a file was created, written, changed or deleted?"""
+    return bool(_CLAIMS_CHANGE.search(text or ""))
+
 # Kept for callers that want the plain assistant with no persona or tools.
 SPEECH_SYSTEM_PROMPT = HALCYON_PERSONA
 
@@ -398,9 +439,11 @@ class SpeechLLM:
         self.max_tool_rounds = SPOKEN_TOOL_ROUNDS
         self.last_rounds = 0           # generations the last turn took (for diagnostics and benchmarks)
 
-        # The window's stop button (cancel) and its "reading report.pdf" line (on_tool).
+        # The window's stop button (cancel) and its "reading report.pdf" line (on_tool); what a call
+        # that ran returned (on_tool_done), for the audit log of the changes it was allowed to make.
         self._cancel = threading.Event()
         self.on_tool: Callable[[str, dict], None] | None = None
+        self.on_tool_done: Callable[[str, str], None] | None = None
 
         self._prewarm_lock = threading.Lock()
         self._prewarming = False
@@ -586,7 +629,7 @@ class SpeechLLM:
     # ---------------------------------------------------------------- stream
 
     def _raw_stream(self, messages: list[dict[str, Any]], *, system: str | None = None,
-                    use_tools: bool = True, num_predict: int | None = None):
+                    use_tools: bool = True, num_predict: int | None = None, think: bool | None = None):
         options = dict(self._options)
         if num_predict is not None:
             options["num_predict"] = num_predict
@@ -599,7 +642,7 @@ class SpeechLLM:
         # A model that cannot think rejects the parameter instead of ignoring it, even when
         # the profile asks for reasoning: that model then simply answers without it.
         if self._supports_thinking:
-            payload["think"] = self.profile.llm_reasoning
+            payload["think"] = self.profile.llm_reasoning if think is None else think
         if use_tools and self._tool_specs and self._tools_enabled:
             payload["tools"] = self._tool_specs
         return self._chat(payload)
@@ -654,6 +697,10 @@ class SpeechLLM:
         needs_search = (bool(_TIME_SENSITIVE.search(prompt or "")) and "search_web" in self._tools
                         and not mentions_path(prompt))
         searched_nudge = False
+        # A file change was asked for: the first round is held until it ends, so a claim that the
+        # change is made, without the tool, is never shown (CHANGE_FIRST_NOTE).
+        wants_change = asks_for_change(prompt) and bool(CHANGE_TOOLS & set(self._tools)) and self._tools_enabled
+        change_nudged = False
         self.last_rounds = 0
         try:
             # Bounded so one confused turn cannot spin forever while the user sits in silence
@@ -688,12 +735,20 @@ class SpeechLLM:
                 # A round that follows a nudge, or that may be sent back to search, is held until
                 # it ends: the 9B model repeated "Dosyayı okuyarak tarihini bulacağım." three times
                 # after being nudged, and the voice would have said it three times.
-                held = bool(note in (ACT_NOW_NOTE, SEARCH_FIRST_NOTE)) or (
-                    round_index == 0 and needs_search)
+                held = bool(note in (ACT_NOW_NOTE, SEARCH_FIRST_NOTE, CHANGE_FIRST_NOTE)) or (
+                    round_index == 0 and (needs_search or wants_change))
                 note = ""
                 messages = self._fit_context(self._history, round_system, use_tools=not final)
                 self.last_rounds += 1
-                response = self._raw_stream(messages, system=round_system, use_tools=not final)
+                # A file change is thought through first. Measured on 11 December 2026: asked in
+                # Turkish to create a file, the 9B model called write_file in 0 of 5 turns without
+                # thinking and in 3 of 3 with it; a change is followed by a question anyway, so the
+                # few seconds it costs are spent where the user waits for something else too. Only
+                # until a file tool has run: thinking about its result used up the reply's tokens
+                # and left the answer empty, in both languages.
+                deciding = wants_change and not final and not CHANGE_TOOLS & set(self.last_tool_calls)
+                response = self._raw_stream(messages, system=round_system, use_tools=not final,
+                                            think=True if deciding else None)
                 strip = ThinkStripper()
                 for chunk in _until_cancelled(response, self._cancel):
                     message = chunk.get("message", {}) or {}
@@ -730,6 +785,23 @@ class SpeechLLM:
                 if not tool_calls:
                     acts_on_something = bool(self.last_tool_calls) or mentions_place(prompt)
                     can_nudge = not final and self._tools_enabled and self._tool_specs
+                    unchanged = (wants_change and held and not CHANGE_TOOLS & set(self.last_tool_calls)
+                                 and not reply.rstrip().endswith("?"))     # "Which folder?" is fair
+                    if unchanged and can_nudge and not change_nudged:
+                        # "Dosyayı sildim." or "Siliyorum." with no tool run: nothing was deleted.
+                        change_nudged = True
+                        note = CHANGE_FIRST_NOTE
+                        continue
+                    if unchanged and (change_nudged or claims_change(reply)):
+                        # Still not done after being sent back: say what is true instead.
+                        notice = NOT_CHANGED.get(language or "", NOT_CHANGED["en"])
+                        self._history.append({"role": "assistant", "content": notice})
+                        if spoken and not spoken[-1].endswith((" ", "\n")):
+                            spoken.append(" ")
+                            yield " "
+                        spoken.append(notice)
+                        yield notice
+                        return
                     if can_nudge and nudges < MAX_NUDGES and (
                             kind == "announce" or (kind == "offer" and acts_on_something)):
                         # "Let me check the other files." and then nothing, nothing at all, or
@@ -787,6 +859,11 @@ class SpeechLLM:
                         except Exception:  # noqa: BLE001 - showing it must never stop the work
                             pass
                     name, result = refused if refused else self._run_tool(call)
+                    if not refused and self.on_tool_done is not None:
+                        try:
+                            self.on_tool_done(name, result)
+                        except Exception:  # noqa: BLE001 - recording it must never stop the work
+                            pass
                     self.last_tool_calls.append(name)
                     self._history.append({"role": "tool", "name": name, "content": result})
                     web_read = web_read or name in WEB_TOOLS

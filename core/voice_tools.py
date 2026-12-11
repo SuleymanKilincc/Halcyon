@@ -44,6 +44,11 @@ VOICE_GATED_TOOLS = (
 )
 
 
+# The gated tools a front end may switch on because it asks the user before each call
+# (core/approval.py CONFIRMED_TOOLS; repeated here so this module imports nothing heavy).
+CONFIRMED = ("write_file", "append_to_file", "delete_file")
+
+
 # How each tool is described to the model when it explains what it can and
 # cannot do. Generated into the system prompt from the tools actually enabled,
 # so the description cannot drift from the truth when a tool is switched on.
@@ -85,6 +90,19 @@ def capability_statement(tools: list[Any]) -> str:
                      "Call a tool only when the request needs it.")
     else:
         lines.append("You have no tools in this conversation.")
+    if any(name in enabled for name in CONFIRMED):
+        # The window asks; a question in the reply as well would ask twice, and a "yes" typed in
+        # answer to it would not be the confirmation the tool waits for.
+        lines.append("Creating, changing and deleting files asks the user on the screen before anything "
+                     "changes. When the user asks for such a change, call the tool directly: do not ask "
+                     "for permission in your reply. Say a change is made only after the tool reports "
+                     "success; if the user declined, say so in one sentence and do not try again. "
+                     # Measured: in Turkish the 9B model said "Dosyayı oluşturdum." without calling
+                     # anything; naming the words and the tools took deleting from 1 in 5 to 5 in 5.
+                     "In any language: to create or replace a file, call write_file; to add to a file, "
+                     "call append_to_file; to delete a file, call delete_file. In Turkish, \"oluştur\", "
+                     "\"yaz\", \"kaydet\", \"ekle\" and \"sil\" about a file are these requests. Your "
+                     "first output for such a request is the tool call.")
     if cannot:
         lines.append("What you cannot do yet: " + "; ".join(cannot) + ". These are switched off "
                      "until a spoken confirmation step exists. When asked for one, say in one "
@@ -126,11 +144,18 @@ def environment_statement(home: Path | None = None) -> str:
     )
 
 
-def get_voice_tools(include_gated: bool = False) -> list[Any]:
-    """Return the tool objects Halcyon may call from a spoken instruction."""
+def get_voice_tools(include_gated: bool = False, confirmed: bool = False) -> list[Any]:
+    """
+    Return the tool objects Halcyon may call from a spoken instruction. `confirmed` adds the file
+    tools that change something, for a front end that asks the user before each one runs (the
+    window, core/approval.py).
+    """
+    from core.approval import CONFIRMED_TOOLS
     from tools import get_all_tools
 
     allowed = set(VOICE_SAFE_TOOLS)
+    if confirmed:
+        allowed |= set(CONFIRMED_TOOLS)
     if include_gated:
         allowed |= set(VOICE_GATED_TOOLS)
     return [t for t in get_all_tools() if t.name in allowed]
