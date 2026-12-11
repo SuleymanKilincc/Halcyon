@@ -121,6 +121,12 @@ _CHANGE_VERB = re.compile(
     r"|oluştur\w*|yaz\w*|kaydet\w*|\bsil\w*|ekle\w*|güncelle\w*|değiştir\w*|düzenle\w*",
     re.IGNORECASE)
 _FILE_WORD = re.compile(r"\b(?:files?|folders?|director(?:y|ies))\b|dosya\w*|klasör\w*", re.IGNORECASE)
+# Asking how, not asking for it: "How do I delete a file in Windows?" wants an explanation (found
+# in review). "Can you delete old.txt?" is still a request.
+_ASKS_HOW = re.compile(
+    r"\b(?:how (?:do|can|could|should|would|to)|what (?:is|does|happens)|why|explain|is it (?:safe|possible))\b"
+    r"|\bnasıl\b|\bneden\b|\bniçin\b|\bne olur\b|\bnedir\b|\baçıkla\w*|mümkün mü",
+    re.IGNORECASE)
 # What a reply says when it claims the change is done.
 _CLAIMS_CHANGE = re.compile(
     r"\b(?:I(?:'ve| have)?|has been|have been|was|were)\s+(?:(?!not\b|never\b)\w+\s+)?"
@@ -133,6 +139,8 @@ _CLAIMS_CHANGE = re.compile(
 def asks_for_change(text: str) -> bool:
     """Does the user's message ask to create, change or delete a file?"""
     text = text or ""
+    if _ASKS_HOW.search(text):
+        return False
     return bool(_CHANGE_VERB.search(text)) and (bool(_FILE_WORD.search(text)) or mentions_path(text))
 
 
@@ -736,7 +744,10 @@ class SpeechLLM:
                 # it ends: the 9B model repeated "Dosyayı okuyarak tarihini bulacağım." three times
                 # after being nudged, and the voice would have said it three times.
                 held = bool(note in (ACT_NOW_NOTE, SEARCH_FIRST_NOTE, CHANGE_FIRST_NOTE)) or (
-                    round_index == 0 and (needs_search or wants_change))
+                    round_index == 0 and needs_search) or (
+                    # Every round, until a file tool has run: a round after a read can claim the
+                    # change as well as the first one (found in review).
+                    wants_change and not CHANGE_TOOLS & set(self.last_tool_calls))
                 note = ""
                 messages = self._fit_context(self._history, round_system, use_tools=not final)
                 self.last_rounds += 1

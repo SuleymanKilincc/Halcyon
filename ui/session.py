@@ -31,6 +31,8 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
+from core.approval import ANSWER_SECONDS
+
 Emit = Callable[[dict], None]
 
 # Voice loop states, as the page names them (voice.pipeline.State is mapped by name).
@@ -103,7 +105,7 @@ def build_assistant(confirmed: bool = False) -> Assistant:
 
 class Session:
     # How long a question about a change waits for the user before it counts as a no.
-    answer_seconds = 120.0
+    answer_seconds = ANSWER_SECONDS
 
     def __init__(self, emit: Emit, build: Callable[[], Assistant] = build_assistant,
                  history: Any = None, audit: Any = None) -> None:  # noqa: ANN401 - ui.history.History / core.approval.AuditLog
@@ -198,7 +200,10 @@ class Session:
             import config
             from core.approval import Approvals
 
-            self.approvals = Approvals(self._ask, self.audit)
+            # The page hears the recorded answer and the tool's result from the broker, and
+            # Halcyon's own folder (the chats, this log) is never a target (found in review).
+            self.approvals = Approvals(self._ask, self.audit, tell=self.emit,
+                                       protected=(self.audit.path.parent,))
             config.set_approval_callback(self.approvals)
             if hasattr(assistant.llm, "on_tool_done"):
                 assistant.llm.on_tool_done = self.approvals.note_result
@@ -398,7 +403,7 @@ class Session:
             if self._stopping:
                 return STOPPED
             spoken = not self._busy
-            self._questions[number] = (waiter, box)
+            self._questions[number] = (waiter, box, time.monotonic() + self.answer_seconds)
         loop = self._voice if spoken else None
         listen = getattr(loop, "listen", None)
         self.emit({"type": "confirm", **request, "spoken": listen is not None})
@@ -423,21 +428,25 @@ class Session:
                     from core.approval import spoken_answer, spoken_retry
                     said = spoken_answer(heard.text)
                     self.emit({"type": "confirm_heard", "id": number, "text": heard.text})
-                    if said is not None:
+                    if said is not None and not waiter.is_set():
+                        if ended():
+                            answer = STOPPED
+                            break
                         request.update(via="voice", heard=heard.text)
                         answer = said
                         break
                     prompt = spoken_retry(getattr(loop, "language", None))
                     continue
             if waiter.wait(0.05):
-                answer = YES if box and box[0] == YES else NO
+                # A stop wins over an Allow that arrives with it (found in review).
+                answer = STOPPED if ended() else (YES if box and box[0] == YES else NO)
                 break
             if ended():
                 answer = STOPPED
                 break
         with self._lock:
             self._questions.pop(number, None)
-        self.emit({"type": "confirm_done", "id": number, "answer": answer})
+        # The broker records the answer and then tells the page (confirm_done).
         return answer
 
     def _cancelled(self) -> bool:
@@ -451,9 +460,11 @@ class Session:
 
         with self._lock:
             waiting = self._questions.get(int(number))
-            if waiting is None:
+            if waiting is None or self._stopping or self._cancelled():
                 return False
-            waiter, box = waiting
+            waiter, box, deadline = waiting
+            if box or time.monotonic() >= deadline:
+                return False              # answered already, or too late to count
             box.append(YES if yes is True else NO)
         waiter.set()
         return True

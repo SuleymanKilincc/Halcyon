@@ -44,6 +44,9 @@
       "ask.title": "Halcyon wants to change a file. Allow it?", "ask.content": "New content",
       "op.create": "Create a file", "op.overwrite": "Replace a file", "op.append": "Add to a file",
       "op.delete": "Delete a file", "op.sensitive": "Write a sensitive file",
+      "op.append.sensitive": "Add to a sensitive file", "ask.refused": "Not asked, not done", "ask.refused.title": "A change Halcyon will not make",
+      "ask.result": "Result", "ask.unrecorded": "This result could not be written to the record of changes.",
+      "ask.failed.done": "Could not be recorded: nothing was changed",
       "ask.yes": "Allow", "ask.no": "Don't allow", "ask.yes.done": "Allowed",
       "ask.no.done": "Not allowed: nothing was changed", "ask.none.done": "No answer in time: nothing was changed",
       "ask.stopped.done": "Stopped: nothing was changed", "ask.heard": "Heard",
@@ -88,6 +91,9 @@
       "ask.title": "Halcyon bir dosyayı değiştirmek istiyor. İzin veriyor musun?", "ask.content": "Yeni içerik",
       "op.create": "Dosya oluştur", "op.overwrite": "Dosyanın yerine yaz", "op.append": "Dosyaya ekle",
       "op.delete": "Dosya sil", "op.sensitive": "Hassas bir dosya yaz",
+      "op.append.sensitive": "Hassas bir dosyaya ekle", "ask.refused": "Sorulmadı, yapılmadı", "ask.refused.title": "Halcyon'un yapmayacağı bir değişiklik",
+      "ask.result": "Sonuç", "ask.unrecorded": "Bu sonuç değişiklik kaydına yazılamadı.",
+      "ask.failed.done": "Kaydedilemedi: hiçbir şey değişmedi",
       "ask.yes": "İzin ver", "ask.no": "İzin verme", "ask.yes.done": "İzin verildi",
       "ask.no.done": "İzin verilmedi: hiçbir şey değişmedi", "ask.none.done": "Zamanında cevap gelmedi: hiçbir şey değişmedi",
       "ask.stopped.done": "Durduruldu: hiçbir şey değişmedi", "ask.heard": "Duyulan",
@@ -423,11 +429,14 @@
   // waits for the answer; once it is given, or the question ends, the buttons give way to what
   // happened. Everything is set as text: a file's content comes from the model.
   const questions = {};
+  const settled = {};   // answered cards, which still get the tool's result
   const OPERATIONS = {
     "Create File": "op.create", "Overwrite File": "op.overwrite", "Append to File": "op.append",
     "Delete File": "op.delete", "Write Sensitive File": "op.sensitive",
+    "Append to Sensitive File": "op.append.sensitive",
   };
-  const SETTLED = { yes: "ask.yes.done", no: "ask.no.done", "no answer": "ask.none.done", stopped: "ask.stopped.done" };
+  const SETTLED = { yes: "ask.yes.done", no: "ask.no.done", "no answer": "ask.none.done", stopped: "ask.stopped.done",
+                    error: "ask.failed.done" };
 
   function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -441,9 +450,16 @@
     const card = element("div", "question");
     card.setAttribute("role", "group");
     card.setAttribute("aria-label", t("ask.title"));
-    card.append(element("div", "question-title", t("ask.title")),
+    card.append(element("div", "question-title", t(q.refused ? "ask.refused.title" : "ask.title")),
                 element("div", "question-what", OPERATIONS[q.operation] ? t(OPERATIONS[q.operation]) : q.operation),
                 element("pre", "question-details", q.details || ""));
+    if (q.refused) {
+      // Refused without asking (core/approval.py): no buttons, and the reason.
+      card.append(element("div", "question-done no", `${t("ask.refused")}: ${q.refused}`));
+      current.parentElement.insertBefore(card, current);
+      scrollDown();
+      return;
+    }
     if (q.preview) {
       card.append(element("div", "question-label", t("ask.content")), element("pre", "question-preview", q.preview));
     }
@@ -476,10 +492,20 @@
     line.textContent = `${t("ask.heard")}: “${text}”`;
   }
 
+  // What the tool did after the answer: the card ends with it, not with "Allowed" (found in review).
+  function questionResult(id, result, recorded) {
+    const card = settled[id];
+    if (!card) return;
+    card.append(element("div", "question-result", `${t("ask.result")}: ${result}`));
+    if (!recorded) card.append(element("div", "question-result no", t("ask.unrecorded")));
+  }
+
   function settleQuestion(id, answer) {
     const card = questions[id];
     if (!card) return;
     delete questions[id];
+    settled[id] = card;
+    card.querySelector(".question-say")?.remove();     // answered: no longer an invitation
     const done = element("div", `question-done ${answer === "yes" ? "yes" : "no"}`, t(SETTLED[answer] || "ask.no.done"));
     card.querySelector(".question-buttons").replaceWith(done);
   }
@@ -770,6 +796,9 @@
         break;
       case "confirm":
         showQuestion(event);
+        break;
+      case "confirm_result":
+        questionResult(event.id, event.result, event.recorded);
         break;
       case "confirm_heard":
         questionHeard(event.id, event.text);

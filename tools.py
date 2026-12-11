@@ -188,24 +188,30 @@ def write_file(file_path: str, content: str) -> str:
             path = config.get_workspace_path(file_path)
         
         # Check if sensitive file
-        if path.suffix in config.SENSITIVE_EXTENSIONS:
+        # ".BAT" is as much a script as ".bat" on Windows (found in review)
+        if path.suffix.lower() in config.SENSITIVE_EXTENSIONS:
             if not get_user_approval(
                 "Write Sensitive File", 
-                f"File: {path}\nExtension: {path.suffix}"
+                f"Path: {path}\nExtension: {path.suffix}"
             ):
                 return "❌ Operation cancelled by user"
         
         # Check if file exists (overwrite warning)
         operation = "Overwrite File" if path.exists() else "Create File"
-        if not get_user_approval(operation, f"Path: {path}\nSize: {len(content)} bytes"):
+        if not get_user_approval(operation, f"Path: {path}\nSize: {len(content.encode('utf-8'))} bytes"):
             return "❌ Operation cancelled by user"
         
         # Create parent directories if needed
         path.parent.mkdir(parents=True, exist_ok=True)
         
         # Write file
-        with open(path, 'w', encoding='utf-8') as f:
-            f.write(content)
+        # A yes to creating a file is not a yes to replacing one that appeared while the question
+        # waited: "x" fails instead of overwriting it (found in review).
+        try:
+            with open(path, 'x' if operation == "Create File" else 'w', encoding='utf-8') as f:
+                f.write(content)
+        except FileExistsError:
+            return f"❌ Not written: {path} was created by something else while waiting for the answer"
         
         return f"✓ File written successfully: {path}"
         
@@ -238,8 +244,8 @@ def append_to_file(file_path: str, content: str) -> str:
         
         # Request approval
         if not get_user_approval(
-            "Append to File", 
-            f"Path: {path}\nContent length: {len(content)} bytes"
+            "Append to Sensitive File" if path.suffix.lower() in config.SENSITIVE_EXTENSIONS else "Append to File",
+            f"Path: {path}\nSize: {len(content.encode('utf-8'))} bytes"
         ):
             return "❌ Operation cancelled by user"
         

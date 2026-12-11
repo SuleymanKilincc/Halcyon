@@ -248,8 +248,10 @@ def main() -> int:
                                    text_select=True)
     # The file tools that change something ask on the screen first, and each question, answer and
     # result goes to audit.jsonl beside the chats (core/approval.py).
+    # With --no-history the record is kept in memory only, so nothing about the files is left on disk.
+    audit = AuditLog(default_path().parent / "audit.jsonl", keep=not args.no_history)
     session = None if args.demo else Session(bridge.emit, build=partial(build_assistant, confirmed=True),
-                                             history=history, audit=AuditLog(default_path().parent / "audit.jsonl"))
+                                             history=history, audit=audit)
     bridge._attach(window, session)
     if session is not None:
         session.start()

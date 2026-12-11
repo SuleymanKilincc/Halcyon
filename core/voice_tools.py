@@ -93,7 +93,8 @@ def capability_statement(tools: list[Any]) -> str:
     if any(name in enabled for name in CONFIRMED):
         # The window asks; a question in the reply as well would ask twice, and a "yes" typed in
         # answer to it would not be the confirmation the tool waits for.
-        lines.append("Creating, changing and deleting files asks the user on the screen before anything "
+        # Not "on the screen": the terminal's --unsafe-tools asks on the terminal (found in review).
+        lines.append("Creating, changing and deleting files asks the user before anything "
                      "changes. When the user asks for such a change, call the tool directly: do not ask "
                      "for permission in your reply. Say a change is made only after the tool reports "
                      "success; if the user declined, say so in one sentence and do not try again. "
