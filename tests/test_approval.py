@@ -763,3 +763,56 @@ def test_the_window_guards_its_own_folder(tmp_path):
     wait_for(events, "assistant_done")
     assert reply(events) == "kept"
     assert "Halcyon's own data" in wait_for(events, "confirm")["refused"]
+
+
+# ------------------------------------------------------------------ found in Qodo's second look
+
+def linked_folder(tmp_path):
+    """A folder reached through a link: a junction on Windows (no admin needed), a symlink elsewhere."""
+    import os
+    import subprocess
+
+    real, link = tmp_path / "real", tmp_path / "link"
+    real.mkdir()
+    if os.name == "nt":
+        made = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(real)], capture_output=True)
+        if made.returncode:
+            pytest.skip("cannot make a junction here")
+    else:
+        link.symlink_to(real, target_is_directory=True)
+    return real, link
+
+
+def test_the_card_names_the_file_the_tool_really_opens(tmp_path):
+    tools = real_tools()
+    real, link = linked_folder(tmp_path)
+    ask, questions = asked_by(YES)
+    config.set_approval_callback(Approvals(ask, AuditLog(tmp_path / "audit.jsonl")))
+
+    assert "successfully" in tools.write_file.invoke({"file_path": str(link / "a.txt"), "content": "x"})
+    assert tools.append_to_file.invoke({"file_path": str(link / "a.txt"), "content": "y"})
+    (real / "b.txt").write_text("b", encoding="utf-8")
+    assert "successfully" in tools.delete_file.invoke({"file_path": str(link / "b.txt")})
+    for question in questions:
+        shown = target_of_question(question)
+        assert shown.parent.resolve() == real.resolve() and shown.parent == real.resolve(), question
+    assert (real / "a.txt").read_text(encoding="utf-8") == "xy"
+    assert not (real / "b.txt").exists()
+
+
+def target_of_question(question):
+    from core.approval import target_of
+    return target_of(question["details"])
+
+
+def test_the_stop_button_ends_a_spoken_question(tmp_path):
+    session, events = make_session(tmp_path, asking_handler(), voice_loop=listening_loop([None]))
+    session.assistant.llm.cancel = session.assistant.llm._cancel.set
+    assert session.stop() is False                 # nothing to stop yet
+    assert session.mic_on()
+    wait_for(events, "confirm")
+    assert session.stop() is True
+    assert wait_for(events, "confirm_done")["answer"] == STOPPED
+    wait_for(events, "assistant_done")
+    assert reply(events) == "kept"
+    session.mic_off()

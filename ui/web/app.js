@@ -389,8 +389,9 @@
     const ready = state !== "loading" && state !== "error";
     const busy = ["thinking", "transcribing", "speaking"].includes(state) && !micOn;
     input.disabled = !ready || micOn || busy;
-    // While a typed reply is written, the send button becomes the stop button.
-    const writing = typing && !micOn;
+    // While a typed reply is written, or a spoken turn waits on a question, the send button
+    // becomes the stop button.
+    const writing = (typing && !micOn) || (micOn && Object.keys(questions).length > 0);
     send.classList.toggle("stop", writing);
     send.innerHTML = writing ? STOP_ICON : SEND_ICON;
     send.title = writing ? t("stop") : t("send");
@@ -480,6 +481,7 @@
     if (q.spoken) card.append(element("div", "question-say", t("ask.say")));
     current.parentElement.insertBefore(card, current);
     questions[q.id] = card;
+    updateControls();
     scrollDown();
   }
 
@@ -506,6 +508,7 @@
     delete questions[id];
     settled[id] = card;
     card.querySelector(".question-say")?.remove();     // answered: no longer an invitation
+    updateControls();
     const done = element("div", `question-done ${answer === "yes" ? "yes" : "no"}`, t(SETTLED[answer] || "ask.no.done"));
     card.querySelector(".question-buttons").replaceWith(done);
   }

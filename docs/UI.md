@@ -51,13 +51,13 @@ The direction is a workspace in the spirit of Claude Code and Cursor, with Halcy
 
 The window can create, change and delete files. Each change waits for a yes first, given on the screen or, in a spoken turn, out loud. Running commands, downloading, extracting archives and driving a browser stay off: their effects cannot be shown on a card the way a file can.
 
-- **The card.** When a reply calls `write_file`, `append_to_file` or `delete_file`, the reply stops and a card shows what will change. It lists the operation, the full path and the size in bytes. For writing, it also shows all of the new content. If the path is a link, the card adds the place the change would really land. It has two buttons, Allow and Don't allow. Once answered, the buttons give way to the answer as recorded, and then to what the tool did. The card stays in the conversation.
+- **The card.** When a reply calls `write_file`, `append_to_file` or `delete_file`, the reply stops and a card shows what will change. It lists the operation, the full path and the size in bytes. For writing, it also shows all of the new content. Links in the path are followed before the question, so the card names the file that will really be opened. Deleting a link removes the link itself. It has two buttons, Allow and Don't allow. Once answered, the buttons give way to the answer as recorded, and then to what the tool did. The card stays in the conversation.
 - **Answering out loud.** In a spoken turn the question is also said, for example "old.txt dosyasını sileyim mi? Evet ya da hayır deyin.", and the microphone listens for the answer. The card shows what was heard.
   - A yes counts only when it is short (five words at most), made only of answer words ("evet", "evet sil", "tamam", "yes, delete it"), and has no word of refusal. "Evet, yapma" and "Yes, no, wait" are a no.
   - Anything that is not an answer at all ("hmm", "önce içeriği oku") is asked again.
   - A click still counts in a spoken turn, and ends the listening.
 - **Anything but a clear yes is a no.** That includes no answer within two minutes, the stop button, the microphone turned off during a spoken turn, and an error while asking. A file is never changed because a question went unanswered. An Allow that arrives together with a stop does not count, and each question is answered once.
-- **The stop button** belongs to typed replies: in a spoken turn the message box, and with it the stop button, is off. There you say no, press Don't allow, or turn the microphone off.
+- **The stop button** also appears in a spoken turn while a question waits, and ends the turn as it ends a typed reply.
 - **Refused without asking.** A yes to these could not mean what the card says, so they are not asked. The card says why.
   - anything in Halcyon's own folder: the chats and this log. Other spellings of the same path count too.
   - a Windows device name such as `NUL.txt`.
@@ -98,7 +98,7 @@ In the first version the model answered the Turkish requests with "Dosyayı olu�
 
 ## Checked
 
-**Tests.** Forty-six tests cover the session, the store and the bridge, and `tests/test_approval.py` (73) covers asking before a change:
+**Tests.** Forty-six tests cover the session, the store and the bridge, and `tests/test_approval.py` (75) covers asking before a change:
 
 - the events arrive in order, and only one reply is written at a time;
 - a model that fails to load or fails half way, and a store that fails, are reported without stopping the conversation;
@@ -115,7 +115,7 @@ In the first version the model answered the Turkish requests with "Dosyayı olu�
 - what a spoken answer means, the question read out, and the loop's own listening;
 - the points Qodo raised on #11 that needed a change in code.
 
-Forty-four deliberate breaks of that code each turned a test red. One more, setting the wait to the same 120 seconds by hand, could not. Another, on the page, stayed green: the page has no automated tests, so it was checked in the browser preview.
+Forty-seven deliberate breaks of that code each turned a test red. One more, setting the wait to the same 120 seconds by hand, could not. Another, on the page, stayed green: the page has no automated tests, so it was checked in the browser preview.
 
 **The real window, driven through its own page**, with the 4B model the planner chose, in Turkish, with the history in a temporary folder:
 

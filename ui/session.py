@@ -358,11 +358,18 @@ class Session:
 
     def stop(self) -> bool:
         """
-        The stop button: end the typed reply being written. What was written stays, marked as
-        stopped. False when nothing is being written.
+        The stop button: end the typed reply being written, or a spoken turn waiting on a question.
+        What was written stays, marked as stopped. False when there is nothing to stop.
         """
         with self._lock:
             if not self._busy:
+                if self._voice is not None and self._questions:
+                    # A spoken turn waiting on a question: the stop button ends it as it ends a
+                    # typed reply, and the question with it (found in review).
+                    cancel = getattr(self.assistant.llm, "cancel", None) if self.assistant else None
+                    if cancel is not None:
+                        cancel()
+                        return True
                 return False
             self._stopping = True
             # Under the lock, so it cannot land after the turn ended and stop the next one.

@@ -186,6 +186,9 @@ def write_file(file_path: str, content: str) -> str:
         # Convert to absolute path if relative
         if not path.is_absolute():
             path = config.get_workspace_path(file_path)
+        # The question names the file that will really be opened: a link anywhere in the path is
+        # followed now, so the card and the write cannot point at different files (found in review).
+        path = path.resolve()
         
         # Check if sensitive file
         # ".BAT" is as much a script as ".bat" on Windows (found in review)
@@ -241,6 +244,9 @@ def append_to_file(file_path: str, content: str) -> str:
         # Convert to absolute path if relative
         if not path.is_absolute():
             path = config.get_workspace_path(file_path)
+        # The question names the file that will really be opened: a link anywhere in the path is
+        # followed now, so the card and the write cannot point at different files (found in review).
+        path = path.resolve()
         
         # Request approval
         if not get_user_approval(
@@ -330,6 +336,9 @@ def delete_file(file_path: str) -> str:
         # Convert to absolute path if relative
         if not path.is_absolute():
             path = config.get_workspace_path(file_path)
+        # Links in the folders are followed now, so the card names the real folder; the last part is
+        # kept, because deleting a link removes the link, not what it points to (found in review).
+        path = path.parent.resolve() / path.name
         
         # Check if file exists
         if not path.exists():
