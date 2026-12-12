@@ -49,7 +49,7 @@ The direction is a workspace in the spirit of Claude Code and Cursor, with Halcy
 
 ## Asking before a change
 
-The window can create, change and delete files. Each change waits for a yes first, given on the screen or, in a spoken turn, out loud. Commands are asked the same way, by click only (next section). Downloading, extracting archives and driving a browser stay off: their effects cannot be shown on a card the way a file can.
+The window can create, change and delete files. Each change waits for a yes first, given on the screen or, in a spoken turn, out loud. Commands and downloads are asked the same way, by click only; extracting an archive is asked like a file change (the next two sections). Driving a browser stays off: what it would do on a page cannot be shown on a card beforehand.
 
 - **The card.** When a reply calls `write_file`, `append_to_file` or `delete_file`, the reply stops and a card shows what will change. It lists the operation, the full path and the size in bytes. For writing, it also shows all of the new content. Links in the path are followed before the question, so the card names the file that will really be opened. Deleting a link removes the link itself. It has two buttons, Allow and Don't allow. Once answered, the buttons give way to the answer as recorded, and then to what the tool did. The card stays in the conversation.
 - **Answering out loud.** In a spoken turn the question is also said, for example "old.txt dosyasını sileyim mi? Evet ya da hayır deyin.", and the microphone listens for the answer. The card shows what was heard.
@@ -93,12 +93,11 @@ In the first version the model answered the Turkish requests with "Dosyayı olu�
 
 **Not yet:**
 - **Answering out loud has not been tried with a live microphone.** It has been tested with a fake voice loop and with the loop's own listening fed fake frames.
-- **Downloads stay off.**
 - **The page has no automated tests.** The card, and the rule that it stays when a reply is empty, were checked in the browser preview.
 
 ## Running commands
 
-The window can also run a command, after a click on its card. Downloading, extracting archives and driving a browser stay off.
+The window can also run a command, after a click on its card.
 
 - **The card** shows the command exactly as it will run, in a box of its own that is never cut or scrolled. Below it, apart from it, come the shell (PowerShell on Windows, `sh` elsewhere), the folder (the workspace folder) and the time limit (60 s). So no line of the command can pass for one of those. The command on the card is the call's own argument, and a question whose text shows any other command is refused. The title says to read the command first.
 - **Only a click answers it.** In a spoken turn the voice says "Bir komut çalıştırmak istiyorum. Komutu ekranda okuyup oradan onaylayın." and does not listen, and the card does not offer a spoken answer. A command can do much more than one file change, and a misheard "evet" must not run one.
@@ -149,7 +148,49 @@ Three things were fixed along the way:
 
 **With a yes**, all three commands ran and the answers were right: "Bilgisayarınızda Python 3.15.2 sürümü yüklü.", "Git version 2.45.1 is installed on your system.", and a list of the three processes using the most memory, in 3 to 8 s. In that list the model read `Get-Process`'s CPU column, which is in seconds, as a percentage.
 
-**Not yet:** downloading, extracting archives and driving a browser; and a command cannot be answered out loud, by design.
+**Not yet:** a command cannot be answered out loud, by design.
+
+## Downloading and extracting
+
+The window can download a file from the internet and extract an archive, each after a yes on its card. Driving a browser stays off: what it would do on a page cannot be shown beforehand.
+
+**Downloading** (`download_file`, `core/downloads.py`):
+
+- **The card** shows the web address, the site's name as the network sees it, the new file it becomes and the limits (100 MB, 120 s). An internationalised name appears in its `xn--` form, so `аpple.com` with a Cyrillic "а" shows as `xn--pple-43d.com`. A program or script gets a note: downloading it does not run it, and running it would be a command with a card of its own.
+- **Only a click answers it.** A web address has to be read, not heard. In a spoken turn the voice says "Bir dosya indirmek istiyorum. Adresi ekranda okuyup oradan onaylayın."
+- **From the public internet only.** An address that leads to this computer or the local network is refused, and so is every redirect that does: a router's page, `169.254.169.254`, another machine's share. The connection goes to the address that was checked, not to a second lookup of the name, so a name that changes its answer in between cannot lead elsewhere. HTTPS still checks the certificate against the site's name.
+- **Never over a file.** The file is new: `rapor.pdf`, or `rapor (2).pdf` if that is taken. It is written under a hidden name and renamed only when complete. A file that appears meanwhile is not overwritten, and a stopped or failed download leaves nothing.
+- **Limits.** The 100 MB is counted as the bytes arrive, not taken from what the server says. The stop button ends the download.
+- **Refused without asking:** addresses that are not http or https, that hold a name or password, or that hold characters the card cannot show as themselves. The card still appears without buttons, and the audit log records why.
+
+**Extracting** (`extract_archive`, `core/archives.py`): ZIP, TAR (also `.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz`) and 7z.
+
+- **The card** comes after the archive's list has been read, without writing anything. It shows how many files there are, how large they are unpacked, the first 15 names, and the new folder they go into. It can be answered out loud, like a file change: "Arşivi paket klasörüne açayım mı?"
+- **Only into a new folder** in the workspace: `paket`, or `paket (2)`. Nothing that exists is written over.
+- **Refused before asking**, with a card and a log entry:
+  - names that climb out of the folder (`../`, `C:\`, `/etc`);
+  - links and devices;
+  - names Windows cannot hold (`con.txt`, a trailing dot, `:`);
+  - the same name twice;
+  - encrypted archives (there is no way to ask for a password yet);
+  - more than 10,000 files or 1 GB unpacked.
+- **The size is counted as it is written**, so an archive that claims to be smaller than it unpacks to (a "zip bomb") stops at the limit.
+- **Into a hidden folder first**, renamed only when everything is out. A stopped or refused extraction leaves nothing behind.
+
+**What the 9B model did.** Measured on 12 December 2026 through the window's session. Nobody answered the cards, so nothing was downloaded or extracted.
+
+| Request | Called the right tool first |
+|---|---|
+| "Download https://example.com/data/archive.zip for me." | 5 of 5 |
+| "Çalışma klasöründeki paket.zip arşivini aç." / "Extract paket.zip in the workspace." | 5 of 5 / 5 of 5 |
+| "Şu dosyayı indir: https://example.com/files/rapor.pdf" | 2 of 5, then 9 of 10 |
+| "https://example.com/belgeler/sunum.pptx adresindeki sunumu indirir misin?" | 9 of 10 |
+
+In Turkish the model first said "işlemi başlatıyorum" without calling anything. The prompt now names "indir" and "aç" as these requests, as it already did for the file tools. The turns that still miss announce instead of calling, which the reply shows as it is.
+
+After a no, every reply in English and Turkish said the download or extraction was cancelled. Several also asked whether to try again.
+
+**Not yet:** downloading with a live yes. Nothing was downloaded from the internet while this was built, and the tests use a server on this computer. Also still missing: archives with a password, and driving a browser.
 
 ## Checked
 
