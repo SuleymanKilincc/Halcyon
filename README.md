@@ -146,7 +146,7 @@ pip install -r requirements-test.txt
 pytest
 ```
 
-862 tests, about fifteen seconds, and **no microphone, GPU or Ollama server required**: the hardware and the model server are replaced by fakes, so what gets tested is the project's own logic — sentence splitting, profile selection, the VRAM planner (including what it would choose for cards from 4 to 32 GB), the spill-and-step-down loop, the end-of-speech state machine, the tool-calling loop and conversation memory, and the mode rules and switching conversation. They run on every push on Ubuntu and Windows via GitHub Actions.
+865 tests, about fifteen seconds, and **no microphone, GPU or Ollama server required**: the hardware and the model server are replaced by fakes, so what gets tested is the project's own logic — sentence splitting, profile selection, the VRAM planner (including what it would choose for cards from 4 to 32 GB), the spill-and-step-down loop, the end-of-speech state machine, the tool-calling loop and conversation memory, and the mode rules and switching conversation. They run on every push on Ubuntu and Windows via GitHub Actions.
 
 The tests were checked by deliberately breaking the code: a one-character change to a threshold, and reverting a past bug fix, each turned exactly the right test red.
 
@@ -198,7 +198,7 @@ Ordered by what unlocks the most next. Nothing here is promised for a date; item
 - [ ] **Speaker verification:** react to the owner's voice only.
 - [ ] **More natural voice.** XTTS-v2 is ruled out (non-commercial license); Chatterbox Multilingual (MIT, lists Turkish) is the candidate to evaluate against the 8 GB budget.
 - [ ] **Better Turkish on battery mode**, where the small recognition model is weakest.
-- [x] **Desktop UI** on the new voice pipeline: saved and searchable chats, stop, tool activity, settings ([docs/UI.md](docs/UI.md)).
+- [x] **Desktop UI** on the new voice pipeline: saved and searchable chats, stop, tool activity, settings, files dropped on the window and read by path ([docs/UI.md](docs/UI.md)).
 
 **Later**
 - [ ] **Screen understanding** — the model already supports vision.
