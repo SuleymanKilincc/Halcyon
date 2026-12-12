@@ -45,7 +45,7 @@
       "ask.title.command": "Halcyon wants to run a command. Read it, then allow it or not.", "ask.content": "New content", "ask.command": "The command, exactly as it will run",
       "op.create": "Create a file", "op.overwrite": "Replace a file", "op.append": "Add to a file",
       "op.delete": "Delete a file", "op.sensitive": "Write a sensitive file",
-      "op.append.sensitive": "Add to a sensitive file", "op.command": "Run a command", "ask.refused": "Not asked, not done", "ask.refused.title": "A change Halcyon will not make",
+      "op.append.sensitive": "Add to a sensitive file", "op.command": "Run a command", "op.download": "Download a file", "op.extract": "Extract an archive", "ask.title.download": "Halcyon wants to download a file. Read the address and the site, then allow it or not.", "ask.refused": "Not asked, not done", "ask.refused.title": "A change Halcyon will not make",
       "ask.result": "Result", "ask.unrecorded": "This result could not be written to the record of changes.",
       "ask.failed.done": "Could not be recorded: nothing was changed",
       "ask.yes": "Allow", "ask.no": "Don't allow", "ask.yes.done": "Allowed",
@@ -93,7 +93,7 @@
       "ask.title.command": "Halcyon bir komut çalıştırmak istiyor. Önce oku, sonra karar ver.", "ask.content": "Yeni içerik", "ask.command": "Komut, tam çalışacağı haliyle",
       "op.create": "Dosya oluştur", "op.overwrite": "Dosyanın yerine yaz", "op.append": "Dosyaya ekle",
       "op.delete": "Dosya sil", "op.sensitive": "Hassas bir dosya yaz",
-      "op.append.sensitive": "Hassas bir dosyaya ekle", "op.command": "Komut çalıştır", "ask.refused": "Sorulmadı, yapılmadı", "ask.refused.title": "Halcyon'un yapmayacağı bir değişiklik",
+      "op.append.sensitive": "Hassas bir dosyaya ekle", "op.command": "Komut çalıştır", "op.download": "Dosya indir", "op.extract": "Arşivi aç", "ask.title.download": "Halcyon bir dosya indirmek istiyor. Adresi ve siteyi oku, sonra karar ver.", "ask.refused": "Sorulmadı, yapılmadı", "ask.refused.title": "Halcyon'un yapmayacağı bir değişiklik",
       "ask.result": "Sonuç", "ask.unrecorded": "Bu sonuç değişiklik kaydına yazılamadı.",
       "ask.failed.done": "Kaydedilemedi: hiçbir şey değişmedi",
       "ask.yes": "İzin ver", "ask.no": "İzin verme", "ask.yes.done": "İzin verildi",
@@ -439,6 +439,7 @@
     "Create File": "op.create", "Overwrite File": "op.overwrite", "Append to File": "op.append",
     "Delete File": "op.delete", "Write Sensitive File": "op.sensitive",
     "Append to Sensitive File": "op.append.sensitive", "Run Command": "op.command",
+    "Download File": "op.download", "Extract Archive": "op.extract",
   };
   const SETTLED = { yes: "ask.yes.done", no: "ask.no.done", "no answer": "ask.none.done", stopped: "ask.stopped.done",
                     error: "ask.failed.done" };
@@ -454,7 +455,8 @@
     if (!current) { currentText = ""; current = addMessage("assistant", ""); current.classList.add("typing"); }
     const card = element("div", "question");
     card.setAttribute("role", "group");
-    const title = q.refused ? "ask.refused.title" : (q.operation === "Run Command" ? "ask.title.command" : "ask.title");
+    const title = q.refused ? "ask.refused.title"
+      : ({ "Run Command": "ask.title.command", "Download File": "ask.title.download" }[q.operation] || "ask.title");
     card.setAttribute("aria-label", t(title));
     card.append(element("div", "question-title", t(title)),
                 element("div", "question-what", OPERATIONS[q.operation] ? t(OPERATIONS[q.operation]) : q.operation));

@@ -553,70 +553,20 @@ def download_file(url: str, filename: str = "") -> str:
         download_file("https://example.com/document.pdf")
         download_file("https://example.com/image.jpg", "my_image.jpg")
     """
-    try:
-        # Validate URL
-        if not url.startswith(('http://', 'https://')):
-            return "❌ Invalid URL: must start with http:// or https://"
-        
-        # Auto-detect filename from URL if not provided
-        if not filename:
-            parsed_url = urlparse(url)
-            filename = unquote(os.path.basename(parsed_url.path))
-            
-            # If still no filename, use timestamp
-            if not filename or '.' not in filename:
-                import time
-                filename = f"download_{int(time.time())}"
-        
-        # Ensure filename is safe
-        filename = os.path.basename(filename)  # Remove path components
-        
-        # Full path in workspace
-        file_path = config.get_workspace_path(filename)
-        
-        # Request approval
-        if not get_user_approval(
-            "Download File",
-            f"URL: {url}\nDestination: {file_path}\nNote: Will download file from internet"
-        ):
-            return "❌ Operation cancelled by user"
-        
-        # Download file
-        print(f"Downloading: {url}")
-        response = requests.get(
-            url,
-            headers=config.REQUEST_HEADERS,
-            timeout=60,  # 1 minute timeout
-            stream=True  # Stream for large files
-        )
-        response.raise_for_status()
-        
-        # Get file size
-        total_size = int(response.headers.get('content-length', 0))
-        size_mb = total_size / (1024 * 1024)
-        
-        # Check if file is too large (max 100MB)
-        if total_size > 100 * 1024 * 1024:
-            return f"❌ File too large: {size_mb:.1f}MB (max 100MB)"
-        
-        # Write file in chunks
-        with open(file_path, 'wb') as f:
-            for chunk in response.iter_content(chunk_size=8192):
-                if chunk:
-                    f.write(chunk)
-        
-        # Get actual file size
-        actual_size = os.path.getsize(file_path)
-        actual_size_mb = actual_size / (1024 * 1024)
-        
-        return f"✓ File downloaded successfully\nURL: {url}\nSaved to: {file_path}\nSize: {actual_size_mb:.2f}MB"
-        
-    except requests.Timeout:
-        return "❌ Download timeout: File took too long to download (60 seconds)"
-    except requests.RequestException as e:
-        return f"❌ Download error: {str(e)}"
-    except Exception as e:
-        return f"❌ Error downloading file: {str(e)}"
+    # Checked before asking, downloaded only after a yes, and only from the public internet:
+    # see core/downloads.py.
+    from core import downloads
+
+    url = str(url or "")
+    reason = downloads.refusal(url)       # first: a malformed address is refused, not an error
+    destination = downloads.destination_for(config.WORKSPACE_DIR, downloads.filename_for(url, str(filename or "")))
+    details = downloads.details_of(url, destination)
+    if reason:
+        _report_refusal("Download File", details, reason)
+        return f"❌ Not downloaded, and not asked: {reason}."
+    if not get_user_approval("Download File", details):
+        return "❌ Operation cancelled by user: nothing was downloaded."
+    return downloads.download(url, destination, cancelled=config.get_cancel_check())
 
 # ============================================================================
 # ARCHIVE EXTRACTION TOOLS
@@ -641,86 +591,49 @@ def extract_archive(archive_path: str, extract_to: str = "") -> str:
         extract_archive("download.zip")
         extract_archive("archive.tar.gz", "extracted_files")
     """
+    # The archive's list is read first, without writing anything, and shown on the card; then it
+    # is extracted safely into a new folder in the workspace: see core/archives.py.
+    from core import archives
+    from core.approval import visible
+
+    source = Path(str(archive_path or "")).expanduser()
+    if not source.is_absolute():
+        source = config.WORKSPACE_DIR / source
+    reason = archives.local_refusal(source)      # before the file is touched at all
+    if reason:
+        _report_refusal("Extract Archive", f"Archive: {visible(source)}", reason)
+        return f"❌ Not extracted, and not asked: {reason}."
+    if not source.is_file():
+        return f"❌ Archive not found: {source}"
+    cancelled = config.get_cancel_check()
     try:
-        # Convert to absolute path if relative
-        archive_path = Path(archive_path)
-        if not archive_path.is_absolute():
-            archive_path = config.get_workspace_path(str(archive_path))
-        else:
-            archive_path = Path(archive_path)
-        
-        # Check if file exists
-        if not archive_path.exists():
-            return f"❌ Archive not found: {archive_path}"
-        
-        if not archive_path.is_file():
-            return f"❌ Path is not a file: {archive_path}"
-        
-        # Determine extraction directory
-        if extract_to:
-            extract_path = config.get_workspace_path(extract_to)
-        else:
-            # Use archive name without extension
-            extract_path = config.get_workspace_path(archive_path.stem)
-        
-        # Request approval
-        if not get_user_approval(
-            "Extract Archive",
-            f"Archive: {archive_path}\nExtract to: {extract_path}\nNote: Will extract all files"
-        ):
-            return "❌ Operation cancelled by user"
-        
-        # Create extraction directory
-        extract_path.mkdir(parents=True, exist_ok=True)
-        
-        # Detect archive type and extract
-        archive_ext = archive_path.suffix.lower()
-        
-        if archive_ext == '.zip':
-            # Extract ZIP
-            with zipfile.ZipFile(archive_path, 'r') as zip_ref:
-                zip_ref.extractall(extract_path)
-                file_list = zip_ref.namelist()
-        
-        elif archive_ext in ['.tar', '.gz', '.tgz', '.bz2']:
-            # Extract TAR (including compressed variants)
-            mode = 'r'
-            if archive_ext == '.gz' or archive_path.suffixes[-2:] == ['.tar', '.gz']:
-                mode = 'r:gz'
-            elif archive_ext == '.bz2':
-                mode = 'r:bz2'
-            
-            with tarfile.open(archive_path, mode) as tar_ref:
-                tar_ref.extractall(extract_path)
-                file_list = tar_ref.getnames()
-        
-        elif archive_ext == '.7z':
-            # Extract 7Z
-            with py7zr.SevenZipFile(archive_path, mode='r') as z:
-                z.extractall(path=extract_path)
-                file_list = z.getnames()
-        
-        else:
-            return f"❌ Unsupported archive format: {archive_ext}\nSupported: .zip, .tar, .tar.gz, .tgz, .7z"
-        
-        # Count extracted files
-        total_files = len(file_list)
-        
-        # List first 10 files
-        preview = '\n'.join(f"  - {f}" for f in file_list[:10])
-        if total_files > 10:
-            preview += f"\n  ... and {total_files - 10} more files"
-        
-        return f"✓ Archive extracted successfully\nArchive: {archive_path.name}\nExtracted to: {extract_path}\nTotal files: {total_files}\n\nFiles:\n{preview}"
-        
-    except zipfile.BadZipFile:
-        return f"❌ Corrupted or invalid ZIP file: {archive_path}"
-    except tarfile.TarError as e:
-        return f"❌ TAR extraction error: {str(e)}"
-    except py7zr.Bad7zFile:
-        return f"❌ Corrupted or invalid 7Z file: {archive_path}"
-    except Exception as e:
-        return f"❌ Error extracting archive: {str(e)}"
+        copy = archives.snapshot(source)          # what the card shows is what is extracted
+    except (ValueError, OSError) as exc:
+        reason = str(exc) if isinstance(exc, ValueError) else f"it cannot be read ({type(exc).__name__})"
+        _report_refusal("Extract Archive", f"Archive: {visible(source)}", reason)
+        return f"❌ Not extracted, and not asked: {reason}."
+    try:
+        members, reason = archives.inspect(copy, cancelled)
+        destination = archives.destination_for(source, config.WORKSPACE_DIR, str(extract_to or ""))
+        details = archives.details_of(source, destination, members)
+        if reason:
+            _report_refusal("Extract Archive", details, reason)
+            return f"❌ Not extracted, and not asked: {reason}."
+        if not get_user_approval("Extract Archive", details):
+            return "❌ Operation cancelled by user: nothing was extracted."
+        return archives.extract(copy, destination, cancelled=cancelled)
+    finally:
+        archives.discard(copy)
+
+
+def _report_refusal(operation: str, details: str, reason: str) -> None:
+    """Show a refused change on the window without buttons, and record it."""
+    report = getattr(config.get_approval_callback(), "report_refusal", None)
+    if report is not None:
+        try:
+            report(operation, details, reason)
+        except Exception:  # noqa: BLE001 - reporting it must not do it
+            pass
 
 # ============================================================================
 # HARDWARE MONITORING TOOLS (ASUS TUF)

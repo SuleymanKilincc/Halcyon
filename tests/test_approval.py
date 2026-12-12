@@ -130,7 +130,9 @@ def test_the_confirmed_tools_are_the_ones_the_prompt_describes():
     assert "asks the user on the screen" not in plain
     assert "asks the user before anything changes" in asking and "do not ask for permission in your reply" in asking
     cannot = asking.split("What you cannot do yet:")[1]
-    assert "delete files" not in cannot and "run commands" not in cannot and "download files" in cannot
+    assert "delete files" not in cannot and "run commands" not in cannot and "download files" not in cannot
+    assert "extract archives" not in cannot and "control a web browser" in cannot
+    assert "call download_file" in asking and "call extract_archive" in asking
     assert "call execute_terminal_command" in asking
     # The terminal opt-in asks in the terminal: the prompt names no screen (found in review).
     assert "screen" not in asking.lower()
