@@ -46,7 +46,8 @@ VOICE_GATED_TOOLS = (
 
 # The gated tools a front end may switch on because it asks the user before each call
 # (core/approval.py CONFIRMED_TOOLS; repeated here so this module imports nothing heavy).
-CONFIRMED = ("write_file", "append_to_file", "delete_file", "execute_terminal_command")
+CONFIRMED = ("write_file", "append_to_file", "delete_file", "execute_terminal_command",
+             "download_file", "extract_archive")
 
 
 # How each tool is described to the model when it explains what it can and
@@ -117,6 +118,19 @@ def capability_statement(tools: list[Any]) -> str:
                      # tasklist into PowerShell cmdlets, which fails, in 3 of 3 turns.
                      + (" Write short PowerShell with its own cmdlets (Get-Process, Get-ChildItem, "
                         "Get-Command), not tasklist or other cmd tools." if sys.platform == "win32" else ""))
+    if "download_file" in enabled:
+        lines.append("To save a file from the internet (a document, an image, an archive), call download_file "
+                     "with its exact address. It goes into the workspace folder as a new file, at most 100 MB, "
+                     "and the user allows each download first, so call it directly. Only public web addresses "
+                     "work. To read a web page, use fetch_webpage instead."
+                     # Measured: asked in Turkish "Şu dosyayı indir: <address>", the 9B model called
+                     # download_file in 2 of 5 turns and said "işlemi başlatıyorum" in the others.
+                     " In Turkish, \"indir\" about a file or an address is this request, and \"aç\" about an "
+                     "archive is extract_archive. Your first output for such a request is the tool call.")
+    if "extract_archive" in enabled:
+        lines.append("To open a ZIP, TAR or 7z archive, call extract_archive. It unpacks into a new folder in the "
+                     "workspace, and the user allows it first after seeing the list of files, so call it directly. "
+                     "Report the folder and the files the tool names, nothing else.")
     if cannot:
         lines.append("What you cannot do yet: " + "; ".join(cannot) + ". These are switched off: nothing here can ask the user before them. "
                      "When asked for one, say in one "

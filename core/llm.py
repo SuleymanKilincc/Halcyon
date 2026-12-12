@@ -160,7 +160,8 @@ def part_done(outcomes: list[tuple[str, str, bool]], language: str | None) -> st
 # The tools that ask first. One the user declined is not asked again in the same turn, with the same
 # arguments: measured, the model called the declined command once more, and a second card for the
 # same thing nags. Another file or another command is still asked about.
-ASKING_TOOLS = frozenset({"write_file", "append_to_file", "delete_file", "execute_terminal_command"})
+ASKING_TOOLS = frozenset({"write_file", "append_to_file", "delete_file", "execute_terminal_command",
+                          "download_file", "extract_archive"})
 ASKED_ALREADY = ("Not asked again: the user declined this a moment ago. Tell the user in one sentence "
                  "that it was not done, and do not call it again.")
 NOT_CHANGED = {

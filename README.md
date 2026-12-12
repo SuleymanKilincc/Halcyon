@@ -146,7 +146,7 @@ pip install -r requirements-test.txt
 pytest
 ```
 
-768 tests, about fifteen seconds, and **no microphone, GPU or Ollama server required**: the hardware and the model server are replaced by fakes, so what gets tested is the project's own logic — sentence splitting, profile selection, the VRAM planner (including what it would choose for cards from 4 to 32 GB), the spill-and-step-down loop, the end-of-speech state machine, the tool-calling loop and conversation memory, and the mode rules and switching conversation. They run on every push on Ubuntu and Windows via GitHub Actions.
+862 tests, about fifteen seconds, and **no microphone, GPU or Ollama server required**: the hardware and the model server are replaced by fakes, so what gets tested is the project's own logic — sentence splitting, profile selection, the VRAM planner (including what it would choose for cards from 4 to 32 GB), the spill-and-step-down loop, the end-of-speech state machine, the tool-calling loop and conversation memory, and the mode rules and switching conversation. They run on every push on Ubuntu and Windows via GitHub Actions.
 
 The tests were checked by deliberately breaking the code: a one-character change to a threshold, and reverting a past bug fix, each turned exactly the right test red.
 
@@ -172,7 +172,7 @@ docs/               VOICE.md (pipeline + measurements), MODES.md (deep / researc
 Stated plainly, because they matter if you try it:
 
 - **Developed and tested on Windows 11 only.**
-- **Changes are confirmed first.** In the window, creating, changing and deleting files asks first, on the screen or out loud, and is logged ([docs/UI.md](docs/UI.md#asking-before-a-change)). Answering out loud has not been tried with a live microphone yet. Commands are run the same way, after a click on a card that shows the exact command ([docs/UI.md](docs/UI.md#running-commands)). The terminal voice loop keeps these tools off. Downloading stays off everywhere.
+- **Changes are confirmed first.** In the window, creating, changing and deleting files asks first, on the screen or out loud, and is logged ([docs/UI.md](docs/UI.md#asking-before-a-change)). Answering out loud has not been tried with a live microphone yet. Commands are run the same way, after a click on a card that shows the exact command ([docs/UI.md](docs/UI.md#running-commands)). The terminal voice loop keeps these tools off. Downloads (public internet only, never over a file) and archives (only into a new folder, refusing names that leave it) are asked the same way ([docs/UI.md](docs/UI.md#downloading-and-extracting)). Driving a browser stays off everywhere.
 - **No echo cancellation** — use headphones.
 - **The configuration is chosen once at startup.** Unplugging mid-session does not switch it.
 - **Only the 8 GB GPU configuration has been run end to end**; the others are planned from measured sizes and verified at load time.
@@ -187,7 +187,7 @@ Ordered by what unlocks the most next. Nothing here is promised for a date; item
 
 **Next**
 - [ ] **Wake word** ("Hey Halcyon") so it only listens when addressed. Removes the accidental replies to side conversations and to speech-model phantoms. Needs a dedicated audio detector: the recogniser writes the name correctly only 10 times in 12, even with a hint ([measured](docs/VOICE.md#can-the-recogniser-write-the-name)).
-- [ ] **Spoken confirmation layer + audit log.** Done in the window for the file tools: a card asks before a file is written or deleted, and `audit.jsonl` records each question, answer and result ([docs/UI.md](docs/UI.md#asking-before-a-change)). A spoken turn reads the question out and takes a spoken yes. Commands run after a click, never on a spoken yes.
+- [ ] **Spoken confirmation layer + audit log.** Done in the window for the file tools: a card asks before a file is written or deleted, and `audit.jsonl` records each question, answer and result ([docs/UI.md](docs/UI.md#asking-before-a-change)). A spoken turn reads the question out and takes a spoken yes. Commands and downloads run after a click, never on a spoken yes; archives are extracted after a yes like a file change. Still to come: driving a browser.
 - [ ] **Long scenarios and more machines.** Deep mode and its two packs exist and are measured on one machine ([docs/MODES.md](docs/MODES.md)); a story that runs for hours needs a persistent world file kept outside the chat context, the packs for smaller and larger machines are estimates until someone runs them, and spoken code needs a screen channel so it can be shown while the voice describes it.
 - [ ] **Faster tool turns.** Tool-using replies currently take 3-4.5 s to first audio; speaking a short acknowledgement while the tool runs hides most of it.
 - [x] **Easy setup.** `install.bat` checks the GPU, picks the model the window will use, and announces every download and its size before fetching it ([docs/INSTALL.md](docs/INSTALL.md)). Still to come: the deep-mode packs at setup, and a single signed installer file.

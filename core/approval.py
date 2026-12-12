@@ -30,17 +30,20 @@ import json
 import os
 import threading
 import time
+import unicodedata
 import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-# Enabled in the window because each one asks first. Running commands, downloading, extracting
-# and driving a browser stay off: their effects cannot be shown on a card the way a file can.
-CONFIRMED_TOOLS = ("write_file", "append_to_file", "delete_file", "execute_terminal_command")
+# Enabled in the window because each one asks first. Driving a browser stays off: what it would do
+# on a page cannot be shown on a card beforehand.
+CONFIRMED_TOOLS = ("write_file", "append_to_file", "delete_file", "execute_terminal_command",
+                   "download_file", "extract_archive")
 
 # Questions only a click answers. A command can do far more than one file change, and a misheard
-# "evet" must not run one: in a spoken turn the voice says to answer on the screen.
-SCREEN_ONLY = ("Run Command",)
+# "evet" must not run one; a web address has to be read, not heard. In a spoken turn the voice says
+# to answer on the screen.
+SCREEN_ONLY = ("Run Command", "Download File")
 
 # How long a question waits for an answer before it counts as a no.
 ANSWER_SECONDS = 120.0
@@ -109,6 +112,8 @@ _SPOKEN = {
         "Append to Sensitive File": "{name} önemli bir dosya. Ekleyeyim mi?",
         "": "Bu dosyayı değiştireyim mi?",
         "Run Command": "Bir komut çalıştırmak istiyorum. Komutu ekranda okuyup oradan onaylayın.",
+        "Download File": "Bir dosya indirmek istiyorum. Adresi ekranda okuyup oradan onaylayın.",
+        "Extract Archive": "Arşivi {name} klasörüne açayım mı?",
         "say": " Evet ya da hayır deyin.",
         "again": "Anlayamadım. Evet ya da hayır deyin.",
     },
@@ -121,6 +126,8 @@ _SPOKEN = {
         "Append to Sensitive File": "{name} is an important file. Shall I add to it?",
         "": "Shall I change this file?",
         "Run Command": "I would like to run a command. Read it on the screen and answer there.",
+        "Download File": "I would like to download a file. Read the address on the screen and answer there.",
+        "Extract Archive": "Shall I extract the archive into {name}?",
         "say": " Say yes or no.",
         "again": "I did not catch that. Say yes or no.",
     },
@@ -143,6 +150,23 @@ def spoken_question(request: dict, language: str | None) -> str:
 
 def spoken_retry(language: str | None) -> str:
     return _SPOKEN.get(language or "", _SPOKEN["en"])["again"]
+
+
+def visible(text: Any) -> str:  # noqa: ANN401
+    """Text for one field of a card: hidden and line-breaking characters shown as \\uXXXX, so a
+    name or an address cannot add a line that passes for another field (found in review)."""
+    return "".join(f"\\u{ord(char):04X}" if unicodedata.category(char) in ("Cc", "Cf", "Co", "Cs", "Zl", "Zp")
+                   else char for char in str(text))
+
+
+def _scrubbed(value: Any, scrub: Callable[[str], str]) -> Any:  # noqa: ANN401
+    if isinstance(value, str):
+        return scrub(value)
+    if isinstance(value, dict):
+        return {key: _scrubbed(item, scrub) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_scrubbed(item, scrub) for item in value]
+    return value
 
 
 def short(text: Any, limit: int) -> str:  # noqa: ANN401
@@ -245,6 +269,11 @@ class Approvals:
         self._here = threading.local()
 
     def _write(self, entry: dict) -> bool:
+        if entry.get("tool") == "download_file" or entry.get("operation") == "Download File":
+            # A web address can carry a password or a token: the log keeps the site and the path,
+            # not those (found in review). The card still shows the whole address.
+            from core.downloads import redacted
+            entry = _scrubbed(entry, redacted)
         try:
             self.log.write({"run": self.run, **entry})
             return True
