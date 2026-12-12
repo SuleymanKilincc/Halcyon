@@ -82,6 +82,10 @@ class Bridge:
             return False
         return self._session.mic_on() if on else self._session.mic_off()
 
+    def answer(self, number: int, yes: bool) -> bool:
+        """The user's answer to a question about a change (core/approval.py)."""
+        return bool(self._session and self._session.answer(number, yes is True))
+
     def stop(self) -> bool:
         return self._session.stop() if self._session else False
 
@@ -227,8 +231,11 @@ def main() -> int:
 
     import webview
 
+    from functools import partial
+
+    from core.approval import AuditLog
     from ui.history import default_path
-    from ui.session import Session
+    from ui.session import Session, build_assistant
 
     own_taskbar_entry()
     bridge = Bridge(language=system_language(), demo=args.demo, data_folder=str(default_path().parent))
@@ -239,7 +246,12 @@ def main() -> int:
     window = webview.create_window("Halcyon", page_url(), js_api=bridge,
                                    width=1180, height=760, min_size=(420, 480), background_color="#0f1b24",
                                    text_select=True)
-    session = None if args.demo else Session(bridge.emit, history=history)
+    # The file tools that change something ask on the screen first, and each question, answer and
+    # result goes to audit.jsonl beside the chats (core/approval.py).
+    # With --no-history the record is kept in memory only, so nothing about the files is left on disk.
+    audit = AuditLog(default_path().parent / "audit.jsonl", keep=not args.no_history)
+    session = None if args.demo else Session(bridge.emit, build=partial(build_assistant, confirmed=True),
+                                             history=history, audit=audit)
     bridge._attach(window, session)
     if session is not None:
         session.start()

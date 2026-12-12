@@ -133,6 +133,8 @@ class VoiceLoop:
 
         self._speaking_since = 0.0
         self.last_timings: TurnTimings | None = None
+        self._mic: MicStream | None = None
+        self._language = self.settings.tts.default_language
 
     # ------------------------------------------------------------------ setup
 
@@ -164,6 +166,7 @@ class VoiceLoop:
         from voice.audio import MicStream
 
         with MicStream(self.settings.input_device) as mic:
+            self._mic = mic
             self._set_state(State.LISTENING)
             for frame in mic.frames(self._stop):
                 if self.state is State.SPEAKING:
@@ -213,6 +216,7 @@ class VoiceLoop:
         self.events.emit("on_user", transcript)
 
         language = transcript.language or self.settings.tts.default_language
+        self._language = language
         streamer = SentenceStreamer(self.settings.tts.min_sentence_chars)
         spoken_any = False
         full_response: list[str] = []
@@ -269,6 +273,53 @@ class VoiceLoop:
         # Halcyon itself or barge-in audio that has already been handled. Either
         # way it must not be transcribed as the next user turn.
         mic.drain()
+
+    # --------------------------------------------------------------- questions
+
+    @property
+    def language(self) -> str:
+        """The language of the turn being answered."""
+        return self._language
+
+    def listen(self, prompt: str, until: Callable[[], bool], timeout: float) -> Transcript | None:
+        """
+        Say `prompt`, then wait for one spoken answer and return what was heard.
+
+        Called from inside a turn, on this loop's thread, while the reply waits on a question
+        (core/approval.py): the loop is not reading the microphone then, so this reads it. None
+        when `until()` turns true (answered on the screen, stopped), the loop is stopped or
+        interrupted, or nothing is said within `timeout` seconds.
+        """
+        mic = self._mic
+        if mic is None:
+            return None
+        deadline = time.monotonic() + timeout
+        if prompt and self._speak(prompt, guess_language(prompt, fallback=self._language), TurnTimings()):
+            if self.player is not None:
+                self.player.wait_until_idle(timeout=30)
+        # The question itself, picked up by the microphone, is not the answer.
+        mic.drain()
+        self.detector.reset()
+        self._set_state(State.LISTENING)
+        try:
+            for frame in mic.frames(self._stop):
+                if until() or self._interrupted.is_set() or time.monotonic() >= deadline:
+                    return None
+                event, utterance = self.detector.push(frame)
+                if event is VADEvent.SPEECH_END and utterance is not None:
+                    self._set_state(State.TRANSCRIBING)
+                    try:
+                        heard = self.transcriber.transcribe(utterance.audio)
+                    except Exception as exc:  # noqa: BLE001
+                        self.events.emit("on_error", exc)
+                        return None
+                    if not heard.is_empty:
+                        return heard
+                    self._set_state(State.LISTENING)
+            return None
+        finally:
+            self.detector.reset()
+            self._set_state(State.RESPONDING)
 
     def _speak(self, sentence: str, language: str, timings: TurnTimings) -> bool:
         if self.player is None or self._interrupted.is_set():

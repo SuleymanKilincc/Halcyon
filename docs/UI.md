@@ -5,6 +5,7 @@
 - the conversation, drawn from the Markdown models write (headings, lists, tables, code, links), with a copy button on every message and every code block;
 - the tools a reply uses, shown above it as it works ("Reading report.pdf", "Searching the web for ...");
 - a stop button in place of the send button while a reply is written;
+- a card that asks before any file is created, changed or deleted, and a log of what was done (below);
 - the saved chats on the left, which you can search, open, rename, pin and delete;
 - settings (the gear, or Ctrl+,): where chats are kept, delete them all, the model, the shortcuts;
 - a live status: loading, ready, listening, thinking or speaking;
@@ -20,7 +21,7 @@ The direction is a workspace in the spirit of Claude Code and Cursor, with Halcy
 |---|---|
 | `ui/session.py` | One conversation as a stream of small events: `state`, `user`, `delta`, `assistant_done`, `error`, `info`, `chats`, `chat` and `conversation`. It loads the model, answers typed messages and runs the voice loop on background threads, so the window never freezes. It saves what it shows and switches between chats. It has no window code, so it is tested without one (`tests/test_ui_session.py`, `tests/test_history.py`). |
 | `ui/history.py` | The saved chats, in one SQLite file in your own data folder (`%LOCALAPPDATA%\Halcyon\history.db`). |
-| `ui/app.py` | The window, drawn by the web view Windows already has (Edge WebView2) through pywebview. It also holds the bridge the page calls: `settings`, `ready`, `send`, `mic`, `chats`, `new_chat`, `open_chat`, `rename_chat`, `pin_chat`, `delete_chat`. Every public attribute of the bridge is reachable from the page, so it has only those, and a test keeps it that way. |
+| `ui/app.py` | The window, drawn by the web view Windows already has (Edge WebView2) through pywebview. It also holds the bridge the page calls: `settings`, `ready`, `send`, `mic`, `stop`, `answer`, `chats`, `new_chat`, `open_chat`, `rename_chat`, `pin_chat`, `delete_chat`. Every public attribute of the bridge is reachable from the page, so it has only those, and a test keeps it that way. |
 | `ui/web/` | The page: HTML, CSS and a small script. Replies are escaped before the little formatting there is (code blocks, inline code, bold), because a model can be made to write HTML. |
 
 **Design.** Calm and plain: the colours of a dark sea with one turquoise accent. Motion happens only where the state changes, and none at all when the system asks for reduced motion.
@@ -46,9 +47,58 @@ The direction is a workspace in the spirit of Claude Code and Cursor, with Halcy
   - Spoken: two sentences, no symbols, the profile's short budget, and 4 tool rounds.
   - The switch happens when the microphone goes on or off; the model stays loaded (docs/MODES.md, "Typing and speaking").
 
+## Asking before a change
+
+The window can create, change and delete files. Each change waits for a yes first, given on the screen or, in a spoken turn, out loud. Running commands, downloading, extracting archives and driving a browser stay off: their effects cannot be shown on a card the way a file can.
+
+- **The card.** When a reply calls `write_file`, `append_to_file` or `delete_file`, the reply stops and a card shows what will change. It lists the operation, the full path and the size in bytes. For writing, it also shows all of the new content. Links in the path are followed before the question, so the card names the file that will really be opened. Deleting a link removes the link itself. It has two buttons, Allow and Don't allow. Once answered, the buttons give way to the answer as recorded, and then to what the tool did. The card stays in the conversation.
+- **Answering out loud.** In a spoken turn the question is also said, for example "old.txt dosyasını sileyim mi? Evet ya da hayır deyin.", and the microphone listens for the answer. The card shows what was heard.
+  - A yes counts only when it is short (five words at most), made only of answer words ("evet", "evet sil", "tamam", "yes, delete it"), and has no word of refusal. "Evet, yapma" and "Yes, no, wait" are a no.
+  - Anything that is not an answer at all ("hmm", "önce içeriği oku") is asked again.
+  - A click still counts in a spoken turn, and ends the listening.
+- **Anything but a clear yes is a no.** That includes no answer within two minutes, the stop button, the microphone turned off during a spoken turn, and an error while asking. A file is never changed because a question went unanswered. An Allow that arrives together with a stop does not count, and each question is answered once.
+- **The stop button** also appears in a spoken turn while a question waits, and ends the turn as it ends a typed reply.
+- **Refused without asking.** A yes to these could not mean what the card says, so they are not asked. The card says why.
+  - anything in Halcyon's own folder: the chats and this log. Other spellings of the same path count too.
+  - a Windows device name such as `NUL.txt`.
+  - a target that exists and is not a file.
+  - content too long to show in full (over 20,000 characters).
+- **Writing.** A yes to creating a file never replaces one that appeared while the card was open. Sensitive files (scripts, programs, settings) get a second question whatever the case of their extension, when added to as well as when written.
+- **The audit log.** Every question, its answer and what the tool then did is appended to `audit.jsonl`, next to the chats (`%LOCALAPPDATA%\Halcyon\audit.jsonl`). The file has one JSON object per line:
+  - `asked`: tool, operation, details and arguments, with content cut to 300 characters;
+  - `answer`: yes, no, no answer, stopped or error, plus how it was given (screen or voice) and the words heard;
+  - `result`: written for a no too;
+  - `refused`: a change that was not asked.
+
+  Every entry carries the run's own id, because question numbers start at 1 in each run. If the log cannot be written, the answer is no: an action that cannot be recorded is not taken. If only the result cannot be written, the card says so. With `--no-history` the log is kept in memory only. On Linux and macOS the file is readable by its owner only, as the chats are.
+- **Where it lives.** `core/approval.py` is the broker that `tools.get_user_approval` calls, and `ui/session.py` asks the page and waits. `python -m voice.cli` registers no broker, so these tools stay off in the terminal.
+- **What the model is told.** The prompt says that the user is asked before a change, so the model calls the tool instead of asking in its reply. It also says the model reports a change only after the tool reports one. The prompt does not say "on the screen": the terminal's `--unsafe-tools` asks on the terminal.
+
+**What the 9B model did, and what it does now.** These were measured on 11 December 2026 with the window's own prompt and tools, 5 turns per request, and nobody answering the question (so nothing changed).
+
+| Request | First version: tool in the first round | Now |
+|---|---|---|
+| Turkish, create a file ("... dosya oluştur, içine ... yaz") | 0 of 5 | 5 of 5 |
+| Turkish, save a note ("... notlar.txt olarak kaydet") | not measured (0 of 3 with change 1 alone) | 4 of 5; the fifth is answered as below |
+| Turkish, delete a file ("... dosyasını sil") | 0 of 5 | 5 of 5 |
+| English, create and delete | 10 of 10 | 5 of 5 (create) |
+
+In the first version the model answered the Turkish requests with "Dosyayı oluşturdum." and "Dosyayı sildim." without calling anything. That is a false report of a change. Three things changed:
+
+1. **The prompt names the words and the tools.** "Oluştur", "yaz", "kaydet", "ekle" and "sil" about a file map to `write_file`, `append_to_file` and `delete_file`. This took deleting from 1 in 5 to 5 in 5; creating stayed weak.
+2. **A file change is thought through first.** In a turn that asks for one, thinking is on until a file tool has run. With thinking, creating went from 0 of 5 to 5 of 5. Thinking stops once the tool has run, because thinking about the tool's result used up the reply's tokens and left the answer empty in both languages. These turns took 4 to 7 s; "kaydet" took 8 to 21 s.
+3. **A reply about a change is held until its round ends.** This holds for every round until a file tool has run, so a round after a read is held too. A turn that asked for a change and ran no file tool is sent back once, whatever the reply says, unless it asks the user something ("Hangi klasöre?"). Asking how ("Bir dosyayı nasıl silerim?") is not a request for a change. If it still runs none, the reply is not shown. The window says "Hiçbir dosyayı değiştirmedim: dosya aracı çalışmadı" instead.
+
+**Run end to end** through the window's session with the real model and tools, in a temporary folder. In English: a file was created on yes, and a delete was declined with the file left in place. In Turkish: notlar.txt was created with its content on yes, and a declined delete was answered "Dosya silme işlemi kullanıcı onayı nedeniyle iptal edildi." The audit log had the asked, answer and result entries in that order.
+
+**Not yet:**
+- **Answering out loud has not been tried with a live microphone.** It has been tested with a fake voice loop and with the loop's own listening fed fake frames.
+- **Commands and downloads stay off.**
+- **The page has no automated tests.** The card, and the rule that it stays when a reply is empty, were checked in the browser preview.
+
 ## Checked
 
-**Tests.** Forty-six tests cover the session, the store and the bridge:
+**Tests.** Forty-six tests cover the session, the store and the bridge, and `tests/test_approval.py` (75) covers asking before a change:
 
 - the events arrive in order, and only one reply is written at a time;
 - a model that fails to load or fails half way, and a store that fails, are reported without stopping the conversation;
@@ -57,7 +107,15 @@ The direction is a workspace in the spirit of Claude Code and Cursor, with Halcy
 - reopening a chat, for a model that is loaded and for one still loading;
 - switching is refused while busy, and only the chat being written cannot be deleted;
 - deleted text is gone from the file, and a long reopened chat is cut;
-- the page sees only the bridge's calls and is opened by a plain file address.
+- the page sees only the bridge's calls and is opened by a plain file address;
+- a change waits for its answer, and anything but a yes (silence, stop, the microphone off, an error, a log that cannot be written) changes nothing;
+- an answer counts only for its own question, and only once;
+- the audit log has the question, the answer and the result, and reads leave nothing in it;
+- a change claimed without the tool is sent back and never shown, a question back is not taken for one, and a poem is not a file;
+- what a spoken answer means, the question read out, and the loop's own listening;
+- the points Qodo raised on #11 that needed a change in code.
+
+Forty-seven deliberate breaks of that code each turned a test red. One more, setting the wait to the same 120 seconds by hand, could not. Another, on the page, stayed green: the page has no automated tests, so it was checked in the browser preview.
 
 **The real window, driven through its own page**, with the 4B model the planner chose, in Turkish, with the history in a temporary folder:
 

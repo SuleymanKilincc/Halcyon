@@ -26,9 +26,12 @@ The microphone is opened only when the user presses the button: nothing here ope
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
+
+from core.approval import ANSWER_SECONDS
 
 Emit = Callable[[dict], None]
 
@@ -50,7 +53,7 @@ class Assistant:
     describe: dict = field(default_factory=dict)
 
 
-def build_assistant() -> Assistant:
+def build_assistant(confirmed: bool = False) -> Assistant:
     """
     The real assistant, built the way `python -m voice.cli --llm` builds it, except that the model
     is chosen for typing first: Whisper loads only when the microphone is pressed, so the window
@@ -74,7 +77,8 @@ def build_assistant() -> Assistant:
     available, problem = check_model_available(profile)
     if not available:
         raise RuntimeError(problem)
-    llm, handler, controller = make_llm_handler(profile, get_voice_tools(), modes=True, spoken=False,
+    llm, handler, controller = make_llm_handler(profile, get_voice_tools(confirmed=confirmed), modes=True,
+                                                spoken=False,
                                                 hardware=hardware, installed=installed)
     profile = fit_to_gpu(llm, profile, installed, ladder=TYPING_LADDER)
     if controller is not None:
@@ -100,9 +104,18 @@ def build_assistant() -> Assistant:
 
 
 class Session:
+    # How long a question about a change waits for the user before it counts as a no.
+    answer_seconds = ANSWER_SECONDS
+
     def __init__(self, emit: Emit, build: Callable[[], Assistant] = build_assistant,
-                 history: Any = None) -> None:  # noqa: ANN401 - ui.history.History, or None to keep nothing
+                 history: Any = None, audit: Any = None) -> None:  # noqa: ANN401 - ui.history.History / core.approval.AuditLog
         self._out = emit
+        # With an audit log the session answers the file tools' questions (core/approval.py):
+        # build the assistant with get_voice_tools(confirmed=True) only then.
+        self.audit = audit
+        self.approvals: Any = None
+        self._questions: dict[int, tuple[threading.Event, list[str]]] = {}
+        self._mic_closing = False      # the microphone was turned off; its turn may still be running
         self._build = build
         self.assistant: Assistant | None = None
         self._lock = threading.Lock()
@@ -183,6 +196,17 @@ class Session:
             self._apply_restore()      # a chat reopened while the model was loading
         if hasattr(assistant.llm, "on_tool"):
             assistant.llm.on_tool = self._on_tool
+        if self.audit is not None:
+            import config
+            from core.approval import Approvals
+
+            # The page hears the recorded answer and the tool's result from the broker, and
+            # Halcyon's own folder (the chats, this log) is never a target (found in review).
+            self.approvals = Approvals(self._ask, self.audit, tell=self.emit,
+                                       protected=(self.audit.path.parent,))
+            config.set_approval_callback(self.approvals)
+            if hasattr(assistant.llm, "on_tool_done"):
+                assistant.llm.on_tool_done = self.approvals.note_result
         self.emit({"type": "info", **self.assistant.describe, "mode": self._mode(),
                    "history": self.history is not None})
         self.emit({"type": "state", "state": "ready"})
@@ -253,6 +277,7 @@ class Session:
             if self._busy or self._voice is not None or self._mic_starting:
                 return False
             self._mic_starting = True
+            self._mic_closing = False
         from voice.pipeline import VoiceEvents
 
         def state(value: Any) -> None:  # noqa: ANN401
@@ -319,6 +344,10 @@ class Session:
     def mic_off(self) -> bool:
         with self._lock:
             loop = self._voice
+            if loop is not None:
+                # A spoken turn waiting on a question ends with a no: the loop waits for that turn
+                # before it lets go of the microphone, so waiting for the loop would never end.
+                self._mic_closing = True
         if loop is None:
             return False
         loop.stop()
@@ -329,11 +358,18 @@ class Session:
 
     def stop(self) -> bool:
         """
-        The stop button: end the typed reply being written. What was written stays, marked as
-        stopped. False when nothing is being written.
+        The stop button: end the typed reply being written, or a spoken turn waiting on a question.
+        What was written stays, marked as stopped. False when there is nothing to stop.
         """
         with self._lock:
             if not self._busy:
+                if self._voice is not None and self._questions:
+                    # A spoken turn waiting on a question: the stop button ends it as it ends a
+                    # typed reply, and the question with it (found in review).
+                    cancel = getattr(self.assistant.llm, "cancel", None) if self.assistant else None
+                    if cancel is not None:
+                        cancel()
+                        return True
                 return False
             self._stopping = True
             # Under the lock, so it cannot land after the turn ended and stop the next one.
@@ -346,6 +382,8 @@ class Session:
     _TOOL_DETAIL = ("file_path", "directory_path", "path", "query", "url", "text")
 
     def _on_tool(self, name: str, arguments: dict) -> None:
+        if self.approvals is not None:
+            self.approvals.note_call(name, arguments)
         detail = ""
         for key in self._TOOL_DETAIL:
             value = str(arguments.get(key) or "").strip()
@@ -355,6 +393,88 @@ class Session:
                 detail = value if len(value) <= 60 else value[:57] + "..."
                 break
         self.emit({"type": "activity", "tool": name, "detail": detail})
+
+    # ------------------------------------------------------------- questions
+
+    def _ask(self, request: dict) -> str:
+        """
+        Show a question about a change (core/approval.py) and wait for the user's answer. Runs on
+        the reply's thread, which waits here. The stop button, or the microphone turned off during
+        a spoken turn, ends the wait with a no; so does silence for `answer_seconds`.
+        """
+        from core.approval import NO, NO_ANSWER, STOPPED, YES
+
+        number = request["id"]
+        waiter, box = threading.Event(), []
+        with self._lock:
+            if self._stopping:
+                return STOPPED
+            spoken = not self._busy
+            self._questions[number] = (waiter, box, time.monotonic() + self.answer_seconds)
+        loop = self._voice if spoken else None
+        listen = getattr(loop, "listen", None)
+        self.emit({"type": "confirm", **request, "spoken": listen is not None})
+        answer, deadline = NO_ANSWER, time.monotonic() + self.answer_seconds
+
+        def ended() -> bool:
+            return bool(self._stopping or self._cancelled()
+                        or (spoken and (self._voice is None or self._mic_closing)))
+
+        prompt = ""
+        if listen is not None:
+            from core.approval import spoken_question
+            prompt = spoken_question(request, getattr(loop, "language", None))
+        request["via"] = "screen"
+        while time.monotonic() < deadline:
+            if listen is not None and not waiter.is_set() and not ended():
+                # A spoken turn: read the question out and listen for the answer. A click on the
+                # card still counts, and ends the listening.
+                heard = listen(prompt, until=lambda: waiter.is_set() or ended(),
+                               timeout=max(0.0, deadline - time.monotonic()))
+                if heard is not None and not waiter.is_set():
+                    from core.approval import spoken_answer, spoken_retry
+                    said = spoken_answer(heard.text)
+                    self.emit({"type": "confirm_heard", "id": number, "text": heard.text})
+                    if said is not None and not waiter.is_set():
+                        if ended():
+                            answer = STOPPED
+                            break
+                        request.update(via="voice", heard=heard.text)
+                        answer = said
+                        break
+                    prompt = spoken_retry(getattr(loop, "language", None))
+                    continue
+            if waiter.wait(0.05):
+                # A stop wins over an Allow that arrives with it (found in review).
+                answer = STOPPED if ended() else (YES if box and box[0] == YES else NO)
+                break
+            if ended():
+                answer = STOPPED
+                break
+        with self._lock:
+            self._questions.pop(number, None)
+        # The broker records the answer and then tells the page (confirm_done).
+        return answer
+
+    def _cancelled(self) -> bool:
+        """The reply was stopped from elsewhere (a barge-in, the stop button) while a question waited."""
+        flag = getattr(self.assistant.llm, "_cancel", None) if self.assistant else None
+        return bool(flag is not None and flag.is_set())
+
+    def answer(self, number: int, yes: bool) -> bool:
+        """The user's answer to a question on the screen. False when it is no longer waiting."""
+        from core.approval import NO, YES
+
+        with self._lock:
+            waiting = self._questions.get(int(number))
+            if waiting is None or self._stopping or self._cancelled():
+                return False
+            waiter, box, deadline = waiting
+            if box or time.monotonic() >= deadline:
+                return False              # answered already, or too late to count
+            box.append(YES if yes is True else NO)
+        waiter.set()
+        return True
 
     # ----------------------------------------------------------------- chats
 
