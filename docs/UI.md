@@ -100,18 +100,36 @@ In the first version the model answered the Turkish requests with "Dosyayı olu�
 
 The window can also run a command, after a click on its card. Downloading, extracting archives and driving a browser stay off.
 
-- **The card** shows the command exactly as it will run, the shell (PowerShell on Windows, `sh` elsewhere), the folder (the workspace folder) and the time limit (60 s). Its title says to read the command first.
-- **Only a click answers it.** In a spoken turn the voice says "Bir komut çalıştırmak istiyorum. Komutu ekranda okuyup oradan onaylayın." and does not listen. A command can do much more than one file change, and a misheard "evet" must not run one.
-- **Stopping.** The stop button and the time limit end the command together with every process it started. On Windows that is `taskkill /T`, because killing only the shell would leave the program it started running.
-- **What comes back.** Halcyon gets the command's output, up to 5,000 characters, and its exit code. PowerShell's output is made UTF-8 first, or Turkish letters come back in the console's code page. The card ends with the result, as for files.
+- **The card** shows the command exactly as it will run, in a box of its own that is never cut or scrolled. Below it, apart from it, come the shell (PowerShell on Windows, `sh` elsewhere), the folder (the workspace folder) and the time limit (60 s). So no line of the command can pass for one of those. The command on the card is the call's own argument, and a question whose text shows any other command is refused. The title says to read the command first.
+- **Only a click answers it.** In a spoken turn the voice says "Bir komut çalıştırmak istiyorum. Komutu ekranda okuyup oradan onaylayın." and does not listen, and the card does not offer a spoken answer. A command can do much more than one file change, and a misheard "evet" must not run one.
+- **Stopping.** These end the command together with every process it started:
+  - the stop button, also in a spoken turn after the card was answered;
+  - turning the microphone off during its spoken turn;
+  - closing the window, which waits until the processes have ended;
+  - the time limit.
+
+  A stop pressed between the yes and the start means nothing starts. On Windows the processes are held in a job object, so Windows ends them even if Halcyon itself dies. Elsewhere they are held in a process group.
+- **Nothing is left behind.** When a command ends by itself, whatever it left running in the background ends too. So a command cannot open a program that stays open: `Start-Process notepad` opens Notepad and closes it again at once. Opening programs needs a tool of its own.
+- **What comes back.** Halcyon gets the command's output, up to 3,800 characters, and its exit code. That whole result fits what the model is given, so the note about what was cut is never lost. While the command runs, only the start of its output is kept in memory. The rest is counted, not stored.
+  - **Turkish letters.** PowerShell's output is made UTF-8. Output that is not UTF-8, from a program that writes the console's old code page, is read in that code page.
+  - **Exit code.** PowerShell is given the command as data, not pasted into a script of Halcyon's. It parses it on its own first, so a `param` block or a trailing backtick means what it means. The exit code is the last step's: `cmd /c exit 3; Write-Output ok` finished, and `Write-Output ok; cmd /c exit 4` failed with 4.
+  - The card ends with the result, as for files.
 - **Refused without asking.** These are not offered on a card at all, and the card says why:
   - the plain spellings of formatting, partitioning, shutting down and deleting shadow copies;
   - commands that name Halcyon's own folder;
-  - commands too long to read (over 2,000 characters).
+  - commands too long to read (over 2,000 characters);
+  - characters the card cannot show as themselves, such as a right-to-left mark, which can show a command in another order than it runs.
+
+  The card still appears, without buttons, and the audit log records the refusal and its reason.
 
   This list is not the boundary, because a command can be spelled in many ways. The card is. `git log --format=%H` and `rm -rf build/` are asked about as usual.
-- **After a no.** The tool says that the command did not run and that nothing is known about its output. A tool the user declined is not asked about again in the same turn, so the user never gets a second card for the same thing.
-- **After a no, for files too.** A reply that claims a file change the tool did not make, because it was declined or failed, is replaced with "Hiçbir şey değişmedi efendim: değişikliğe izin verilmedi ya da başarılamadı."
+- **After a no.** The tool says that the command did not run and that nothing is known about its output.
+  - The same command is not asked about again in the same turn, so the user never gets a second card for the same thing. Another command, or another file, is still asked about.
+  - Whether a tool was declined, done or failed is read from how its result starts, never from words inside it. A command whose output says "cancelled by user" was not declined.
+- **After a no, for files too.** A reply that claims a file change the tool did not make, because it was declined or failed, is replaced:
+  - If nothing was changed, it becomes "Hiçbir şey değişmedi efendim: değişikliğe izin verilmedi ya da başarılamadı."
+  - If part of it was done, it is replaced with what the tools reported, file by file: "Yalnızca bir kısmı yapıldı efendim. Yapılan: a.txt (yazma). ..."
+  - A sentence that says something was not done, such as "No file was created.", is not a claim, and the reply stays.
 - **Where it lives.** `core/commands.py` runs the command and holds the refusal list. `tools.execute_terminal_command` asks first, and `core/approval.py` refuses before asking. The audit log records commands as it records files.
 
 **What the 9B model did.** These were measured on 11 December 2026 through the window's own session. In the first table nobody answered the card, so nothing ran.
