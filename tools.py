@@ -557,17 +557,12 @@ def download_file(url: str, filename: str = "") -> str:
     # see core/downloads.py.
     from core import downloads
 
-    workspace = config.WORKSPACE_DIR
-    destination = downloads.destination_for(workspace, downloads.filename_for(url, filename))
+    url = str(url or "")
+    reason = downloads.refusal(url)       # first: a malformed address is refused, not an error
+    destination = downloads.destination_for(config.WORKSPACE_DIR, downloads.filename_for(url, str(filename or "")))
     details = downloads.details_of(url, destination)
-    reason = downloads.refusal(url)
     if reason:
-        report = getattr(config.get_approval_callback(), "report_refusal", None)
-        if report is not None:
-            try:
-                report("Download File", details, reason)
-            except Exception:  # noqa: BLE001 - reporting it must not download it
-                pass
+        _report_refusal("Download File", details, reason)
         return f"❌ Not downloaded, and not asked: {reason}."
     if not get_user_approval("Download File", details):
         return "❌ Operation cancelled by user: nothing was downloaded."
@@ -599,26 +594,46 @@ def extract_archive(archive_path: str, extract_to: str = "") -> str:
     # The archive's list is read first, without writing anything, and shown on the card; then it
     # is extracted safely into a new folder in the workspace: see core/archives.py.
     from core import archives
+    from core.approval import visible
 
-    source = Path(archive_path).expanduser()
+    source = Path(str(archive_path or "")).expanduser()
     if not source.is_absolute():
         source = config.WORKSPACE_DIR / source
+    reason = archives.local_refusal(source)      # before the file is touched at all
+    if reason:
+        _report_refusal("Extract Archive", f"Archive: {visible(source)}", reason)
+        return f"❌ Not extracted, and not asked: {reason}."
     if not source.is_file():
         return f"❌ Archive not found: {source}"
-    destination = archives.destination_for(source, config.WORKSPACE_DIR, extract_to)
-    members, reason = archives.inspect(source)
-    details = archives.details_of(source, destination, members)
-    if reason:
-        report = getattr(config.get_approval_callback(), "report_refusal", None)
-        if report is not None:
-            try:
-                report("Extract Archive", details, reason)
-            except Exception:  # noqa: BLE001 - reporting it must not extract it
-                pass
+    cancelled = config.get_cancel_check()
+    try:
+        copy = archives.snapshot(source)          # what the card shows is what is extracted
+    except (ValueError, OSError) as exc:
+        reason = str(exc) if isinstance(exc, ValueError) else f"it cannot be read ({type(exc).__name__})"
+        _report_refusal("Extract Archive", f"Archive: {visible(source)}", reason)
         return f"❌ Not extracted, and not asked: {reason}."
-    if not get_user_approval("Extract Archive", details):
-        return "❌ Operation cancelled by user: nothing was extracted."
-    return archives.extract(source, destination, cancelled=config.get_cancel_check())
+    try:
+        members, reason = archives.inspect(copy, cancelled)
+        destination = archives.destination_for(source, config.WORKSPACE_DIR, str(extract_to or ""))
+        details = archives.details_of(source, destination, members)
+        if reason:
+            _report_refusal("Extract Archive", details, reason)
+            return f"❌ Not extracted, and not asked: {reason}."
+        if not get_user_approval("Extract Archive", details):
+            return "❌ Operation cancelled by user: nothing was extracted."
+        return archives.extract(copy, destination, cancelled=cancelled)
+    finally:
+        archives.discard(copy)
+
+
+def _report_refusal(operation: str, details: str, reason: str) -> None:
+    """Show a refused change on the window without buttons, and record it."""
+    report = getattr(config.get_approval_callback(), "report_refusal", None)
+    if report is not None:
+        try:
+            report(operation, details, reason)
+        except Exception:  # noqa: BLE001 - reporting it must not do it
+            pass
 
 # ============================================================================
 # HARDWARE MONITORING TOOLS (ASUS TUF)

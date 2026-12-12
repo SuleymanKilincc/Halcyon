@@ -30,6 +30,7 @@ import json
 import os
 import threading
 import time
+import unicodedata
 import uuid
 from pathlib import Path
 from typing import Any, Callable
@@ -151,6 +152,23 @@ def spoken_retry(language: str | None) -> str:
     return _SPOKEN.get(language or "", _SPOKEN["en"])["again"]
 
 
+def visible(text: Any) -> str:  # noqa: ANN401
+    """Text for one field of a card: hidden and line-breaking characters shown as \\uXXXX, so a
+    name or an address cannot add a line that passes for another field (found in review)."""
+    return "".join(f"\\u{ord(char):04X}" if unicodedata.category(char) in ("Cc", "Cf", "Co", "Cs", "Zl", "Zp")
+                   else char for char in str(text))
+
+
+def _scrubbed(value: Any, scrub: Callable[[str], str]) -> Any:  # noqa: ANN401
+    if isinstance(value, str):
+        return scrub(value)
+    if isinstance(value, dict):
+        return {key: _scrubbed(item, scrub) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_scrubbed(item, scrub) for item in value]
+    return value
+
+
 def short(text: Any, limit: int) -> str:  # noqa: ANN401
     text = "" if text is None else str(text)
     return text if len(text) <= limit else text[:limit] + f"... ({len(text)} characters)"
@@ -251,6 +269,11 @@ class Approvals:
         self._here = threading.local()
 
     def _write(self, entry: dict) -> bool:
+        if entry.get("tool") == "download_file" or entry.get("operation") == "Download File":
+            # A web address can carry a password or a token: the log keeps the site and the path,
+            # not those (found in review). The card still shows the whole address.
+            from core.downloads import redacted
+            entry = _scrubbed(entry, redacted)
         try:
             self.log.write({"run": self.run, **entry})
             return True

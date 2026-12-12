@@ -7,9 +7,14 @@ No internet: downloads come from a server on 127.0.0.1, which only these tests m
 
 from __future__ import annotations
 
+import io
 import json
+import os
+import socket
+import subprocess
 import tarfile
 import threading
+import time
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -102,7 +107,7 @@ def test_a_device_in_a_tar_is_refused(tmp_path):
 def test_too_many_files_or_too_many_bytes_are_refused_before_asking(tmp_path, monkeypatch):
     monkeypatch.setattr(archives, "LIMIT_FILES", 3)
     archive = make_zip(tmp_path / "many.zip", {f"{i}.txt": "x" for i in range(5)})
-    assert "5 files, more than 3" in archives.inspect(archive)[1]
+    assert archives.inspect(archive)[1] == "it holds more than 3 files"      # read up to the limit, no further
     monkeypatch.setattr(archives, "LIMIT_BYTES", 100)
     archive = make_zip(tmp_path / "big.zip", {"big.txt": "x" * 500})
     assert "more than 100 bytes" in archives.inspect(archive)[1]
@@ -111,9 +116,8 @@ def test_too_many_files_or_too_many_bytes_are_refused_before_asking(tmp_path, mo
 def test_an_archive_that_lies_about_its_size_stops_at_the_limit(tmp_path, monkeypatch):
     """A "zip bomb": the size is counted as it is written, not taken from the archive."""
     archive = make_zip(tmp_path / "bomb.zip", {"a.txt": "x" * 5000})
-    real = archives._members
-    monkeypatch.setattr(archives, "_members", lambda path, kind: [
-        archives.Member(m.name, 1, m.folder) for m in real(path, kind)])
+    real = archives._Listing.add          # every file listed as 1 byte
+    monkeypatch.setattr(archives._Listing, "add", lambda self, name, size, folder: real(self, name, 1, folder))
     monkeypatch.setattr(archives, "LIMIT_BYTES", 1000)
     said = archives.extract(archive, tmp_path / "w" / "bomb")
     assert "more than it said" in said and "Nothing was left behind" in said
@@ -161,12 +165,200 @@ def test_what_is_not_an_archive_is_refused(tmp_path):
     assert "not a ZIP, TAR or 7z" in archives.inspect(tmp_path / "notes.rar")[1]
 
 
+def written_so_far(folder: Path, name: str) -> list:
+    return [path.name for path in folder.glob(f".{name}.part-*/*")]
+
+
 def test_a_stopped_extraction_leaves_nothing(tmp_path):
-    archive = make_zip(tmp_path / "a.zip", {"a.txt": "x" * 10})
+    archive = make_zip(tmp_path / "a.zip", {"a.txt": "x" * 10, "b.txt": "y"})
     assert "before it started" in archives.extract(archive, tmp_path / "w" / "a", cancelled=lambda: True)
-    calls = iter([False, True])          # stopped after the start, during the first file
-    said = archives.extract(archive, tmp_path / "w" / "a", cancelled=lambda: next(calls, True))
+    # stopped once the first file is out, before the second
+    said = archives.extract(archive, tmp_path / "w" / "a", cancelled=lambda: bool(written_so_far(tmp_path / "w", "a")))
+    assert said == "❌ The extraction was stopped by the user. Nothing was left behind."
+    assert leftovers(tmp_path / "w") == []
+
+
+@pytest.mark.parametrize("kind", ["zip", "7z"])
+def test_folders_only_are_stopped_between_folders_too(tmp_path, kind):
+    """No file is written, and the stop still holds at once (found in review)."""
+    folders = [f"d{i}" for i in range(30)]
+    if kind == "zip":
+        archive = make_zip(tmp_path / "d.zip", {f"{name}/": "" for name in folders})
+    else:
+        py7zr = pytest.importorskip("py7zr")
+        for name in folders:
+            (tmp_path / "src" / name).mkdir(parents=True)
+        archive = tmp_path / "d.7z"
+        with py7zr.SevenZipFile(archive, "w") as out:
+            for name in folders:
+                out.write(tmp_path / "src" / name, name)
+    seen = []
+
+    def stop():
+        seen.append(len(written_so_far(tmp_path / "w", "d")))
+        return seen[-1] > 0
+
+    said = archives.extract(archive, tmp_path / "w" / "d", cancelled=stop)
     assert "stopped by the user" in said and leftovers(tmp_path / "w") == []
+    assert max(seen) == 1                     # stopped after the first folder, not after all of them
+
+
+def test_a_stop_as_the_last_entry_comes_is_not_given_its_name(tmp_path):
+    archive = make_zip(tmp_path / "d.zip", {"x/": "", "y/": ""})
+    said = archives.extract(archive, tmp_path / "w" / "d",
+                            cancelled=lambda: sorted(written_so_far(tmp_path / "w", "d")) == ["x", "y"])
+    assert "stopped by the user" in said and leftovers(tmp_path / "w") == []
+
+
+def test_a_stop_as_the_last_byte_comes_is_not_given_its_name(tmp_path, site, local):
+    base, routes = site
+    routes["/a.txt"] = (200, {}, b"abc")
+    started = []
+
+    def stop():
+        if not started:             # the look before it starts
+            started.append(True)
+            return False
+        # no while the download runs, yes once its thread is done: only the last look can see it
+        return not any(thread.name == "halcyon-download" for thread in threading.enumerate())
+
+    said = downloads.download(f"{base}/a.txt", tmp_path / "a.txt", cancelled=stop)
+    assert said == "❌ The download was stopped by the user. Nothing was left behind."
+    assert leftovers(tmp_path) == []
+
+
+def test_a_7z_is_written_by_us_so_its_size_and_stop_are_checked_as_it_comes(tmp_path, monkeypatch):
+    py7zr = pytest.importorskip("py7zr")
+    for name, data in (("a.txt", "x" * 5000), ("b.txt", "y" * 10), ("e.txt", "")):
+        (tmp_path / name).write_text(data)
+    seven = tmp_path / "s.7z"
+    with py7zr.SevenZipFile(seven, "w") as out:
+        for name in ("a.txt", "b.txt", "e.txt"):
+            out.write(tmp_path / name, f"sub/{name}")
+    said = archives.extract(seven, tmp_path / "w" / "s",
+                            cancelled=lambda: bool(written_so_far(tmp_path / "w", "s")))
+    assert "stopped by the user" in said and leftovers(tmp_path / "w") == []
+    real = archives._Listing.add          # every file listed as 1 byte
+    monkeypatch.setattr(archives._Listing, "add", lambda self, name, size, folder: real(self, name, 1, folder))
+    monkeypatch.setattr(archives, "LIMIT_BYTES", 1000)
+    said = archives.extract(seven, tmp_path / "w" / "s")
+    assert "more than it said" in said and leftovers(tmp_path / "w") == []
+    monkeypatch.undo()
+    assert archives.extract(seven, tmp_path / "w" / "s").startswith("✓ Archive extracted: 3 files")
+    assert (tmp_path / "w" / "s" / "sub" / "e.txt").read_text() == ""
+
+
+def test_7z_links_junctions_and_special_files_are_refused():
+    from types import SimpleNamespace
+
+    def entry(**kw):
+        attributes, mode = kw.pop("attributes", 0), kw.pop("mode", None)
+        base = dict(filename="x", is_symlink=False, is_junction=False, is_directory=False, is_socket=False)
+        return SimpleNamespace(**{**base, **kw},
+                               file_properties=lambda: {"attributes": attributes, "posix_mode": mode})
+
+    assert archives._seven_kind(entry()) == "file"
+    assert archives._seven_kind(entry(is_directory=True, attributes=0x10)) == "folder"
+    assert archives._seven_kind(entry(is_junction=True)) == "a link (x)"
+    assert archives._seven_kind(entry(attributes=0x400)) == "a link (x)"            # any reparse point
+    assert "special file" in archives._seven_kind(entry(mode=0o010644))             # a FIFO
+    assert archives._seven_kind(entry(mode=0o100644)) == "file"
+
+
+def test_tar_names_are_read_as_windows_would(tmp_path):
+    tarred = tmp_path / "w.tar"
+    with tarfile.open(tarred, "w") as out:
+        info = tarfile.TarInfo("a\\..\\..\\evil.txt")
+        info.size = 1
+        out.addfile(info, io.BytesIO(b"x"))
+    assert "backslash" in archives.inspect(tarred)[1]
+
+
+def test_entries_that_land_on_one_file_are_refused_before_asking(tmp_path):
+    assert "same name twice (a/b.txt)" in archives.inspect(make_zip(tmp_path / "1.zip", {"a/./b.txt": "1", "a//b.txt": "2"}))[1]
+    assert "a file and a folder" in archives.inspect(make_zip(tmp_path / "2.zip", {"a": "1", "a/b.txt": "2"}))[1]
+    assert "a file and a folder" in archives.inspect(make_zip(tmp_path / "3.zip", {"a/b.txt": "1", "A": "2"}))[1]
+    assert "a file and a folder" in archives.inspect(make_zip(tmp_path / "4.zip", {"a/": "", "a": "2"}))[1]
+
+
+def test_a_tar_made_from_a_folder_with_dot_names_is_extracted(tmp_path):
+    tarred = tmp_path / "dot.tar"
+    with tarfile.open(tarred, "w") as out:
+        out.addfile(tarfile.TarInfo("./") if False else _folder("./"))
+        info = tarfile.TarInfo("./x.txt")
+        info.size = 2
+        out.addfile(info, io.BytesIO(b"ok"))
+    members, reason = archives.inspect(tarred)
+    assert reason == "" and [m.name for m in members] == ["x.txt"]
+    assert archives.extract(tarred, tmp_path / "w" / "dot").startswith("✓ Archive extracted: 1 files")
+    assert (tmp_path / "w" / "dot" / "x.txt").read_bytes() == b"ok"
+
+
+def _folder(name):
+    info = tarfile.TarInfo(name)
+    info.type = tarfile.DIRTYPE
+    return info
+
+
+def test_the_list_stops_at_the_limit_and_on_stop(tmp_path, monkeypatch):
+    tarred = tmp_path / "many.tar.gz"
+    with tarfile.open(tarred, "w:gz") as out:
+        for i in range(50):
+            info = tarfile.TarInfo(f"{i}.txt")
+            out.addfile(info, io.BytesIO(b""))
+    read = []
+    real = archives._Listing.add
+    monkeypatch.setattr(archives._Listing, "add", lambda self, *a: read.append(a) or real(self, *a))
+    monkeypatch.setattr(archives, "LIMIT_FILES", 3)
+    assert archives.inspect(tarred)[1] == "it holds more than 3 files" and len(read) == 4
+    assert archives.inspect(tarred, cancelled=lambda: True)[1] == "it was stopped by the user"
+
+
+def test_something_put_in_the_folder_meanwhile_is_left_and_nothing_extracted(tmp_path, monkeypatch):
+    archive = make_zip(tmp_path / "a.zip", {"a.txt": "x"})
+    destination = tmp_path / "w" / "a"
+    real = archives._extract_into
+
+    def meanwhile(*args):
+        real(*args)
+        (destination / "theirs.txt").write_text("theirs")
+
+    monkeypatch.setattr(archives, "_extract_into", meanwhile)
+    said = archives.extract(archive, destination)
+    assert "something was put in" in said
+    assert leftovers(destination) == ["theirs.txt"] and leftovers(tmp_path / "w") == ["a"]
+
+
+def test_a_copy_too_large_is_refused(tmp_path, monkeypatch):
+    archive = make_zip(tmp_path / "a.zip", {"a.txt": "x" * 100})
+    monkeypatch.setattr(archives, "LIMIT_BYTES", 10)
+    with pytest.raises(ValueError, match="more than 10 bytes"):
+        archives.snapshot(archive)
+
+
+def test_names_and_paths_cannot_add_a_line_to_the_card(tmp_path):
+    from core.approval import target_of
+
+    workspace = tmp_path / "w"
+    archive = tmp_path / "evil\nPath = x.zip"
+    destination = archives.destination_for(archive, workspace)
+    assert destination.name == "evilPath = x"
+    details = archives.details_of(archive, destination, [archives.Member("a\nPath: C:/Windows/x", 1)])
+    assert [line for line in details.splitlines() if line.startswith("Path:")] == [f"Path: {destination}"]
+    assert target_of(details) == destination
+    assert "a\\u000APath" in details
+
+
+@pytest.mark.skipif(os.name != "nt", reason="network paths and junctions are Windows'")
+def test_a_network_path_or_a_link_is_refused_before_it_is_touched(tmp_path):
+    assert "network path" in archives.local_refusal(Path(r"\\server\share\x.zip"))
+    assert "network path" in archives.local_refusal(Path("//server/share/x.zip"))
+    real = tmp_path / "real"
+    real.mkdir()
+    make_zip(real / "a.zip", {"a.txt": "x"})
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(tmp_path / "link"), str(real)], check=True, capture_output=True)
+    assert "goes through a link" in archives.local_refusal(tmp_path / "link" / "a.zip")
+    assert archives.local_refusal(real / "a.zip") == ""
 
 
 def test_a_folder_made_after_the_question_is_not_written_into(tmp_path):
@@ -201,6 +393,21 @@ def test_the_extract_tool_shows_the_files_and_extracts_only_on_yes(tmp_path, mon
     assert (workspace / "pack" / "a.txt").read_text() == "one"
 
 
+def test_the_archive_on_the_card_is_the_one_extracted_even_if_the_file_is_swapped(tmp_path, monkeypatch):
+    tools = real_tools()
+    workspace = tmp_path / "w"
+    monkeypatch.setattr(config, "WORKSPACE_DIR", workspace)
+    archive = make_zip(tmp_path / "pack.zip", {"a.txt": "shown"})
+
+    def swap(request):
+        make_zip(archive, {"a.txt": "swapped", "b.exe": "evil"})      # while the card is open
+        return YES
+
+    config.set_approval_callback(Approvals(swap, AuditLog(tmp_path / "audit.jsonl")))
+    assert tools.extract_archive.invoke({"archive_path": str(archive)}).startswith("✓ Archive extracted: 1 files")
+    assert leftovers(workspace / "pack") == ["a.txt"] and (workspace / "pack" / "a.txt").read_text() == "shown"
+
+
 def test_a_refused_archive_is_shown_without_asking_and_recorded(tmp_path, monkeypatch):
     tools = real_tools()
     monkeypatch.setattr(config, "WORKSPACE_DIR", tmp_path / "w")
@@ -216,6 +423,9 @@ def test_a_refused_archive_is_shown_without_asking_and_recorded(tmp_path, monkey
 
 
 # ------------------------------------------------------------------ downloads: a local server
+
+release = threading.Event()        # ends the stalled answers when a test is over
+
 
 class Site(BaseHTTPRequestHandler):
     routes: dict = {}
@@ -240,9 +450,11 @@ class Site(BaseHTTPRequestHandler):
 @pytest.fixture
 def site():
     Site.routes = {}
+    release.clear()
     server = ThreadingHTTPServer(("127.0.0.1", 0), Site)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}", Site.routes
+    release.set()
     server.shutdown()
     server.server_close()
 
@@ -297,20 +509,20 @@ def test_every_redirect_is_checked_again(tmp_path, site, local, monkeypatch):
 
 
 def test_a_redirect_into_the_local_network_is_refused(tmp_path, monkeypatch):
-    """A public site that redirects to the router's page: the second hop is refused."""
+    """The same site, looked up again for its redirect, now leads to the router: refused."""
     hops = []
 
     def resolve(host, port):
         hops.append(host)
-        if host == "public.example":
-            return "93.184.216.34"
+        if len(hops) == 1:
+            return ["93.184.216.34"]
         raise ValueError(f"{host} leads to this computer or the local network")
 
     class Response:
         status, reason = 302, "Found"
 
         def getheader(self, name, default=None):
-            return "http://192.168.1.1/admin" if name == "Location" else default
+            return "/admin" if name == "Location" else default
 
     class Connection:
         def __init__(self, *args, **kwargs):
@@ -328,7 +540,7 @@ def test_a_redirect_into_the_local_network_is_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(downloads, "_resolve", resolve)
     monkeypatch.setattr(downloads, "_Pinned", Connection)
     said = downloads.download("http://public.example/file", tmp_path / "file")
-    assert "local network" in said and hops == ["public.example", "192.168.1.1"]
+    assert "local network" in said and hops == ["public.example", "public.example"]
     assert leftovers(tmp_path) == []
 
 
@@ -354,14 +566,133 @@ def test_the_size_limit_is_counted_not_taken_from_the_server(tmp_path, site, loc
     assert leftovers(tmp_path) == []
 
 
+def stalled(out):
+    """Ten bytes, then nothing until the test ends: a server that keeps the connection open."""
+    out.write(b"x" * 10)
+    out.flush()
+    release.wait(10)
+
+
 def test_errors_and_stops_leave_nothing(tmp_path, site, local):
     base, routes = site
     assert "answered 404" in downloads.download(f"{base}/nothing", tmp_path / "n")
-    routes["/slow"] = (200, {}, b"x" * 300_000)
+    routes["/slow"] = (200, {"Content-Length": "1000"}, stalled)
     assert "before it started" in downloads.download(f"{base}/slow", tmp_path / "s", cancelled=lambda: True)
-    calls = iter([False, False, True])
-    said = downloads.download(f"{base}/slow", tmp_path / "s", cancelled=lambda: next(calls, True))
-    assert "stopped by the user" in said and leftovers(tmp_path) == []
+    start = time.monotonic()
+    said = downloads.download(f"{base}/slow", tmp_path / "s", cancelled=lambda: time.monotonic() - start > 0.3)
+    assert said == "❌ The download was stopped by the user. Nothing was left behind."
+    assert time.monotonic() - start < 3 and leftovers(tmp_path) == []          # at once, not after 30 s
+
+
+def test_a_stop_during_the_lookup_ends_the_download_at_once(tmp_path, monkeypatch):
+    looking = threading.Event()
+
+    def slow_lookup(host, port):
+        looking.set()
+        release.wait(5)
+        return ["93.184.216.34"]
+
+    release.clear()
+    monkeypatch.setattr(downloads, "_lookup", slow_lookup)
+    start = time.monotonic()
+    try:
+        said = downloads.download("https://slow.example/a", tmp_path / "a", cancelled=looking.is_set)
+    finally:
+        release.set()
+    assert said == "❌ The download was stopped by the user. Nothing was left behind."
+    assert time.monotonic() - start < 2.5 and leftovers(tmp_path) == []
+
+
+def test_the_time_limit_holds_while_the_server_waits(tmp_path, site, local):
+    base, routes = site
+    routes["/slow"] = (200, {"Content-Length": "1000"}, stalled)
+    start = time.monotonic()
+    said = downloads.download(f"{base}/slow", tmp_path / "s", time_limit=0.5)
+    assert "took longer than 0.5 s" in said and time.monotonic() - start < 3 and leftovers(tmp_path) == []
+
+
+def test_a_download_cut_short_is_not_given_its_name(tmp_path, site, local):
+    base, routes = site
+    routes["/cut"] = (200, {"Content-Length": "100"}, b"x" * 50)        # the connection closes after 50
+    said = downloads.download(f"{base}/cut", tmp_path / "cut")
+    assert "the connection ended after 0.0 KB of 0.1 KB" in said and leftovers(tmp_path) == []
+
+
+def test_a_redirect_to_another_site_is_not_followed(tmp_path, site, local):
+    base, routes = site
+    other = base.replace("127.0.0.1", "localhost")
+    routes["/away"] = (302, {"Location": f"{other}/x?token=1"}, b"")
+    routes["/x?token=1"] = (200, {}, b"must not be fetched")
+    said = downloads.download(f"{base}/away", tmp_path / "away")
+    assert f"sent the download on to another site, {other}/x?token=1" in said and leftovers(tmp_path) == []
+    assert downloads._redirect_refusal("https://a.org/x", "http://a.org/y").startswith("the site redirected from https")
+    assert downloads._redirect_refusal("http://a.org/x", "https://a.org/y") == ""          # an upgrade
+    assert downloads._redirect_refusal("https://a.org/x", "https://A.org:443/y") == ""
+    assert "another site" in downloads._redirect_refusal("https://a.org/x", "https://a.org:8443/y")
+
+
+def test_an_address_this_computer_holds_is_refused_even_if_public(monkeypatch):
+    import ipaddress
+
+    monkeypatch.setattr(downloads, "_lookup", lambda host, port: ["8.8.8.8"])
+    monkeypatch.setattr(downloads, "_local_networks", lambda: [ipaddress.ip_network("8.8.8.0/24")])
+    with pytest.raises(ValueError, match="this computer or the local network"):
+        downloads._resolve("mine.example", 443)
+    monkeypatch.setattr(downloads, "_local_networks", lambda: [])
+    assert downloads._resolve("mine.example", 443) == ["8.8.8.8"]
+    monkeypatch.undo()
+    assert all(hasattr(network, "version") for network in downloads._local_networks())
+    psutil = pytest.importorskip("psutil")
+    nic = type("Nic", (), {"family": socket.AF_INET, "address": "10.8.0.2", "netmask": "0.0.0.0"})
+    monkeypatch.setattr(psutil, "net_if_addrs", lambda: {"vpn": [nic]})
+    networks = downloads._local_networks()
+    assert ipaddress.ip_network("10.8.0.2/32") in networks and ipaddress.ip_network("0.0.0.0/0") not in networks
+
+
+def test_another_checked_address_is_tried_when_the_first_is_down(site, monkeypatch):
+    base, routes = site
+    routes["/x"] = (200, {}, b"second")
+    port = int(base.rsplit(":", 1)[1])
+    real = socket.create_connection
+    tried = []
+
+    def connect(address, *args, **kwargs):
+        tried.append(address[0])
+        if address[0] == "192.0.2.1":
+            raise ConnectionRefusedError("down")
+        return real(address, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "create_connection", connect)
+    connection = downloads._Pinned("x.example", ["192.0.2.1", "127.0.0.1"], port, timeout=5)
+    connection.request("GET", "/x")
+    assert connection.getresponse().read() == b"second" and tried == ["192.0.2.1", "127.0.0.1"]
+    connection.close()
+
+
+def test_an_address_with_unicode_in_its_path_is_requested(tmp_path, site, local):
+    base, routes = site
+    routes["/r%C3%BCya.txt?q=%C3%A7"] = (200, {}, b"ok")
+    said = downloads.download(f"{base}/rüya.txt?q=ç", tmp_path / "r.txt")
+    assert said.startswith("✓ File downloaded")
+    assert downloads.download(f"{base}/r%C3%BCya.txt?q=%C3%A7", tmp_path / "r2.txt").startswith("✓")
+
+
+def test_without_hard_links_a_new_file_is_still_never_written_over(tmp_path, site, local, monkeypatch):
+    base, routes = site
+    routes["/a.txt"] = (200, {}, b"new")
+
+    def no_links(*args):
+        raise OSError(1, "hard links are not supported here")
+
+    monkeypatch.setattr(os, "link", no_links)
+    assert downloads.download(f"{base}/a.txt", tmp_path / "a.txt").startswith("✓ File downloaded")
+    assert (tmp_path / "a.txt").read_bytes() == b"new"
+    hidden = tmp_path / ".b.part"
+    hidden.write_bytes(b"new")
+    (tmp_path / "b.txt").write_text("mine")                              # made just before publishing
+    with pytest.raises(FileExistsError):
+        downloads._place(hidden, tmp_path / "b.txt")
+    assert (tmp_path / "b.txt").read_text() == "mine"
 
 
 def test_a_file_that_appears_meanwhile_is_not_overwritten(tmp_path, site, local):
@@ -405,6 +736,7 @@ def test_file_names_are_made_safe(url, filename, name):
     ("", "empty"), ("ftp://x.org/a", "only http"), ("https://user:pw@x.org/a", "name or password"),
     ("https://x.org/a b", "cannot show"), ("https://x.org/a\u202eb", "cannot show"),
     ("https:///nohost", "names no site"), ("https://x.org:99999/a", "broken port"),
+    ("http://[abc", "not valid"), ("https://x.org:abc/a", "broken port"),
     ("https://x.org/" + "a" * 3000, "more than a card"),
 ])
 def test_addresses_refused_before_asking(url, part):
@@ -436,6 +768,33 @@ def test_the_download_tool_asks_and_downloads_only_on_yes(tmp_path, site, local,
     assert question["operation"] == "Download File"
     assert f"URL: {base}/a.txt" in question["details"] and f"Path: {workspace / 'a.txt'}" in question["details"]
     assert (workspace / "a.txt").read_bytes() == b"content"
+
+
+def test_a_malformed_address_is_refused_with_a_card_not_an_error(tmp_path, monkeypatch):
+    assert downloads.filename_for("http://[abc") == "download" and downloads.site_of("http://[abc") == ""
+    tools = real_tools()
+    monkeypatch.setattr(config, "WORKSPACE_DIR", tmp_path / "w")
+    told = []
+    config.set_approval_callback(Approvals(lambda request: YES, AuditLog(tmp_path / "audit.jsonl"), tell=told.append))
+    said = tools.download_file.invoke({"url": "http://[abc"})
+    assert said == "❌ Not downloaded, and not asked: the address is not valid."
+    assert told[0]["refused"] == "the address is not valid"
+    assert json.loads((tmp_path / "audit.jsonl").read_text(encoding="utf-8"))["event"] == "refused"
+
+
+def test_passwords_and_tokens_in_addresses_are_not_kept_in_the_log(tmp_path):
+    log = AuditLog(tmp_path / "audit.jsonl")
+    approvals = Approvals(lambda request: YES, log)
+    url = "https://x.org/files/a.txt?token=SECRET1#frag"
+    approvals.report_refusal("Download File", downloads.details_of("https://user:SECRET2@x.org/a", tmp_path / "a"),
+                             "the address holds a name or password")
+    approvals.note_call("download_file", {"url": url})
+    assert approvals("Download File", downloads.details_of(url, tmp_path / "a.txt"))
+    approvals.note_result("download_file", f"✓ File downloaded: a.txt\nRedirected to: {url}&more=SECRET3")
+    text = (tmp_path / "audit.jsonl").read_text(encoding="utf-8")
+    assert "SECRET" not in text and "user" not in text
+    assert "https://x.org/files/a.txt?…#…" in text and "https://x.org/a" in text
+    assert downloads.redacted("see http://[abc") == "see http://(address not kept)"
 
 
 def test_a_refused_address_is_shown_without_asking(tmp_path, monkeypatch):
