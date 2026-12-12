@@ -158,24 +158,28 @@ The window can download a file from the internet and extract an archive, each af
 
 - **The card** shows the web address, the site's name as the network sees it, the new file it becomes and the limits (100 MB, 120 s). An internationalised name appears in its `xn--` form, so `аpple.com` with a Cyrillic "а" shows as `xn--pple-43d.com`. A program or script gets a note: downloading it does not run it, and running it would be a command with a card of its own.
 - **Only a click answers it.** A web address has to be read, not heard. In a spoken turn the voice says "Bir dosya indirmek istiyorum. Adresi ekranda okuyup oradan onaylayın."
-- **From the public internet only.** An address that leads to this computer or the local network is refused, and so is every redirect that does: a router's page, `169.254.169.254`, another machine's share. The connection goes to the address that was checked, not to a second lookup of the name, so a name that changes its answer in between cannot lead elsewhere. HTTPS still checks the certificate against the site's name.
-- **Never over a file.** The file is new: `rapor.pdf`, or `rapor (2).pdf` if that is taken. It is written under a hidden name and renamed only when complete. A file that appears meanwhile is not overwritten, and a stopped or failed download leaves nothing.
-- **Limits.** The 100 MB is counted as the bytes arrive, not taken from what the server says. The stop button ends the download.
-- **Refused without asking:** addresses that are not http or https, that hold a name or password, or that hold characters the card cannot show as themselves. The card still appears without buttons, and the audit log records why.
+- **From the public internet only.** An address that leads to this computer or the local network is refused: a router's page, `169.254.169.254`, another machine's share, or a public address this computer holds itself. The connection goes to the addresses that were checked, not to a second lookup of the name, so a name that changes its answer in between cannot lead elsewhere. If a site has several addresses and one is down, the next checked one is tried. HTTPS still checks the certificate against the site's name.
+- **From the site on the card only.** A redirect within the same site is followed, and its address is checked again. A redirect to another site, or from https to plain http, is not followed. The model is told the new address, and downloading from there is a new question with its own card.
+- **Never over a file.** The file is new: `rapor.pdf`, or `rapor (2).pdf` if that is taken. It is written under a hidden name and gets its name only when complete, by an operation that fails if the name is taken. A file that appears meanwhile is not overwritten. A stopped or failed download leaves nothing, and neither does one whose connection ends before the size the server stated.
+- **Limits.** The 100 MB is counted as the bytes arrive, not taken from what the server says. The 120 s run from the first lookup to the last byte. The network work runs on a thread of its own: the stop button and the time limit cut its connection, so they act at once, even while a server sends nothing.
+- **The audit log keeps the site and the path**, not a name, password, query or fragment from the address. The card shows the whole address.
+- **Refused without asking:** addresses that are not http or https, that hold a name or password, that cannot be read as an address (`http://[abc`), or that hold characters the card cannot show as themselves. The card still appears without buttons, with any hidden character shown as `\uXXXX`, and the audit log records why.
 
 **Extracting** (`extract_archive`, `core/archives.py`): ZIP, TAR (also `.tar.gz`, `.tgz`, `.tar.bz2`, `.tar.xz`) and 7z.
 
+- **A private copy is what is shown and extracted.** The archive is copied first, so changing or swapping the file while the card is open changes nothing. An archive larger than 1 GB is refused.
+- **Only from this computer.** On Windows, a network path (`\\server\share`), a mapped network drive and a path through a link or junction are refused before the file is touched, since opening one would contact another computer under the user's account.
 - **The card** comes after the archive's list has been read, without writing anything. It shows how many files there are, how large they are unpacked, the first 15 names, and the new folder they go into. It can be answered out loud, like a file change: "Arşivi paket klasörüne açayım mı?"
 - **Only into a new folder** in the workspace: `paket`, or `paket (2)`. Nothing that exists is written over.
 - **Refused before asking**, with a card and a log entry:
   - names that climb out of the folder (`../`, `C:\`, `/etc`);
-  - links and devices;
-  - names Windows cannot hold (`con.txt`, a trailing dot, `:`);
-  - the same name twice;
+  - links, junctions and devices;
+  - names Windows cannot hold (`con.txt`, a trailing dot, `:`, a backslash in a TAR name);
+  - two entries that land on one file (`a/./b` and `A/b`), or a file where a folder must be;
   - encrypted archives (there is no way to ask for a password yet);
-  - more than 10,000 files or 1 GB unpacked.
-- **The size is counted as it is written**, so an archive that claims to be smaller than it unpacks to (a "zip bomb") stops at the limit.
-- **Into a hidden folder first**, renamed only when everything is out. A stopped or refused extraction leaves nothing behind.
+  - more than 10,000 files or 1 GB unpacked. The list stops at these limits as it is read, so a small archive with millions of entries is refused quickly.
+- **The size is counted as it is written**, so an archive that claims to be smaller than it unpacks to (a "zip bomb") stops at the limit. Every file is written by Halcyon, 7z ones too, so nothing but plain files and folders is ever made.
+- **Into a hidden folder first**, which gets its name only when everything is out. The new folder's name is claimed at the start; if something is put in it meanwhile, it is left as it is and nothing is extracted. The stop button acts between any two entries and within a file. A stopped or refused extraction leaves nothing behind.
 
 **What the 9B model did.** Measured on 12 December 2026 through the window's session. Nobody answered the cards, so nothing was downloaded or extracted.
 
