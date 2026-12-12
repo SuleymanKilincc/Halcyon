@@ -368,9 +368,15 @@ def test_the_window_keeps_its_page_storage_and_lets_text_be_selected(tmp_path, m
     import sys
     import types
 
+    class Loaded(list):
+        def __iadd__(self, handler):
+            self.append(handler)
+            return self
+
     calls = {}
+    window = types.SimpleNamespace(events=types.SimpleNamespace(loaded=Loaded()))
     fake = types.ModuleType("webview")
-    fake.create_window = lambda *a, **k: calls.setdefault("window", k) and object()
+    fake.create_window = lambda *a, **k: calls.setdefault("window", k) and window
     fake.start = lambda **k: calls.setdefault("start", k)
     monkeypatch.setitem(sys.modules, "webview", fake)
     monkeypatch.setenv("HALCYON_DATA", str(tmp_path))
@@ -381,6 +387,7 @@ def test_the_window_keeps_its_page_storage_and_lets_text_be_selected(tmp_path, m
     assert calls["window"]["text_select"] is True
     assert calls["start"]["private_mode"] is False
     assert calls["start"]["storage_path"].startswith(str(tmp_path))
+    assert len(window.events.loaded) == 1          # drops are watched once the page has loaded
 
 
 def test_a_stopped_reply_is_kept_and_marked(store):

@@ -6,6 +6,7 @@ the voice loop is a fake that plays a scripted turn. What is checked is what the
 the events, in order - and the rules that keep one conversation at a time.
 """
 
+import pathlib
 import threading
 import time
 
@@ -470,3 +471,78 @@ def test_the_chats_folder_opens_in_the_file_manager_of_each_system():
         raise FileNotFoundError(command[0])
 
     assert show_folder("/srv/halcyon", "linux", missing) is False     # no file manager installed
+
+
+def drop(*paths):
+    """A drop event as pywebview hands it over: the names, and the full paths it found."""
+    return {"type": "drop", "dataTransfer": {"files": [
+        {"name": pathlib.Path(path).name, **({"pywebviewFullPath": str(path)} if path else {})} for path in paths]}}
+
+
+def test_a_dropped_file_comes_with_its_full_path_size_and_kind(tmp_path):
+    from ui.app import dropped_files
+
+    (tmp_path / "rapor.pdf").write_bytes(b"x" * 2048)
+    (tmp_path / "proje").mkdir()
+    files = dropped_files(drop(tmp_path / "rapor.pdf", tmp_path / "proje", tmp_path / "rapor.pdf"))
+    assert files == [
+        {"path": str(tmp_path / "rapor.pdf"), "name": "rapor.pdf", "folder": False, "size": 2048},
+        {"path": str(tmp_path / "proje"), "name": "proje", "folder": True, "size": 0},
+    ]                                                      # the same file twice is attached once
+
+
+def test_what_cannot_be_found_is_left_out_and_a_drop_is_capped(tmp_path):
+    from ui.app import dropped_files
+
+    for i in range(12):
+        (tmp_path / f"{i}.txt").write_text("x")
+    assert dropped_files(drop(tmp_path / "gone.txt", "")) == []           # no path, or not there
+    assert len(dropped_files(drop(*(tmp_path / f"{i}.txt" for i in range(12))))) == 10
+    assert dropped_files({}) == [] and dropped_files({"dataTransfer": None}) == []
+
+
+def test_drops_are_watched_once_and_become_attach_events(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    from ui.app import watch_drops
+
+    class Handler:
+        def __init__(self, callback, prevent_default=False):
+            self.callback, self.prevent_default = callback, prevent_default
+
+    class Events:
+        def __init__(self):
+            self.handlers = {}
+
+        def __getattr__(self, name):
+            return Slot(self.handlers, name)
+
+        def __setattr__(self, name, value):
+            if name == "handlers":
+                object.__setattr__(self, name, value)
+
+    class Slot:
+        def __init__(self, handlers, name):
+            self.handlers, self.name = handlers, name
+
+        def __iadd__(self, handler):
+            self.handlers.setdefault(self.name, []).append(handler)
+            return self
+
+    dom = types.ModuleType("webview.dom")
+    dom.DOMEventHandler = Handler
+    monkeypatch.setitem(sys.modules, "webview", types.ModuleType("webview"))
+    monkeypatch.setitem(sys.modules, "webview.dom", dom)
+    events = Events()
+    window = types.SimpleNamespace(dom=types.SimpleNamespace(document=types.SimpleNamespace(events=events)))
+    emitted = []
+    watch_drops(window, emitted.append)
+    watch_drops(window, emitted.append)                    # a second "loaded" adds nothing
+    assert [len(events.handlers[name]) for name in ("dragover", "drop")] == [1, 1]
+    # Both stop the web view's own handling: it would open the file in place of the page.
+    assert all(handler.prevent_default for name in ("dragover", "drop") for handler in events.handlers[name])
+    (tmp_path / "a.txt").write_text("hi")
+    events.handlers["drop"][0].callback(drop(tmp_path / "a.txt"))
+    assert emitted == [{"type": "attach", "files": [
+        {"path": str(tmp_path / "a.txt"), "name": "a.txt", "folder": False, "size": 2}]}]

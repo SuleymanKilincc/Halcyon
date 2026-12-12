@@ -175,6 +175,51 @@ def show_folder(folder: str, platform: str | None = None, run=None) -> bool:  # 
         return False     # no file manager to open it with (a bare Linux, for one)
 
 
+ATTACH_LIMIT = 10      # files in one drop; the page keeps at most this many on a message
+
+
+def dropped_files(event: dict, limit: int = ATTACH_LIMIT) -> list[dict]:
+    """
+    The files of a drop on the window, with their full paths. The page itself only sees their
+    names (a web page is not told where a dropped file lives); pywebview adds the path as
+    `pywebviewFullPath`. A file the drop names but that cannot be found is left out.
+    """
+    files = ((event or {}).get("dataTransfer") or {}).get("files") or []
+    found: list[dict] = []
+    seen: set[str] = set()
+    for item in files:
+        path = str((item or {}).get("pywebviewFullPath") or "")
+        if not path or path in seen:
+            continue
+        seen.add(path)
+        where = Path(path)
+        try:
+            folder = where.is_dir()
+            size = 0 if folder else where.stat().st_size
+        except OSError:
+            continue
+        found.append({"path": str(where), "name": where.name or str(where), "folder": folder, "size": size})
+        if len(found) >= limit:
+            break
+    return found
+
+
+def watch_drops(window, emit) -> None:  # noqa: ANN001
+    """
+    Turn a file dropped on the window into an "attach" event for the page. Without a handler the
+    web view would open the dropped file in place of the page. Once per window.
+    """
+    if getattr(window, "_halcyon_drops", False):
+        return
+    from webview.dom import DOMEventHandler
+
+    window._halcyon_drops = True
+    document = window.dom.document
+    document.events.dragover += DOMEventHandler(lambda event: None, prevent_default=True)
+    document.events.drop += DOMEventHandler(
+        lambda event: emit({"type": "attach", "files": dropped_files(event)}), prevent_default=True)
+
+
 def system_language() -> str:
     """
     "tr" or "en": the first of the user's preferred languages (Windows Settings > Language).
@@ -253,6 +298,8 @@ def main() -> int:
     session = None if args.demo else Session(bridge.emit, build=partial(build_assistant, confirmed=True),
                                              history=history, audit=audit)
     bridge._attach(window, session)
+    # A file dropped on the window is attached to the next message, by its full path.
+    window.events.loaded += lambda: watch_drops(window, bridge.emit)
     if session is not None:
         session.start()
     try:

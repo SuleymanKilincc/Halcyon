@@ -52,6 +52,10 @@
       "ask.no.done": "Not allowed: nothing was changed", "ask.none.done": "No answer in time: nothing was changed",
       "ask.stopped.done": "Stopped: nothing was changed", "ask.heard": "Heard",
       "ask.say": "You can also answer out loud: yes or no.",
+      "attach.drop": "Drop files to attach them to your message", "attach.label": "Attached files:",
+      "attach.look": "Look at the attached files.", "attach.remove": "Remove",
+      "attach.limit": "At most 10 files can go with one message.",
+      "attach.none": "Those could not be attached: they were not found on this computer.",
     },
     tr: {
       "status.loading": "Yükleniyor", "status.ready": "Hazır", "status.listening": "Dinliyor",
@@ -100,6 +104,10 @@
       "ask.no.done": "İzin verilmedi: hiçbir şey değişmedi", "ask.none.done": "Zamanında cevap gelmedi: hiçbir şey değişmedi",
       "ask.stopped.done": "Durduruldu: hiçbir şey değişmedi", "ask.heard": "Duyulan",
       "ask.say": "Sesle de cevap verebilirsin: evet ya da hayır.",
+      "attach.drop": "Mesajına eklemek için dosyaları bırak", "attach.label": "Ekli dosyalar:",
+      "attach.look": "Ekli dosyalara bak.", "attach.remove": "Kaldır",
+      "attach.limit": "Bir mesaja en fazla 10 dosya eklenebilir.",
+      "attach.none": "Eklenemedi: bu bilgisayarda bulunamadılar.",
     },
   };
 
@@ -138,6 +146,7 @@
   let currentText = "";
   let state = "loading";
   let stateDetail = "";
+  let attached = [];        // files dropped on the window, for the next message: {path, name, folder, size}
   let modeKey = "general";
   let micOn = false;        // what the session says, not what was last clicked
   let micPending = false;   // a microphone request is on its way
@@ -166,6 +175,7 @@
     mode.textContent = t(`mode.${modeKey}`);
     setState(state, stateDetail);
     renderChats();
+    renderAttached();
   }
 
   document.querySelectorAll(".lang button").forEach((b) => b.addEventListener("click", () => {
@@ -399,7 +409,7 @@
     send.innerHTML = writing ? STOP_ICON : SEND_ICON;
     send.title = writing ? t("stop") : t("send");
     send.setAttribute("aria-label", send.title);
-    send.disabled = writing ? stopping : (input.disabled || sending || !input.value.trim());
+    send.disabled = writing ? stopping : (input.disabled || sending || (!input.value.trim() && !attached.length));
     // Off while a typed reply is written: the voice loop would use the same model (review).
     mic.disabled = micPending || (!micOn && (!ready || busy));
     mic.setAttribute("aria-pressed", micOn ? "true" : "false");
@@ -754,6 +764,9 @@
           .filter(Boolean).join(" · ");
         if ("history" in event) { historyOn = !!event.history; applyLanguage(); }
         break;
+      case "attach":
+        attach(event.files);
+        break;
       case "chats":
         chats = event.chats || [];
         if (search.value.trim()) runSearch(); else renderChats();
@@ -849,22 +862,113 @@
     }
   }
 
+  // ---------------------------------------------------------------- attached files
+  // A web page is not told where a dropped file lives, only its name: ui/app.py reads the full
+  // paths and sends them as an "attach" event. They go into the message as a list the model's file
+  // tools can read, so the saved chat keeps them too.
+  const ATTACH_LIMIT = 10;
+  const REMOVE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5Z"/></svg>';
+
+  function fileSize(bytes) {
+    if (!bytes) return "";
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  }
+
+  function renderAttached() {
+    const box = $("attachments");
+    box.replaceChildren(...attached.map((file) => {
+      const chip = element("span", "attachment");
+      chip.title = file.path;
+      chip.append(element("span", "attachment-name", file.folder ? `${file.name}/` : file.name));
+      const size = fileSize(file.size);
+      if (size) chip.append(element("span", "attachment-size", size));
+      const remove = element("button", "attachment-remove");
+      remove.type = "button";
+      remove.title = `${t("attach.remove")}: ${file.name}`;
+      remove.setAttribute("aria-label", remove.title);
+      remove.innerHTML = REMOVE_ICON;
+      remove.addEventListener("click", () => {
+        attached = attached.filter((other) => other !== file);
+        renderAttached();
+        input.focus();
+      });
+      chip.append(remove);
+      return chip;
+    }));
+    box.hidden = attached.length === 0;
+    updateControls();
+  }
+
+  function attach(files) {
+    const given = (Array.isArray(files) ? files : []).filter((file) => file && typeof file.path === "string" && file.path);
+    if (!given.length) { addNote(t("attach.none")); return; }
+    let full = false;
+    for (const file of given) {
+      if (attached.some((other) => other.path === file.path)) continue;
+      if (attached.length >= ATTACH_LIMIT) { full = true; break; }
+      attached.push({ path: file.path, name: String(file.name || file.path), folder: !!file.folder, size: Number(file.size) || 0 });
+    }
+    if (full) addNote(t("attach.limit"));
+    renderAttached();
+    if (!input.disabled) input.focus();
+  }
+
+  function clearAttached() { attached = []; renderAttached(); }
+
+  // The message as sent, saved and shown: the text, then the paths, each in code so a backslash
+  // stays a backslash. With no text, a plain request to look at them.
+  function withAttached(text) {
+    if (!attached.length) return text;
+    const lines = attached.map((file) => (file.path.includes("`") ? `- ${file.path}` : `- \`${file.path}\``));
+    return `${text || t("attach.look")}\n\n${t("attach.label")}\n${lines.join("\n")}`;
+  }
+
+  // The hint while files are dragged over the window. Dragged text is not files: no hint.
+  let dragDepth = 0;
+  const draggingFiles = (e) => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files"));
+  document.addEventListener("dragenter", (e) => {
+    if (!draggingFiles(e)) return;
+    dragDepth += 1;
+    document.body.classList.add("dropping");
+  });
+  document.addEventListener("dragleave", (e) => {
+    if (!draggingFiles(e)) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) document.body.classList.remove("dropping");
+  });
+  document.addEventListener("dragover", (e) => { if (draggingFiles(e)) e.preventDefault(); });
+  document.addEventListener("drop", (e) => {
+    dragDepth = 0;
+    document.body.classList.remove("dropping");
+    if (!draggingFiles(e)) return;
+    e.preventDefault();            // never open the file in place of the page
+    // In a plain browser there is no bridge to read the paths: the names stand in, for design work.
+    if (!live()) attach(Array.from(e.dataTransfer.files).map((file) => ({ path: file.name, name: file.name, size: file.size })));
+  });
+
   async function submit() {
     const text = input.value.trim();
-    if (!text || input.disabled || sending) return;
+    if ((!text && !attached.length) || input.disabled || sending) return;
+    const message = withAttached(text);
+    const sent = attached.slice();
     if (!live()) {
       input.value = "";
+      clearAttached();
       autosize();
-      demoReply(text);
+      demoReply(message);
       return;
     }
     sending = true;
     updateControls();
-    const accepted = await call("send", text);
+    const accepted = await call("send", message);
     sending = false;
     // Cleared only once the session has taken it; a rejected message stays in the box (review).
     if (accepted) {
       if (input.value.trim() === text) input.value = "";
+      attached = attached.filter((file) => !sent.includes(file));
+      renderAttached();
     } else {
       addNote(t("busy"));
     }

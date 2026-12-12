@@ -456,6 +456,58 @@ body.side-hidden .sidebar { margin-left: calc(-1 * var(--side-width) - 1px); }
 
 /* ---------------------------------------------------------------- composer */
 
+/* Files dropped on the window, waiting for the next message (ui/app.py reads their paths). */
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 20px 0 74px;
+}
+.attachments[hidden] { display: none; }
+.attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 280px;
+  padding: 4px 4px 4px 10px;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+.attachment .attachment-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attachment .attachment-size { color: var(--muted); white-space: nowrap; }
+.attachment button {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.attachment button:hover { color: var(--text); background: var(--line); }
+.attachment button svg { width: 14px; height: 14px; fill: currentColor; }
+
+.drop-hint {
+  position: fixed;
+  inset: 12px;
+  z-index: 50;
+  display: none;
+  place-items: center;
+  pointer-events: none;
+  font-size: 18px;
+  color: var(--text);
+  background: rgba(15, 27, 36, 0.82);
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius);
+}
+body.dropping .drop-hint { display: grid; }
+
 .composer {
   display: flex;
   align-items: flex-end;
