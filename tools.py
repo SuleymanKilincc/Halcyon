@@ -99,23 +99,31 @@ def execute_terminal_command(command: str) -> str:
     # Refused before asking: see core/commands.py. Not a security boundary; the question is.
     from core import commands
 
-    reason = commands.refusal(command)
-    if reason:
-        return f"❌ Not run, and not asked: {reason}."
-
     # The question shows the command exactly as it will run, where, and for how long.
     folder = config.WORKSPACE_DIR
-    details = (f"Command: {command}\nShell: {commands.SHELL}\nFolder: {folder}\n"
-               f"Time limit: {commands.TIME_LIMIT:g} s")
+    details = commands.details_of(command, folder)
+    reason = commands.refusal(command)
+    if reason:
+        # The window still shows it, without buttons, and records why (found in review).
+        report = getattr(config.get_approval_callback(), "report_refusal", None)
+        if report is not None:
+            try:
+                report("Run Command", details, reason)
+            except Exception:  # noqa: BLE001 - reporting it must not run it
+                pass
+        return f"❌ Not run, and not asked: {reason}."
     if not get_user_approval("Run Command", details):
         # Said plainly: measured, after a declined "git --version" the 9B model answered "Git is not
         # currently installed", as if the command had run.
         return ("❌ Operation cancelled by user: the command did not run, so nothing is known about "
                 "what it would have shown.")
 
-    folder.mkdir(parents=True, exist_ok=True)
     # The window's stop button ends the command and everything it started (config.set_cancel_check).
-    return commands.run(command, folder, cancelled=config.get_cancel_check())
+    cancelled = config.get_cancel_check()
+    if cancelled is not None and cancelled():
+        return "❌ The command was stopped by the user before it started."   # nothing is made either
+    folder.mkdir(parents=True, exist_ok=True)
+    return commands.run(command, folder, cancelled=cancelled)
 
 # ============================================================================
 # FILE SYSTEM TOOLS

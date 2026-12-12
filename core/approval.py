@@ -280,11 +280,36 @@ class Approvals:
 
     # ------------------------------------------------------------ the question
 
+    def _command(self, name: str, arguments: dict, details: str) -> tuple[str, str]:
+        """The command a question is about, and why it cannot be asked about ("" when it can)."""
+        from core.commands import command_of, refusal
+
+        shown = command_of(details)
+        if name == "execute_terminal_command" and "command" in arguments:
+            # The call's own argument is what runs; the card must show exactly that (found in review).
+            command = str(arguments["command"])
+            if command != shown:
+                return command, "the question does not show the command that would run"
+        else:
+            command = shown
+        return command, refusal(command, self.protected)
+
+    def report_refusal(self, operation: str, details: str, reason: str) -> None:
+        """A tool refused something before asking: the window shows it without buttons, and it is logged."""
+        name, _ = getattr(self._here, "call", ("", {}))
+        request = {"id": next(self._ids), "operation": operation, "details": short(details, LOGGED_CHARS),
+                   "tool": name, "preview": ""}
+        if operation == "Run Command":
+            from core.commands import command_of, facts_of
+            request.update(command=short(command_of(details), LOGGED_CHARS), facts=facts_of(details))
+        self._write({"event": "refused", "id": request["id"], "tool": name, "operation": operation,
+                     "details": request["details"], "reason": reason})
+        self._tell({"type": "confirm", **request, "refused": reason})
+
     def _refusal(self, target: Path | None, arguments: dict, operation: str = "", details: str = "") -> str:
         if operation == "Run Command":
-            from core.commands import command_of, refusal
-            # The command the card shows is the one checked, whatever the call said.
-            return refusal(command_of(details), self.protected)
+            name, _ = getattr(self._here, "call", ("", {}))
+            return self._command(name, arguments, details)[1]
         content = arguments.get("content")
         if content is not None and len(str(content)) > PREVIEW_CHARS:
             return f"the new content is {len(str(content))} characters, more than the card can show in full"
@@ -325,13 +350,19 @@ class Approvals:
             "tool": name,
             "preview": str(arguments["content"]) if "content" in arguments else "",
         }
+        if operation == "Run Command":
+            # Shown in a field of its own, apart from the shell, folder and time limit, so no line
+            # of the command can pass for one of them on the card (found in review).
+            from core.commands import facts_of
+            request.update(command=self._command(name, arguments, details)[0], facts=facts_of(details))
         logged = {key: (short(value, LOGGED_CHARS) if key == "content" else value)
                   for key, value in arguments.items()}
         refused = self._refusal(target, arguments, operation, details)
         if refused:
             self._write({"event": "refused", "id": request["id"], "tool": name, "operation": operation,
                          "details": details, "reason": refused})
-            self._tell({"type": "confirm", **{**request, "preview": ""}, "refused": refused})
+            shown = {key: short(request[key], LOGGED_CHARS) for key in ("details", "command") if key in request}
+            self._tell({"type": "confirm", **{**request, "preview": "", **shown}, "refused": refused})
             return False
         if not self._write({"event": "asked", "id": request["id"], "tool": name, "operation": operation,
                             "details": details, "arguments": logged}):

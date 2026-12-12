@@ -42,7 +42,7 @@
       "tool.get_system_stats": "Checking the system", "tool.other": "Using a tool",
       "tool.write_file": "Writing", "tool.append_to_file": "Adding to", "tool.delete_file": "Deleting",
       "ask.title": "Halcyon wants to change a file. Allow it?",
-      "ask.title.command": "Halcyon wants to run a command. Read it, then allow it or not.", "ask.content": "New content",
+      "ask.title.command": "Halcyon wants to run a command. Read it, then allow it or not.", "ask.content": "New content", "ask.command": "The command, exactly as it will run",
       "op.create": "Create a file", "op.overwrite": "Replace a file", "op.append": "Add to a file",
       "op.delete": "Delete a file", "op.sensitive": "Write a sensitive file",
       "op.append.sensitive": "Add to a sensitive file", "op.command": "Run a command", "ask.refused": "Not asked, not done", "ask.refused.title": "A change Halcyon will not make",
@@ -90,7 +90,7 @@
       "tool.get_system_stats": "Sistem durumuna bakılıyor", "tool.other": "Bir araç kullanılıyor:",
       "tool.write_file": "Yazılıyor:", "tool.append_to_file": "Ekleniyor:", "tool.delete_file": "Siliniyor:",
       "ask.title": "Halcyon bir dosyayı değiştirmek istiyor. İzin veriyor musun?",
-      "ask.title.command": "Halcyon bir komut çalıştırmak istiyor. Önce oku, sonra karar ver.", "ask.content": "Yeni içerik",
+      "ask.title.command": "Halcyon bir komut çalıştırmak istiyor. Önce oku, sonra karar ver.", "ask.content": "Yeni içerik", "ask.command": "Komut, tam çalışacağı haliyle",
       "op.create": "Dosya oluştur", "op.overwrite": "Dosyanın yerine yaz", "op.append": "Dosyaya ekle",
       "op.delete": "Dosya sil", "op.sensitive": "Hassas bir dosya yaz",
       "op.append.sensitive": "Hassas bir dosyaya ekle", "op.command": "Komut çalıştır", "ask.refused": "Sorulmadı, yapılmadı", "ask.refused.title": "Halcyon'un yapmayacağı bir değişiklik",
@@ -393,7 +393,8 @@
     input.disabled = !ready || micOn || busy;
     // While a typed reply is written, or a spoken turn waits on a question, the send button
     // becomes the stop button.
-    const writing = (typing && !micOn) || (micOn && Object.keys(questions).length > 0);
+    // A spoken turn running a command it was allowed counts too (found in review).
+    const writing = (typing && !micOn) || (micOn && (Object.keys(questions).length > 0 || Object.keys(running).length > 0));
     send.classList.toggle("stop", writing);
     send.innerHTML = writing ? STOP_ICON : SEND_ICON;
     send.title = writing ? t("stop") : t("send");
@@ -433,6 +434,7 @@
   // happened. Everything is set as text: a file's content comes from the model.
   const questions = {};
   const settled = {};   // answered cards, which still get the tool's result
+  const running = {};   // allowed commands that have not reported back: the stop button stays
   const OPERATIONS = {
     "Create File": "op.create", "Overwrite File": "op.overwrite", "Append to File": "op.append",
     "Delete File": "op.delete", "Write Sensitive File": "op.sensitive",
@@ -455,8 +457,17 @@
     const title = q.refused ? "ask.refused.title" : (q.operation === "Run Command" ? "ask.title.command" : "ask.title");
     card.setAttribute("aria-label", t(title));
     card.append(element("div", "question-title", t(title)),
-                element("div", "question-what", OPERATIONS[q.operation] ? t(OPERATIONS[q.operation]) : q.operation),
-                element("pre", "question-details", q.details || ""));
+                element("div", "question-what", OPERATIONS[q.operation] ? t(OPERATIONS[q.operation]) : q.operation));
+    if (q.command !== undefined) {
+      // The command in a box of its own, whole and never scrolled, apart from the shell, folder
+      // and time limit, so no line of it can pass for one of them (found in review).
+      card.append(element("div", "question-label", t("ask.command")),
+                  element("pre", "question-command", q.command),
+                  element("pre", "question-details", q.facts || ""));
+      card.dataset.command = "1";
+    } else {
+      card.append(element("pre", "question-details", q.details || ""));
+    }
     if (q.refused) {
       // Refused without asking (core/approval.py): no buttons, and the reason.
       card.append(element("div", "question-done no", `${t("ask.refused")}: ${q.refused}`));
@@ -501,6 +512,7 @@
   function questionResult(id, result, recorded) {
     const card = settled[id];
     if (!card) return;
+    if (running[id]) { delete running[id]; updateControls(); }
     card.append(element("div", "question-result", `${t("ask.result")}: ${result}`));
     if (!recorded) card.append(element("div", "question-result no", t("ask.unrecorded")));
   }
@@ -510,6 +522,7 @@
     if (!card) return;
     delete questions[id];
     settled[id] = card;
+    if (answer === "yes" && card.dataset.command) running[id] = true;   // until its result arrives
     card.querySelector(".question-say")?.remove();     // answered: no longer an invitation
     updateControls();
     const done = element("div", `question-done ${answer === "yes" ? "yes" : "no"}`, t(SETTLED[answer] || "ask.no.done"));

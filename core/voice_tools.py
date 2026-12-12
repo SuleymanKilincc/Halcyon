@@ -109,8 +109,8 @@ def capability_statement(tools: list[Any]) -> str:
         shell = "PowerShell on Windows" if sys.platform == "win32" else "sh"
         lines.append("To run a command or a program (a version check, a script, a build, a list of running "
                      f"processes), call execute_terminal_command. Commands run in {shell}, in the workspace "
-                     "folder, for at most a minute, and the user reads and allows each one on the screen "
-                     "first, so call the tool directly with one exact command. Do not use commands to create, "
+                     "folder, for at most a minute, and the user reads and allows each one first, so call "
+                     "the tool directly with one exact command. Do not use commands to create, "
                      "change or delete files: the file tools do that. Report only what the command's output "
                      "says; if the user declined, say so in one sentence and do not try again."
                      # Measured: asked for the processes using the most memory, the 9B model piped

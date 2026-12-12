@@ -117,8 +117,49 @@ NOT_DONE = {
     "en": "Nothing was changed, sir: the change was not allowed or did not succeed.",
     "tr": "Hiçbir şey değişmedi efendim: değişikliğe izin verilmedi ya da başarılamadı.",
 }
-# The tools that ask first. One the user declined is not asked again in the same turn: measured,
-# the model called the declined command once more, and a second card for the same thing nags.
+# Said instead when some changes of the turn were made and some were not: what the tools reported,
+# file by file, never a blanket "done" or "nothing" (found in review).
+NOT_DONE_PART = {
+    "en": "Only part of it was done, sir. Done: {done}. Not done, because it was not allowed or did not "
+          "succeed: {failed}.",
+    "tr": "Yalnızca bir kısmı yapıldı efendim. Yapılan: {done}. İzin verilmediği ya da başarılamadığı için "
+          "yapılmayan: {failed}.",
+}
+_CHANGE_WORDS = {
+    "en": {"write_file": "write", "append_to_file": "append", "delete_file": "delete"},
+    "tr": {"write_file": "yazma", "append_to_file": "ekleme", "delete_file": "silme"},
+}
+
+
+def tool_outcome(result: str) -> str:
+    """
+    What an asking tool's result says happened: "declined", "done" or "failed". Read from how the
+    result starts, which the tools write; never from words inside it, which a command's output can
+    hold (found in review: a command printing "cancelled by user" was taken for a no).
+    """
+    head = str(result or "").lstrip()
+    if head.lstrip("❌").lstrip().startswith("Operation cancelled by user"):
+        return "declined"
+    return "done" if head.startswith("✓") else "failed"
+
+
+def action_key(call: dict[str, Any]) -> tuple[str, str]:
+    """What the user said no to: the tool and its exact arguments, not the tool alone (found in review)."""
+    return call_name(call), json.dumps(call_arguments(call), sort_keys=True, ensure_ascii=False, default=str)
+
+
+def part_done(outcomes: list[tuple[str, str, bool]], language: str | None) -> str:
+    """The notice for a turn whose changes were partly made, from what each tool reported."""
+    lang = language if language in NOT_DONE_PART else "en"
+    words = _CHANGE_WORDS[lang]
+
+    def listed(ok: bool) -> str:
+        return ", ".join(f"{target or '?'} ({words.get(name, name)})" for name, target, done in outcomes if done is ok)
+
+    return NOT_DONE_PART[lang].format(done=listed(True), failed=listed(False))
+# The tools that ask first. One the user declined is not asked again in the same turn, with the same
+# arguments: measured, the model called the declined command once more, and a second card for the
+# same thing nags. Another file or another command is still asked about.
 ASKING_TOOLS = frozenset({"write_file", "append_to_file", "delete_file", "execute_terminal_command"})
 ASKED_ALREADY = ("Not asked again: the user declined this a moment ago. Tell the user in one sentence "
                  "that it was not done, and do not call it again.")
@@ -156,9 +197,18 @@ def asks_for_change(text: str) -> bool:
     return bool(_CHANGE_VERB.search(text)) and (bool(_FILE_WORD.search(text)) or mentions_path(text))
 
 
+# A clause that says something was not done: "No file was created." is honest, not a claim (found
+# in review). Turkish says it in the verb ("oluşturulmadı"), which the claim words never match.
+_NEGATED = re.compile(r"\b(?:no|not|never|nothing|none|neither|nor|without)\b|n't\b|\bhiç\w*|\bdeğil\w*",
+                      re.IGNORECASE)
+# A full stop ends a clause only before a space: "notes.txt" is one word.
+_CLAUSES = re.compile(r"[.!?;:](?=\s|$)|\n+|,?\s+(?=(?:but|however|yet|ama|fakat|ancak)\b)", re.IGNORECASE)
+
+
 def claims_change(text: str) -> bool:
     """Does a reply say that a file was created, written, changed or deleted?"""
-    return bool(_CLAIMS_CHANGE.search(text or ""))
+    return any(_CLAIMS_CHANGE.search(clause) and not _NEGATED.search(clause)
+               for clause in _CLAUSES.split(text or ""))
 
 # Kept for callers that want the plain assistant with no persona or tools.
 SPEECH_SYSTEM_PROMPT = HALCYON_PERSONA
@@ -722,7 +772,8 @@ class SpeechLLM:
         wants_change = asks_for_change(prompt) and bool(CHANGE_TOOLS & set(self._tools)) and self._tools_enabled
         change_nudged = False
         changed = False            # a change tool reported success in this turn
-        declined: set[str] = set()  # asking tools the user said no to in this turn
+        declined: set[tuple[str, str]] = set()   # actions the user said no to in this turn
+        outcomes: list[tuple[str, str, bool]] = []  # each change tool's file and whether it was made
         self.last_rounds = 0
         try:
             # Bounded so one confused turn cannot spin forever while the user sits in silence
@@ -760,8 +811,9 @@ class SpeechLLM:
                 held = bool(note in (ACT_NOW_NOTE, SEARCH_FIRST_NOTE, CHANGE_FIRST_NOTE)) or (
                     round_index == 0 and needs_search) or (
                     # Every round, until a file tool has run: a round after a read can claim the
-                    # change as well as the first one (found in review).
-                    wants_change and not changed)
+                    # change as well as the first one (found in review). Also after one change was
+                    # made, while another was not: the reply may claim both (found in review).
+                    wants_change and (not changed or any(not done for _, _, done in outcomes)))
                 note = ""
                 messages = self._fit_context(self._history, round_system, use_tools=not final)
                 self.last_rounds += 1
@@ -817,10 +869,11 @@ class SpeechLLM:
                         change_nudged = True
                         note = CHANGE_FIRST_NOTE
                         continue
-                    if (wants_change and held and not changed and CHANGE_TOOLS & set(self.last_tool_calls)
+                    if (wants_change and held and any(not done for _, _, done in outcomes)
                             and claims_change(reply)):
-                        # The tool ran and was declined or failed, and the reply says it is done.
-                        notice = NOT_DONE.get(language or "", NOT_DONE["en"])
+                        # A change tool ran and was declined or failed, and the reply says it is done.
+                        notice = (part_done(outcomes, language) if changed
+                                  else NOT_DONE.get(language or "", NOT_DONE["en"]))
                         self._history.append({"role": "assistant", "content": notice})
                         if spoken and not spoken[-1].endswith((" ", "\n")):
                             spoken.append(" ")
@@ -888,7 +941,7 @@ class SpeechLLM:
                         self._history.append({"role": "tool", "name": name, "content": STOPPED_NOTE})
                         continue
                     refused = self._guard(call, prompt, web_read)
-                    if not refused and call_name(call) in declined:
+                    if not refused and action_key(call) in declined:
                         refused = (call_name(call), ASKED_ALREADY)
                     if not refused and self.on_tool is not None:
                         # Only a call that runs is shown: a refused read did not read anything.
@@ -903,10 +956,14 @@ class SpeechLLM:
                         except Exception:  # noqa: BLE001 - recording it must never stop the work
                             pass
                     if not refused and name in ASKING_TOOLS:
-                        if "cancelled by user" in result:
-                            declined.add(name)
-                        elif name in CHANGE_TOOLS and not result.lstrip().startswith("❌"):
-                            changed = True
+                        outcome = tool_outcome(result)
+                        if outcome == "declined":
+                            declined.add(action_key(call))
+                        if name in CHANGE_TOOLS:
+                            target = str(call_arguments(call).get("file_path") or "")
+                            target = target.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+                            outcomes.append((name, target, outcome == "done"))
+                            changed = changed or outcome == "done"
                     self.last_tool_calls.append(name)
                     self._history.append({"role": "tool", "name": name, "content": result})
                     web_read = web_read or name in WEB_TOOLS

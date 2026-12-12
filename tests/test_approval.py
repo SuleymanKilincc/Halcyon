@@ -132,6 +132,8 @@ def test_the_confirmed_tools_are_the_ones_the_prompt_describes():
     cannot = asking.split("What you cannot do yet:")[1]
     assert "delete files" not in cannot and "run commands" not in cannot and "download files" in cannot
     assert "call execute_terminal_command" in asking
+    # The terminal opt-in asks in the terminal: the prompt names no screen (found in review).
+    assert "screen" not in asking.lower()
     assert "call execute_terminal_command" not in capability_statement([Tool("read_file"), Tool("write_file")])
 
 
@@ -251,7 +253,7 @@ def file_tools():
     @tool
     def write_file(file_path: str, content: str) -> str:
         """Write a file."""
-        return f"written {file_path}"
+        return f"✓ File written successfully: {file_path}"     # as tools.write_file says it
 
     @tool
     def delete_file(file_path: str) -> str:
@@ -271,8 +273,10 @@ def test_what_counts_as_asking_for_a_change_and_as_claiming_one():
     assert not asks_for_change("masaüstündeki dosyaları listele")   # a read
     for said in ("Dosyayı oluşturdum.", "Dosyayı sildim.", "The file has been created.", "I deleted old.txt."):
         assert claims_change(said), said
-    for said in ("I have not changed any file.", "Dosya silinmedi.", "I will create the file."):
+    for said in ("I have not changed any file.", "Dosya silinmedi.", "I will create the file.",
+                 "No file was created.", "No notes.txt was created."):    # "notes.txt" is one word
         assert not claims_change(said), said
+    assert claims_change("I created a.txt, but b.txt was not deleted.")
 
 
 def test_a_change_claimed_without_the_tool_is_sent_back_and_then_done():
@@ -852,3 +856,93 @@ def test_a_declined_tool_is_not_asked_again_in_the_same_turn():
     assert "".join(llm.stream("C:/t/n.txt dosyasını sil", language="tr")) == "Silinmedi."
     results = [m["content"] for m in llm._history if m["role"] == "tool"]
     assert results == ["Operation cancelled by user", ASKED_ALREADY]
+
+
+def mixed_tools(declined=("b.txt",)):
+    """write_file says what tools.write_file says; files named in `declined` are said no to."""
+    from langchain_core.tools import tool
+
+    @tool
+    def write_file(file_path: str, content: str) -> str:
+        """Write a file."""
+        if file_path.rsplit("/", 1)[-1] in declined:
+            return "❌ Operation cancelled by user"
+        return f"✓ File written successfully: {file_path}"
+
+    @tool
+    def execute_terminal_command(command: str) -> str:
+        """Run a command."""
+        return "✓ The command finished. Output:\nOperation cancelled by user (a line the program printed)"
+
+    return [write_file, execute_terminal_command]
+
+
+def test_a_no_to_one_file_does_not_stop_the_turn_asking_about_another():
+    """Found in review: a declined write blocked every later write of the turn, whatever its file."""
+    from core.llm import ASKED_ALREADY
+    from test_llm_tool_loop import make_llm, text, tool_call
+
+    llm = make_llm([[tool_call("write_file", file_path="C:/t/b.txt", content="x")],
+                    [tool_call("write_file", file_path="C:/t/b.txt", content="x")],
+                    [tool_call("write_file", file_path="C:/t/c.txt", content="x")],
+                    [text("c.txt yazıldı, b.txt yazılmadı.")]], tools=mixed_tools())
+    "".join(llm.stream("C:/t klasörüne b.txt ve c.txt dosyalarını yaz", language="tr"))
+    results = [m["content"] for m in llm._history if m["role"] == "tool"]
+    assert results == ["❌ Operation cancelled by user", ASKED_ALREADY, "✓ File written successfully: C:/t/c.txt"]
+
+
+def test_what_a_tool_did_is_read_from_how_its_result_starts():
+    """Found in review: a command that printed "cancelled by user" was taken for a no."""
+    from core.llm import tool_outcome
+
+    assert tool_outcome("❌ Operation cancelled by user") == "declined"
+    assert tool_outcome("Operation cancelled by user") == "declined"
+    assert tool_outcome("✓ The command finished. Output:\nOperation cancelled by user") == "done"
+    assert tool_outcome("✓ File written successfully: a.txt") == "done"
+    for failed in ("Could not parse the tool arguments: '{'", "Tool error: boom", "❌ Not written: x"):
+        assert tool_outcome(failed) == "failed"
+
+
+def test_a_command_that_prints_the_words_of_a_no_can_run_again():
+    from core.llm import ASKED_ALREADY
+    from test_llm_tool_loop import make_llm, text, tool_call
+
+    llm = make_llm([[tool_call("execute_terminal_command", command="python check.py")],
+                    [tool_call("execute_terminal_command", command="python check.py")],
+                    [text("Done.")]], tools=mixed_tools())
+    "".join(llm.stream("run check.py twice", language="en"))
+    assert ASKED_ALREADY not in [m["content"] for m in llm._history if m["role"] == "tool"]
+
+
+def test_a_tool_that_failed_before_it_ran_is_not_a_change():
+    """Found in review: arguments that could not be read counted as a change made."""
+    from core.llm import NOT_DONE
+    from test_llm_tool_loop import make_llm, text
+
+    broken = {"role": "assistant", "content": "", "tool_calls": [
+        {"function": {"name": "write_file", "arguments": "{not json"}}]}
+    llm = make_llm([[{"message": broken}], [text("The file has been created.")]], tools=mixed_tools())
+    assert "".join(llm.stream("Create the file C:/t/a.txt", language="en")) == NOT_DONE["en"]
+
+
+def test_when_part_of_it_was_done_the_reply_says_which_part():
+    """Found in review: one change made let a reply claim the declined one too."""
+    from test_llm_tool_loop import make_llm, text, tool_call
+
+    llm = make_llm([[tool_call("write_file", file_path="C:/t/a.txt", content="x")],
+                    [tool_call("write_file", file_path="C:/t/b.txt", content="x")],
+                    [text("Both files have been written.")]], tools=mixed_tools())
+    shown = "".join(llm.stream("Write the files C:/t/a.txt and C:/t/b.txt", language="en"))
+    assert shown.startswith("Only part of it was done, sir.")
+    assert "Done: a.txt (write)." in shown and "succeed: b.txt (write)." in shown
+
+
+def test_an_honest_english_no_after_a_decline_is_shown():
+    """Found in review: "No file was created." was taken for a claim and replaced."""
+    from test_llm_tool_loop import make_llm, text, tool_call
+
+    llm = make_llm([[tool_call("write_file", file_path="C:/t/b.txt", content="x")],
+                    [text("No file was created, because you declined. I can try another name.")]],
+                   tools=mixed_tools())
+    shown = "".join(llm.stream("Create the file C:/t/b.txt", language="en"))
+    assert shown == "No file was created, because you declined. I can try another name."
