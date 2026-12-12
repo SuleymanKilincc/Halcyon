@@ -60,15 +60,54 @@ def program_that_starts_a_child(marker: Path) -> str:
     return f'{PYTHON} -c "{code}"'
 
 
-def wait_gone(pid: int, seconds: float = 10) -> bool:
-    import psutil
+def alive(pid: int) -> bool:
+    """Is the process still running? Without psutil, which CI does not install."""
+    if WINDOWS:
+        import ctypes
 
+        kernel = ctypes.windll.kernel32
+        handle = kernel.OpenProcess(0x1000, False, pid)        # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            kernel.GetExitCodeProcess(handle, ctypes.byref(code))
+            return code.value == 259                           # STILL_ACTIVE
+        finally:
+            kernel.CloseHandle(handle)
+    import os
+
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    try:                                                       # a zombie has ended; nobody reaped it yet
+        return Path(f"/proc/{pid}/stat").read_text().split(")")[-1].split()[0] != "Z"
+    except OSError:
+        return True
+
+
+def wait_gone(pid: int, seconds: float = 10) -> bool:
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
-        if not psutil.pid_exists(pid) or psutil.Process(pid).status() == psutil.STATUS_ZOMBIE:
+        if not alive(pid):
             return True
         time.sleep(0.1)
     return False
+
+
+def test_alive_tells_a_running_process_from_an_ended_one():
+    import subprocess
+
+    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        assert alive(process.pid)
+    finally:
+        process.kill()
+        process.wait()
+    assert wait_gone(process.pid, 5)
 
 
 def test_the_time_limit_ends_the_command_and_everything_it_started(tmp_path):
@@ -118,7 +157,8 @@ def test_ordinary_commands_are_asked_about(command):
 def test_a_command_naming_halcyons_folder_or_too_long_to_read_is_refused(tmp_path):
     data = tmp_path / "Halcyon"
     assert "Halcyon's own data" in commands.refusal(f"Remove-Item {data}\\history.db", (data,))
-    assert "Halcyon's own data" in commands.refusal(f"type {str(data).upper()}/audit.jsonl", (data,))
+    if WINDOWS:     # another spelling of the same folder there; on Linux it is another folder
+        assert "Halcyon's own data" in commands.refusal(f"type {str(data).upper()}/audit.jsonl", (data,))
     assert commands.refusal("echo " + "x" * commands.COMMAND_CHARS)
 
 
