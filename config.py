@@ -181,6 +181,17 @@ def get_approval_callback():
     """
     return _approval_callback
 
+# What tells a running command that the user pressed stop (set by the window, ui/session.py).
+_cancel_check = None
+
+def set_cancel_check(check):
+    """Register a function that returns True once the reply being written was stopped."""
+    global _cancel_check
+    _cancel_check = check
+
+def get_cancel_check():
+    return _cancel_check
+
 def get_workspace_path(relative_path: str = "") -> Path:
     """
     Convert a relative path to an absolute path within the workspace.

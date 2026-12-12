@@ -281,6 +281,14 @@ class VoiceLoop:
         """The language of the turn being answered."""
         return self._language
 
+    def say(self, text: str) -> None:
+        """Say something from inside a turn (a question only the screen answers), and wait for it."""
+        if text and self._speak(text, guess_language(text, fallback=self._language), TurnTimings()):
+            if self.player is not None:
+                self.player.wait_until_idle(timeout=30)
+            if self._mic is not None:
+                self._mic.drain()
+
     def listen(self, prompt: str, until: Callable[[], bool], timeout: float) -> Transcript | None:
         """
         Say `prompt`, then wait for one spoken answer and return what was heard.

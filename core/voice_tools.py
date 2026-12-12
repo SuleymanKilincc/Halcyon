@@ -46,7 +46,7 @@ VOICE_GATED_TOOLS = (
 
 # The gated tools a front end may switch on because it asks the user before each call
 # (core/approval.py CONFIRMED_TOOLS; repeated here so this module imports nothing heavy).
-CONFIRMED = ("write_file", "append_to_file", "delete_file")
+CONFIRMED = ("write_file", "append_to_file", "delete_file", "execute_terminal_command")
 
 
 # How each tool is described to the model when it explains what it can and
@@ -90,7 +90,7 @@ def capability_statement(tools: list[Any]) -> str:
                      "Call a tool only when the request needs it.")
     else:
         lines.append("You have no tools in this conversation.")
-    if any(name in enabled for name in CONFIRMED):
+    if any(name in enabled for name in ("write_file", "append_to_file", "delete_file")):
         # The window asks; a question in the reply as well would ask twice, and a "yes" typed in
         # answer to it would not be the confirmation the tool waits for.
         # Not "on the screen": the terminal's --unsafe-tools asks on the terminal (found in review).
@@ -104,9 +104,22 @@ def capability_statement(tools: list[Any]) -> str:
                      "call append_to_file; to delete a file, call delete_file. In Turkish, \"oluştur\", "
                      "\"yaz\", \"kaydet\", \"ekle\" and \"sil\" about a file are these requests. Your "
                      "first output for such a request is the tool call.")
+    if "execute_terminal_command" in enabled:
+        import sys
+        shell = "PowerShell on Windows" if sys.platform == "win32" else "sh"
+        lines.append("To run a command or a program (a version check, a script, a build, a list of running "
+                     f"processes), call execute_terminal_command. Commands run in {shell}, in the workspace "
+                     "folder, for at most a minute, and the user reads and allows each one first, so call "
+                     "the tool directly with one exact command. Do not use commands to create, "
+                     "change or delete files: the file tools do that. Report only what the command's output "
+                     "says; if the user declined, say so in one sentence and do not try again."
+                     # Measured: asked for the processes using the most memory, the 9B model piped
+                     # tasklist into PowerShell cmdlets, which fails, in 3 of 3 turns.
+                     + (" Write short PowerShell with its own cmdlets (Get-Process, Get-ChildItem, "
+                        "Get-Command), not tasklist or other cmd tools." if sys.platform == "win32" else ""))
     if cannot:
-        lines.append("What you cannot do yet: " + "; ".join(cannot) + ". These are switched off "
-                     "until a spoken confirmation step exists. When asked for one, say in one "
+        lines.append("What you cannot do yet: " + "; ".join(cannot) + ". These are switched off: nothing here can ask the user before them. "
+                     "When asked for one, say in one "
                      "sentence that you cannot do it yet, and offer the closest thing you can do. Never ask the user to confirm: it cannot be done at all yet.")
     return "\n".join(lines)
 

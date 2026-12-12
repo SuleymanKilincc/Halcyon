@@ -589,6 +589,9 @@ body.side-hidden .sidebar { margin-left: calc(-1 * var(--side-width) - 1px); }
   color: var(--text);
 }
 .question-preview { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+/* The command is read whole before a yes: never cut to a scrolled box (core/commands.py). */
+.question pre.question-command { max-height: none; overflow: visible; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px; unicode-bidi: plaintext; }
 .question-buttons { display: flex; gap: 8px; margin-top: 10px; }
 .question-buttons button {
   padding: 6px 14px;

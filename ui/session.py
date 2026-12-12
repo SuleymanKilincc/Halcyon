@@ -116,6 +116,7 @@ class Session:
         self.approvals: Any = None
         self._questions: dict[int, tuple[threading.Event, list[str]]] = {}
         self._mic_closing = False      # the microphone was turned off; its turn may still be running
+        self._closed = False           # the window was closed: nothing may start any more
         self._build = build
         self.assistant: Assistant | None = None
         self._lock = threading.Lock()
@@ -205,6 +206,11 @@ class Session:
             self.approvals = Approvals(self._ask, self.audit, tell=self.emit,
                                        protected=(self.audit.path.parent,))
             config.set_approval_callback(self.approvals)
+            # A running command ends when the reply is stopped, the microphone of its spoken turn
+            # is turned off, or the window closes (core/commands.py; found in review).
+            config.set_cancel_check(lambda: bool(
+                self._stopping or self._cancelled() or self._closed
+                or (self._mic_closing and self._voice is not None)))
             if hasattr(assistant.llm, "on_tool_done"):
                 assistant.llm.on_tool_done = self.approvals.note_result
         self.emit({"type": "info", **self.assistant.describe, "mode": self._mode(),
@@ -354,22 +360,30 @@ class Session:
         return True
 
     def close(self) -> None:
+        """The window is closing: a running command ends with everything it started before Halcyon exits."""
+        from core import commands
+
+        self._closed = True
         self.mic_off()
+        commands.stop_all()
 
     def stop(self) -> bool:
         """
         The stop button: end the typed reply being written, or a spoken turn waiting on a question.
         What was written stays, marked as stopped. False when there is nothing to stop.
         """
+        from core import commands
+
         with self._lock:
             if not self._busy:
-                if self._voice is not None and self._questions:
-                    # A spoken turn waiting on a question: the stop button ends it as it ends a
-                    # typed reply, and the question with it (found in review).
+                if self._voice is not None and (self._questions or commands.running()):
+                    # A spoken turn waiting on a question, or running the command it allowed: the
+                    # stop button ends it as it ends a typed reply (found in review).
+                    commands.stop_running()
                     cancel = getattr(self.assistant.llm, "cancel", None) if self.assistant else None
                     if cancel is not None:
                         cancel()
-                        return True
+                    return True
                 return False
             self._stopping = True
             # Under the lock, so it cannot land after the turn ended and stop the next one.
@@ -413,7 +427,12 @@ class Session:
             self._questions[number] = (waiter, box, time.monotonic() + self.answer_seconds)
         loop = self._voice if spoken else None
         listen = getattr(loop, "listen", None)
-        self.emit({"type": "confirm", **request, "spoken": listen is not None})
+        from core.approval import SCREEN_ONLY
+
+        # "spoken": the card can be answered out loud. A command is announced, never listened for,
+        # so its card does not invite a spoken answer (found in review).
+        self.emit({"type": "confirm", **request,
+                   "spoken": listen is not None and request["operation"] not in SCREEN_ONLY})
         answer, deadline = NO_ANSWER, time.monotonic() + self.answer_seconds
 
         def ended() -> bool:
@@ -422,8 +441,14 @@ class Session:
 
         prompt = ""
         if listen is not None:
-            from core.approval import spoken_question
+            from core.approval import SCREEN_ONLY, spoken_question
             prompt = spoken_question(request, getattr(loop, "language", None))
+            if request["operation"] in SCREEN_ONLY:
+                # Said once, and not listened for: only a click answers it.
+                say = getattr(loop, "say", None)
+                if say is not None:
+                    say(prompt)
+                listen = None
         request["via"] = "screen"
         while time.monotonic() < deadline:
             if listen is not None and not waiter.is_set() and not ended():
