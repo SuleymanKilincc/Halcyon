@@ -37,6 +37,27 @@ def _to_float32(frame: np.ndarray) -> np.ndarray:
     return frame.astype(np.float32) / 32768.0
 
 
+def load_detector():  # noqa: ANN201
+    """
+    Silero's model. From a folder with Turkish letters in its path torch cannot open the file by
+    name (voice/paths.py), so there it is read here and given to torch as bytes: the same model.
+    """
+    import silero_vad  # imported late: pulls in torch
+
+    where = getattr(silero_vad, "__file__", None) or ""
+    if where.isascii():
+        return silero_vad.load_silero_vad()
+    import io
+    from pathlib import Path
+
+    import torch
+
+    data = (Path(where).parent / "data" / "silero_vad.jit").read_bytes()
+    model = torch.jit.load(io.BytesIO(data), map_location=torch.device("cpu"))
+    model.eval()
+    return model
+
+
 class SpeechDetector:
     """
     Frame-by-frame endpointer.
@@ -46,11 +67,9 @@ class SpeechDetector:
     """
 
     def __init__(self, settings: VADSettings | None = None, threshold: float | None = None) -> None:
-        from silero_vad import load_silero_vad  # imported late: pulls in torch
-
         self.settings = settings or VADSettings()
         self.threshold = self.settings.threshold if threshold is None else threshold
-        self._model = load_silero_vad()
+        self._model = load_detector()
 
         self._speech_frames = _ms_to_frames(self.settings.min_speech_ms)
         self._silence_frames = _ms_to_frames(self.settings.min_silence_ms)
@@ -150,12 +169,10 @@ class BargeInDetector:
     """
 
     def __init__(self, settings=None) -> None:  # noqa: ANN001
-        from silero_vad import load_silero_vad
-
         from voice.settings import BargeInSettings
 
         self.settings = settings or BargeInSettings()
-        self._model = load_silero_vad()
+        self._model = load_detector()
         self._needed = _ms_to_frames(self.settings.min_speech_ms)
         self._run = 0
 
