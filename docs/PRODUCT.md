@@ -73,7 +73,7 @@ The voices in use today cannot be sold. Piper's voices are CC BY-NC-SA 4.0 (non-
 
 ### Then: shipping it
 
-- [ ] **A packaged Windows installer.** PyInstaller bundling torch is reported at 3–4 GB. The plan is a small installer that sets up its own Python environment and downloads the models after asking, with their sizes stated.
+- [x] **A packaged Windows installer.** PyInstaller bundling torch is reported at 3–4 GB, so `HalcyonSetup.exe` is a small program (0.4 MB) that sets up its own Python environment and downloads the models after asking, with their sizes stated ([docs/INSTALL.md](INSTALL.md)).
 - [ ] **Code signing, auto-update and crash reports** (crash reports opt-in and local first).
 - [ ] **A landing page** with a demo video, the benchmark numbers and the privacy promise.
 - [ ] **More voices** (Chatterbox Multilingual, MIT, lists Turkish), echo cancellation and speaker verification.

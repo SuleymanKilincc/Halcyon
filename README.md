@@ -120,7 +120,11 @@ Python 3.10 to 3.12; setup prefers 3.12 ([docs/INSTALL.md](docs/INSTALL.md)). It
 
 ## Install
 
-On Windows, double-click **`install.bat`**. It finds or installs Python, reads the graphics card, shows every download with its size and asks before fetching any of them, then sets up its own Python environment, Ollama, the language model the card can run and the speech models, and adds a Halcyon shortcut to the Start menu and the desktop. Running it again repairs or updates. See [docs/INSTALL.md](docs/INSTALL.md).
+**Windows 10 or 11:** download **`HalcyonSetup.exe`** from [Releases](https://github.com/SuleymanKilincc/Halcyon/releases) (from v0.3.0-beta.1 on) and double-click it. It is under 1 MB. It puts Halcyon in your user folder, needs no administrator rights, and can be removed under Settings > Apps. Windows may warn that the publisher is unknown, because the file is not signed: [what that means and how to check it](docs/INSTALL.md#windows-says-the-publisher-is-unknown).
+
+**From the source:** clone the repository and double-click **`install.bat`**.
+
+Both run the same setup. It finds or installs Python, reads the graphics card, shows every download with its size and asks before fetching any of them, then sets up its own Python environment, Ollama, the language model the card can run and the speech models, and adds a Halcyon shortcut to the Start menu and the desktop. Running it again repairs or updates. See [docs/INSTALL.md](docs/INSTALL.md).
 
 ## Usage
 
@@ -146,7 +150,7 @@ pip install -r requirements-test.txt
 pytest
 ```
 
-875 tests, about a minute, and **no microphone, GPU or Ollama server required**: the hardware and the model server are replaced by fakes, so what gets tested is the project's own logic — sentence splitting, profile selection, the VRAM planner (including what it would choose for cards from 4 to 32 GB), the spill-and-step-down loop, the end-of-speech state machine, the tool-calling loop and conversation memory, and the mode rules and switching conversation. They run on every push on Ubuntu and Windows via GitHub Actions.
+894 tests, about a minute, and **no microphone, GPU or Ollama server required**: the hardware and the model server are replaced by fakes, so what gets tested is the project's own logic — sentence splitting, profile selection, the VRAM planner (including what it would choose for cards from 4 to 32 GB), the spill-and-step-down loop, the end-of-speech state machine, the tool-calling loop and conversation memory, and the mode rules and switching conversation. They run on every push on Ubuntu and Windows via GitHub Actions.
 
 The tests were checked by deliberately breaking the code: a one-character change to a threshold, and reverting a past bug fix, each turned exactly the right test red.
 
@@ -190,7 +194,7 @@ Ordered by what unlocks the most next. Nothing here is promised for a date; item
 - [ ] **Spoken confirmation layer + audit log.** Done in the window for the file tools: a card asks before a file is written or deleted, and `audit.jsonl` records each question, answer and result ([docs/UI.md](docs/UI.md#asking-before-a-change)). A spoken turn reads the question out and takes a spoken yes. Commands and downloads run after a click, never on a spoken yes; archives are extracted after a yes like a file change. Still to come: driving a browser.
 - [ ] **Long scenarios and more machines.** Deep mode and its two packs exist and are measured on one machine ([docs/MODES.md](docs/MODES.md)); a story that runs for hours needs a persistent world file kept outside the chat context, the packs for smaller and larger machines are estimates until someone runs them, and spoken code needs a screen channel so it can be shown while the voice describes it.
 - [ ] **Faster tool turns.** Tool-using replies currently take 3-4.5 s to first audio; speaking a short acknowledgement while the tool runs hides most of it.
-- [x] **Easy setup.** `install.bat` checks the GPU, picks the model the window will use, and announces every download and its size before fetching it ([docs/INSTALL.md](docs/INSTALL.md)). Still to come: the deep-mode packs at setup, and a single signed installer file.
+- [x] **Easy setup.** `install.bat` checks the GPU, picks the model the window will use, and announces every download and its size before fetching it; `HalcyonSetup.exe` carries it in one small file and removes it again ([docs/INSTALL.md](docs/INSTALL.md)). Still to come: the deep-mode packs at setup, and code signing.
 
 **Then**
 - [ ] **Persistent memory** with semantic search, stored locally.
