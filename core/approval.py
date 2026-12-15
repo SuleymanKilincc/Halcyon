@@ -45,6 +45,10 @@ CONFIRMED_TOOLS = ("write_file", "append_to_file", "delete_file", "execute_termi
 # to answer on the screen.
 SCREEN_ONLY = ("Run Command", "Download File")
 
+# What is remembered about the user (core/memory.py). The question is the fact itself, and the log
+# never holds it: a fact the user deletes must not live on there.
+MEMORY = ("Remember", "Forget")
+
 # How long a question waits for an answer before it counts as a no.
 ANSWER_SECONDS = 120.0
 
@@ -114,6 +118,8 @@ _SPOKEN = {
         "Run Command": "Bir komut çalıştırmak istiyorum. Komutu ekranda okuyup oradan onaylayın.",
         "Download File": "Bir dosya indirmek istiyorum. Adresi ekranda okuyup oradan onaylayın.",
         "Extract Archive": "Arşivi {name} klasörüne açayım mı?",
+        "Remember": "Şunu aklımda tutayım mı: {name}",
+        "Forget": "Şunu unutayım mı: {name}",
         "say": " Evet ya da hayır deyin.",
         "again": "Anlayamadım. Evet ya da hayır deyin.",
     },
@@ -128,6 +134,8 @@ _SPOKEN = {
         "Run Command": "I would like to run a command. Read it on the screen and answer there.",
         "Download File": "I would like to download a file. Read the address on the screen and answer there.",
         "Extract Archive": "Shall I extract the archive into {name}?",
+        "Remember": "Shall I remember this: {name}",
+        "Forget": "Shall I forget this: {name}",
         "say": " Say yes or no.",
         "again": "I did not catch that. Say yes or no.",
     },
@@ -139,6 +147,9 @@ def spoken_question(request: dict, language: str | None) -> str:
     lines = _SPOKEN.get(language or "", _SPOKEN["en"])
     if request.get("operation") in SCREEN_ONLY:
         return lines[request["operation"]]
+    if request.get("operation") in MEMORY:
+        fact = str(request.get("details") or "").rstrip(" .!?")
+        return lines[request["operation"]].format(name=fact) + "." + lines["say"]
     path = ""
     for line in str(request.get("details") or "").splitlines():
         if line.startswith("Path:"):
@@ -363,7 +374,7 @@ class Approvals:
 
     def __call__(self, operation: str, details: str) -> bool:
         name, arguments = getattr(self._here, "call", ("", {}))
-        target = target_of(details)
+        target = None if operation in MEMORY else target_of(details)
         if target is not None:
             try:
                 real = target.resolve()
@@ -386,15 +397,18 @@ class Approvals:
             request.update(command=self._command(name, arguments, details)[0], facts=facts_of(details))
         logged = {key: (short(value, LOGGED_CHARS) if key == "content" else value)
                   for key, value in arguments.items()}
+        recorded = details
+        if operation in MEMORY:
+            recorded, logged = f"{len(details)} characters, not recorded here", {}
         refused = self._refusal(target, arguments, operation, details)
         if refused:
             self._write({"event": "refused", "id": request["id"], "tool": name, "operation": operation,
-                         "details": details, "reason": refused})
+                         "details": recorded, "reason": refused})
             shown = {key: short(request[key], LOGGED_CHARS) for key in ("details", "command") if key in request}
             self._tell({"type": "confirm", **{**request, "preview": "", **shown}, "refused": refused})
             return False
         if not self._write({"event": "asked", "id": request["id"], "tool": name, "operation": operation,
-                            "details": details, "arguments": logged}):
+                            "details": recorded, "arguments": logged}):
             return False                  # cannot be recorded: not done, and not asked
         answer = self._answer(request)
         # How it was answered, and what was heard when it was said out loud (set by `ask`).
