@@ -21,12 +21,29 @@ The direction is a workspace in the spirit of Claude Code and Cursor, with Halcy
 |---|---|
 | `ui/session.py` | One conversation as a stream of small events: `state`, `user`, `delta`, `assistant_done`, `error`, `info`, `chats`, `chat` and `conversation`. It loads the model, answers typed messages and runs the voice loop on background threads, so the window never freezes. It saves what it shows and switches between chats. It has no window code, so it is tested without one (`tests/test_ui_session.py`, `tests/test_history.py`). |
 | `ui/history.py` | The saved chats, in one SQLite file in your own data folder (`%LOCALAPPDATA%\Halcyon\history.db`). |
-| `ui/app.py` | The window, drawn by the web view Windows already has (Edge WebView2) through pywebview. It also holds the bridge the page calls: `settings`, `ready`, `send`, `mic`, `stop`, `answer`, `chats`, `new_chat`, `open_chat`, `rename_chat`, `pin_chat`, `delete_chat`. Every public attribute of the bridge is reachable from the page, so it has only those, and a test keeps it that way. |
+| `ui/app.py` | The window, drawn by the web view Windows already has (Edge WebView2) through pywebview. It also holds the bridge the page calls: `settings`, `ready`, `send`, `mic`, `stop`, `retry`, `open_setup`, `answer`, `chats`, `new_chat`, `open_chat`, `rename_chat`, `pin_chat`, `delete_chat`. Every public attribute of the bridge is reachable from the page, so it has only those, and a test keeps it that way. |
 | `ui/web/` | The page: HTML, CSS and a small script. Replies are escaped before the little formatting there is (code blocks, inline code, bold), because a model can be made to write HTML. |
 
 **Design.** Calm and plain: the colours of a dark sea with one turquoise accent. Motion happens only where the state changes, and none at all when the system asks for reduced motion.
 
 **Language.** The labels are Turkish or English. The default is the first language in Windows Settings > Language. The web view's own choice was not used because it follows the display language, which was English on a machine whose user writes Turkish. The TR/EN switch at the bottom of the chat list changes it, and the choice is remembered.
+
+## Starting
+
+Ollama runs the model, and it normally starts with Windows. When it is not running, the window starts it itself (`core/ollama_server.py`), without a console. A server that was already running is used and left running. One that the window started ends when the window closes, with the model's own process, so the graphics memory comes back. On Windows both are held in a job object, so they end even if Halcyon is killed.
+
+If Halcyon cannot start, a message says why in the window's language, and what can be done:
+
+| What is wrong | Buttons |
+|---|---|
+| Ollama is not installed | Try again, Open setup |
+| Ollama does not answer within 30 seconds, or is on another computer | Try again |
+| The model this computer would use has not been downloaded | Try again, Open setup |
+| Anything else, with the error itself | Try again, Open setup |
+
+"Open setup" opens `install.bat` in Halcyon's own folder, which asks before it downloads anything. The message stays when a saved chat is opened, because it holds the only way on.
+
+**Measured** on 15 December 2026, on the development laptop with Ollama closed: the session started the server, loaded `qwen3.5:9b` fully on the GPU and was ready in 49 s, read an attached file in both of two turns, and 2 s after closing no Ollama process was left and the card was back from 6722 to the 1382 MiB in use before.
 
 ## Past conversations
 

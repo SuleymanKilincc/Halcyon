@@ -97,7 +97,59 @@ def test_a_model_that_cannot_load_is_shown_as_an_error_not_a_crash():
 
     Session(events.append, build=broken).start().join(2)
     assert {"type": "state", "state": "error", "detail": "Ollama is not running"} in events
-    assert any(e["type"] == "error" and "Ollama is not running" in e["message"] for e in events)
+    assert events[-1] == {"type": "start_failed", "reason": "other", "detail": "Ollama is not running", "model": ""}
+
+
+def test_a_start_that_failed_can_be_tried_again_once_at_a_time():
+    from core.ollama_server import NO_MODEL, StartProblem
+
+    events, tries, gate = [], [], threading.Event()
+    closed = []
+
+    def build():
+        tries.append(1)
+        if len(tries) == 1:
+            raise StartProblem(NO_MODEL, "not pulled", model="qwen3.5:9b")
+        gate.wait(5)
+        return Assistant(llm=FakeLLM(), handler=answer, controller=FakeController(), close=lambda: closed.append(1))
+
+    session = Session(events.append, build=build)
+    session.start().join(2)
+    assert events[-1] == {"type": "start_failed", "reason": "model_missing", "detail": "not pulled",
+                          "model": "qwen3.5:9b"}
+    assert session.retry() and not session.retry()          # a second press while it is trying
+    gate.set()
+    wait_for(events, "info")
+    wait_for(events, "state", count=4)
+    assert events[-1] == {"type": "state", "state": "ready"} and len(tries) == 2
+    assert not session.retry()                              # it runs: nothing to try
+    session.close()
+    assert closed == [1]                                    # what was started for it ends with the window
+
+
+def test_a_window_closed_while_the_model_loads_ends_what_was_started():
+    gate, closed = threading.Event(), []
+
+    def build():
+        gate.wait(5)
+        return Assistant(llm=FakeLLM(), handler=answer, controller=FakeController(), close=lambda: closed.append(1))
+
+    session = Session(lambda event: None, build=build)
+    loading = session.start()
+    session.close()
+    gate.set()
+    loading.join(5)
+    assert closed == [1] and session.assistant is None and not session.retry()
+
+
+def test_only_halcyons_own_setup_can_be_opened(monkeypatch):
+    from ui import app
+
+    opened = []
+    assert app.open_setup("win32", opened.append)
+    assert [pathlib.Path(p).name for p in opened] == ["install.bat"]
+    assert not app.open_setup("linux", opened.append) and len(opened) == 1
+    assert Bridge().retry() is False                       # no session: nothing to start
 
 
 # ---------------------------------------------------------------------- text
@@ -259,7 +311,8 @@ def test_the_page_sees_only_the_calls_it_needs():
     public = {name for name in vars(Bridge()) if not name.startswith("_")} |              {name for name in dir(Bridge) if not name.startswith("_")}
     assert public == {"ready", "send", "mic", "emit", "chats", "new_chat", "open_chat", "rename_chat",
                       "pin_chat", "delete_chat", "settings", "stop", "answer",
-                      "open_link", "search_chats", "delete_all_chats", "open_data_folder"}
+                      "open_link", "search_chats", "delete_all_chats", "open_data_folder",
+                      "retry", "open_setup"}
 
 
 def test_the_window_opens_the_page_by_a_plain_file_address():

@@ -28,6 +28,11 @@
       "history.off": "Chats are not being saved.",
       "copy": "Copy", "copied": "Copied", "copy.failed": "Could not copy",
       "stop": "Stop the reply", "stopped": "stopped",
+      "start.ollama_missing": "Ollama, the program that runs the models, is not on this computer. Halcyon's setup installs it, and asks first.",
+      "start.ollama_silent": "Ollama, the program that runs the models, does not answer. Try again; if it stays like this, restart the computer.",
+      "start.model_missing": "The language model this computer would use ({model}) has not been downloaded. Halcyon's setup downloads it, and asks first.",
+      "start.other": "Halcyon could not start. Try again; if it stays like this, run the setup to repair it.",
+      "start.retry": "Try again", "start.setup": "Open setup", "start.setup.failed": "The setup could not be opened: run install.bat in Halcyon's folder.",
       "no.bridge": "The window could not reach Halcyon. Close it and open Halcyon again; if this keeps happening, run install.bat to repair it.",
       "chats.search": "Search chats", "chats.none": "No chat contains that.",
       "settings.title": "Settings", "settings.close": "Close", "settings.chats": "Chats",
@@ -80,6 +85,11 @@
       "history.off": "Sohbetler kaydedilmiyor.",
       "copy": "Kopyala", "copied": "Kopyalandı", "copy.failed": "Kopyalanamadı",
       "stop": "Cevabı durdur", "stopped": "durduruldu",
+      "start.ollama_missing": "Modelleri çalıştıran program olan Ollama bu bilgisayarda yok. Halcyon'un kurulumu, önce sana sorarak onu kurar.",
+      "start.ollama_silent": "Modelleri çalıştıran program olan Ollama cevap vermiyor. Yeniden dene; düzelmezse bilgisayarı yeniden başlat.",
+      "start.model_missing": "Bu bilgisayarın kullanacağı dil modeli ({model}) indirilmemiş. Halcyon'un kurulumu, önce sana sorarak onu indirir.",
+      "start.other": "Halcyon başlatılamadı. Yeniden dene; düzelmezse onarmak için kurulumu çalıştır.",
+      "start.retry": "Yeniden dene", "start.setup": "Kurulumu aç", "start.setup.failed": "Kurulum açılamadı: Halcyon klasöründeki install.bat'ı çalıştır.",
       "no.bridge": "Pencere Halcyon'a ulaşamadı. Kapatıp Halcyon'u yeniden aç; sürerse onarmak için install.bat'ı çalıştır.",
       "chats.search": "Sohbetlerde ara", "chats.none": "Bunu içeren bir sohbet yok.",
       "settings.title": "Ayarlar", "settings.close": "Kapat", "settings.chats": "Sohbetler",
@@ -772,6 +782,7 @@
   function receive(event) {
     switch (event.type) {
       case "state":
+        if (event.state === "loading") clearStartProblem();      // being tried again
         setState(event.state, event.detail);
         break;
       case "info":
@@ -797,6 +808,7 @@
         if (event.id !== activeId || event.id === null) clearAttached();
         activeId = event.id;
         showConversation(event.messages || []);
+        if (startEvent) showStartProblem(startEvent);
         renderChats();
         break;
       case "user":
@@ -859,12 +871,52 @@
       case "confirm_done":
         settleQuestion(event.id, event.answer);
         break;
+      case "start_failed":
+        showStartProblem(event);
+        break;
       case "error": {
         const bubble = addMessage("assistant", event.message);
         bubble.parentElement.classList.add("error");
         break;
       }
     }
+  }
+
+  // Halcyon could not start: what is wrong in the user's language, and what can be done about it.
+  // The message goes when it is tried again, so a second failure does not stack under the first.
+  // It is drawn again under a saved chat that is opened meanwhile: it holds the only way on.
+  let startProblem = null;      // the message
+  let startEvent = null;        // what it says, until it is tried again
+  function clearStartProblem() {
+    if (startProblem) startProblem.remove();
+    startProblem = startEvent = null;
+  }
+  function showStartProblem(event) {
+    clearStartProblem();
+    startEvent = event;
+    const reason = ["ollama_missing", "ollama_silent", "model_missing"].includes(event.reason) ? event.reason : "other";
+    const bubble = addMessage("assistant", "");
+    startProblem = bubble.parentElement;
+    startProblem.classList.add("error");
+    bubble.append(element("p", "", t(`start.${reason}`).replace("{model}", event.model || "")));
+    if (reason === "other" && event.detail) bubble.append(element("p", "start-detail", event.detail));
+    bubble._raw = bubble.innerText;
+    const buttons = element("div", "question-buttons");
+    const retry = element("button", "question-yes", t("start.retry"));
+    retry.type = "button";
+    retry.addEventListener("click", async () => {
+      retry.disabled = true;
+      if (!(await call("retry"))) retry.disabled = false;
+    });
+    buttons.append(retry);
+    if (reason !== "ollama_silent") {
+      const setup = element("button", "", t("start.setup"));
+      setup.type = "button";
+      setup.addEventListener("click", async () => { if (!(await call("open_setup"))) addNote(t("start.setup.failed")); });
+      buttons.append(setup);
+    }
+    bubble.append(buttons);
+    scrollDown();
   }
 
   // ------------------------------------------------------------ actions out

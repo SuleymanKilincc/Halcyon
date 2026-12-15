@@ -9,6 +9,7 @@ import subprocess
 import urllib.request
 from pathlib import Path
 
+from core.ollama_server import find_ollama
 from installer.plan import Gpu, Machine
 
 OLLAMA_HOST = "127.0.0.1:11434"      # the window's server (config.OLLAMA_BASE_URL); setup pins it
@@ -43,15 +44,6 @@ def read_gpu(run=subprocess.run) -> Gpu | None:
 
     # An idle Ollama model's memory, its runner's included, comes back when the window starts.
     return Gpu(name, total, min(total, free + ollama_reclaimable_gib(OLLAMA_URL)), driver)
-
-
-def find_ollama() -> str | None:
-    """The ollama command. Right after winget installs it, it is not on this console's PATH yet."""
-    found = shutil.which("ollama")
-    if found:
-        return found
-    local = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe"
-    return str(local) if local.is_file() else None
 
 
 def ollama_models(timeout: float = 3.0) -> frozenset[str] | None:
