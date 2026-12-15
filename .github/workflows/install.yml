@@ -1,0 +1,75 @@
+# Installs Halcyon for real with HalcyonSetup.exe, on a Windows that never had Ollama or the models:
+# the one thing the tests replace with fakes and a developer's computer cannot show. It downloads
+# about 5 GB, so it runs when setup itself changes, or by hand. The runner has no graphics card, so
+# this is the processor plan.
+name: install
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["packaging/**", "installer/**", "install.bat", "requirements.txt", "scripts/build_setup.py",
+            ".github/workflows/install.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      HALCYON_SETUP_SHOTS: ${{ github.workspace }}\shots
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Build HalcyonSetup.exe
+        run: python -m scripts.build_setup
+
+      - name: Install, in the window, with every question answered yes
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory shots | Out-Null
+          $setup = Start-Process dist/HalcyonSetup.exe "--passive --lang tr" -PassThru
+          $null = $setup.Handle; $setup.WaitForExit()      # not -Wait: that waits for Ollama too
+          Get-Content "$env:LOCALAPPDATA/Programs/Halcyon/install.log" -Encoding utf8 -Tail 60
+          if ($setup.ExitCode) { throw "setup ended with $($setup.ExitCode)" }
+
+      - name: What it left - shortcuts, the entry in Settings, a model that answers
+        shell: pwsh
+        run: |
+          $home_ = "$env:LOCALAPPDATA/Programs/Halcyon"
+          foreach ($place in "Programs", "Desktop") {
+            if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath($place)) "Halcyon.lnk"))) { throw "no shortcut in $place" }
+          }
+          Get-ItemProperty HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/Halcyon | Format-List Display*, EstimatedSize
+          Set-Location $home_
+          & venv/Scripts/python.exe -c "import ui.app, webview; from core.llm import installed_models; print(installed_models()); assert installed_models()"
+          if ($LASTEXITCODE) { throw "the window's own modules do not load" }
+
+      - name: Run it again - nothing is left to download
+        shell: pwsh
+        run: |
+          $setup = Start-Process dist/HalcyonSetup.exe "--passive --lang en" -PassThru
+          $null = $setup.Handle; $setup.WaitForExit()      # not -Wait: that waits for Ollama too
+          if ($setup.ExitCode) { throw "the second run ended with $($setup.ExitCode)" }
+
+      - name: Remove it as Settings does
+        shell: pwsh
+        run: |
+          $key = "HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/Halcyon"
+          cmd /c (Get-ItemProperty $key).QuietUninstallString
+          for ($i = 0; $i -lt 120 -and (Test-Path $key); $i++) { Start-Sleep 1 }
+          if ((Test-Path $key) -or (Test-Path "$env:LOCALAPPDATA/Programs/Halcyon")) { throw "something was left behind" }
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: setup-window
+          path: |
+            shots
+            ~/AppData/Local/Programs/Halcyon/install.log
