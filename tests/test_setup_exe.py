@@ -58,6 +58,7 @@ def test_a_tag_that_is_not_the_windows_version_is_refused(monkeypatch, capsys):
 def exe(tmp_path_factory):
     built = build_setup.build(tmp_path_factory.mktemp("dist"))
     digest = built.with_name("HalcyonSetup.exe.sha256").read_text().split()
+    assert b"\r" not in built.with_name("HalcyonSetup.exe.sha256").read_bytes()      # sha256sum -c on Linux
     assert digest == [hashlib.sha256(built.read_bytes()).hexdigest(), "HalcyonSetup.exe"]
     return built
 

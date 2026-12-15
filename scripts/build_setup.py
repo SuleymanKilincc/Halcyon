@@ -80,7 +80,8 @@ def build(out: Path) -> Path:
     if result.returncode:
         raise SystemExit(result.stdout + result.stderr)
     digest = hashlib.sha256(exe.read_bytes()).hexdigest()
-    (out / "HalcyonSetup.exe.sha256").write_text(f"{digest}  HalcyonSetup.exe\n", encoding="ascii")
+    (out / "HalcyonSetup.exe.sha256").write_text(f"{digest}  HalcyonSetup.exe\n", encoding="ascii",
+                                                     newline="\n")      # sha256sum -c reads a \r as part of the name
     return exe
 
 
