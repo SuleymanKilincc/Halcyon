@@ -310,7 +310,7 @@ After a no, every reply in English and Turkish said the download or extraction w
 
 ## Checked
 
-**Tests.** Forty-six tests cover the session, the store and the bridge, `tests/test_memory.py` covers what is remembered, `tests/test_project.py` (21) covers projects, and `tests/test_approval.py` (75) covers asking before a change:
+**Tests.** Forty-six tests cover the session, the store and the bridge, `tests/test_memory.py` covers what is remembered, `tests/test_project.py` (22) covers projects, and `tests/test_approval.py` (75) covers asking before a change:
 
 - the events arrive in order, and only one reply is written at a time;
 - a model that fails to load or fails half way, and a store that fails, are reported without stopping the conversation;

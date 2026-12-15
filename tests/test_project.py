@@ -9,7 +9,6 @@ import sqlite3
 import pytest
 
 import config
-import tools
 from core.project import INSTRUCTION_CHARS, LONG, NAMES_SHOWN, NO_FOLDER, NO_NAME, ProjectProblem, check, statement
 from test_history import exchange, make
 from test_llm_tool_loop import make_llm, text
@@ -31,6 +30,16 @@ def folder(tmp_path):
     made.mkdir()
     (made / "notes.txt").write_text("Motor: six", encoding="utf-8")
     return made
+
+
+@pytest.fixture
+def tools():
+    """The tools themselves, whose packages the test machines on GitHub do not have."""
+    for package in ("langchain", "py7zr", "bs4"):
+        pytest.importorskip(package)
+    import tools
+
+    return tools
 
 
 @pytest.fixture(autouse=True)
@@ -100,7 +109,18 @@ def test_the_project_reaches_the_prompt_of_the_next_message():
 
 # ------------------------------------------------------------- where the tools work
 
-def test_relative_paths_mean_the_open_projects_folder(folder, tmp_path, monkeypatch):
+def test_the_folder_the_tools_are_given(folder, tmp_path):
+    assert config.workspace_dir() == config.WORKSPACE_DIR
+    config.set_project_folder(folder)
+    assert config.workspace_dir() == config.get_workspace_path() == folder
+    assert config.get_workspace_path("a/b.txt") == (folder / "a" / "b.txt").resolve()
+    config.set_project_folder(tmp_path / "gone")
+    for ask in (config.workspace_dir, lambda: config.get_workspace_path("b.txt")):
+        with pytest.raises(FileNotFoundError, match="is not there"):
+            ask()
+
+
+def test_relative_paths_mean_the_open_projects_folder(tools, folder, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "WORKSPACE_DIR", tmp_path / "workspace")
     asked = []
     config.set_approval_callback(lambda operation, details: asked.append(details) or True)
@@ -114,7 +134,7 @@ def test_relative_paths_mean_the_open_projects_folder(folder, tmp_path, monkeypa
     assert (tmp_path / "workspace" / "new.txt").read_text() == "y" and (folder / "new.txt").read_text() == "x"
 
 
-def test_a_command_names_and_uses_the_projects_folder(folder, monkeypatch):
+def test_a_command_names_and_uses_the_projects_folder(tools, folder, monkeypatch):
     from core import commands
 
     ran = []
@@ -126,7 +146,7 @@ def test_a_command_names_and_uses_the_projects_folder(folder, monkeypatch):
     assert ran == [folder] and str(folder) in asked[0]
 
 
-def test_a_projects_folder_that_is_gone_is_never_made_again(tmp_path):
+def test_a_projects_folder_that_is_gone_is_never_made_again(tools, tmp_path):
     """Otherwise a drive taken out would come back as an empty folder with one new file in it."""
     gone = tmp_path / "gone"
     asked = []
