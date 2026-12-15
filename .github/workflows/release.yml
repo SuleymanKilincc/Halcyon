@@ -1,7 +1,7 @@
 # Builds HalcyonSetup.exe when a version tag is pushed and puts it on a DRAFT release: nobody sees it
 # until it is read through and published by hand on GitHub.
 #
-#   git tag v0.3.0-beta.1 && git push origin v0.3.0-beta.1
+#   git tag v0.3.0 && git push origin v0.3.0
 name: release
 
 on:
@@ -34,4 +34,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >
           gh release create "$env:GITHUB_REF_NAME" dist/HalcyonSetup.exe dist/HalcyonSetup.exe.sha256
-          --draft --prerelease --verify-tag --generate-notes --title "Halcyon $env:GITHUB_REF_NAME"
+          --draft --verify-tag --generate-notes --title "Halcyon $env:GITHUB_REF_NAME"

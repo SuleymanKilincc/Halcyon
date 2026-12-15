@@ -1,16 +1,18 @@
 // HalcyonSetup.exe: one file to download and double-click.
 //
 // It carries Halcyon's own files (about 1 MB, no models and no Python packages), puts them in
-// %LOCALAPPDATA%\Programs\Halcyon, lists Halcyon under Settings > Apps, and starts install.bat, which
-// shows its plan and asks before it downloads anything. Run again (a newer one, or the same) it
-// updates or repairs the files. Started by Settings > Apps it removes what setup put there.
+// %LOCALAPPDATA%\Programs\Halcyon, lists Halcyon under Settings > Apps, and runs the steps of
+// installer/ in its own window (SetupWindow.cs), which shows the plan and asks before it downloads
+// anything. Run again (a newer one, or the same) it updates or repairs. Started by Settings > Apps it
+// removes what setup put there.
 //
 // Built by scripts/build_setup.py with the C# 5 compiler that is part of Windows. Nothing here needs
-// an administrator, and nothing here uses the network.
+// an administrator, and nothing here uses the network: the steps do.
 //
-//   HalcyonSetup.exe [--dir FOLDER] [--lang tr|en] [--quiet] [--files-only] [--uninstall]
+//   HalcyonSetup.exe [--dir FOLDER] [--lang tr|en] [--passive | --quiet] [--files-only] [--uninstall]
 //
-// --quiet asks nothing and writes to the standard output; --files-only stops after the files.
+// --passive shows the window but asks nothing and does not open Halcyon at the end; --quiet shows
+// nothing and writes to the standard output. Both agree to the plan. --files-only stops after the files.
 
 using System;
 using System.Collections.Generic;
@@ -23,6 +25,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -41,24 +44,30 @@ static class Setup
     const string ExeName = "HalcyonSetup.exe";
     const string AppKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Halcyon";
 
-    static bool turkish, quiet, filesOnly, uninstall;
+    public static bool Turkish, Passive;
+    static bool quiet, filesOnly, uninstall;
+    static string python;                              // the python.exe the steps run with
+    static Process steps;
+    static readonly object stepsLock = new object();
     static string folder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Halcyon");
 
-    static string T(string tr, string en) { return turkish ? tr : en; }
+    public static string T(string tr, string en) { return Turkish ? tr : en; }
+    public static string Folder { get { return folder; } set { folder = Path.GetFullPath(value).TrimEnd('\\'); } }
+    public static bool IsHalcyon(string path) { return File.Exists(Path.Combine(path, ListName)); }
+    public static bool Updating { get { return IsHalcyon(folder); } }
 
     [STAThread]
     static int Main(string[] args)
     {
-        turkish = PrefersTurkish();
+        Turkish = PrefersTurkish();
         Application.EnableVisualStyles();
         try
         {
             Read(args);
             folder = Path.GetFullPath(folder);
-            if (Path.GetPathRoot(folder) == folder)
-                throw new Refused(T("Bir diskin kendisine kurulamaz: ", "Not into the root of a disk: ") + folder);
-            folder = folder.TrimEnd('\\');
+            RefuseRoot();
+            Folder = folder;
             return uninstall ? Uninstall() : Install();
         }
         catch (Refused refused) { Say(refused.Message, true); return 1; }
@@ -74,10 +83,11 @@ static class Setup
         for (int i = 0; i < args.Length; i++)
         {
             if (args[i] == "--quiet") quiet = true;
+            else if (args[i] == "--passive") Passive = true;
             else if (args[i] == "--files-only") filesOnly = true;
             else if (args[i] == "--uninstall") uninstall = true;
             else if (args[i] == "--dir" && i + 1 < args.Length) folder = args[++i];
-            else if (args[i] == "--lang" && i + 1 < args.Length) turkish = args[++i] == "tr";
+            else if (args[i] == "--lang" && i + 1 < args.Length) Turkish = args[++i] == "tr";
             else throw new Refused(T("Bilinmeyen seçenek: ", "Unknown option: ") + args[i]);
         }
     }
@@ -94,47 +104,194 @@ static class Setup
 
     static void Say(string message, bool problem = false)
     {
-        if (quiet)
-        {
-            byte[] line = new UTF8Encoding(false).GetBytes(message + "\n");
-            using (Stream output = Console.OpenStandardOutput()) output.Write(line, 0, line.Length);
-        }
+        if (quiet || Passive) Print(message);
         else MessageBox.Show(message, "Halcyon", MessageBoxButtons.OK,
                              problem ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
+    }
+
+    public static void Print(string message)
+    {
+        byte[] line = new UTF8Encoding(false).GetBytes(message + "\n");
+        using (Stream output = Console.OpenStandardOutput()) output.Write(line, 0, line.Length);
+    }
+
+    static int ShowWindow(bool removing)
+    {
+        using (SetupWindow window = new SetupWindow(removing)) { Application.Run(window); return window.Code; }
     }
 
     // ------------------------------------------------------------------ install
 
     static int Install()
     {
-        bool update = File.Exists(Path.Combine(folder, ListName));
+        if (!quiet && !filesOnly)
+        {
+            bool first;      // a second double-click while the first window is open
+            using (new Mutex(true, @"Local\HalcyonSetup", out first))
+            {
+                if (first) return ShowWindow(false);
+                Say(T("Halcyon kurulumu zaten açık.", "Halcyon Setup is already open."));
+                return 1;
+            }
+        }
+        CheckFolder();
+        PutFiles();
+        if (filesOnly) { Say(T("Dosyalar hazır: ", "The files are in place: ") + folder); return 0; }
+        Register();
+        if (!FindPython() && !InstallPython())
+            throw new Refused(T("Python 3.10, 3.11 ya da 3.12 gerekiyor.", "Python 3.10, 3.11 or 3.12 is needed."));
+        int code = RunSteps(delegate(Dictionary<string, object> told)
+        {
+            if ((string)told["type"] == "line") Print((string)told["text"]);
+            if ((string)told["type"] == "plan") Print(told["total"] + "\n" + string.Join("\n", ((System.Collections.IList)told["notes"]).Cast<string>()));
+        });
+        if (code == 0) NoteSize();
+        return code;
+    }
+
+    static void RefuseRoot()
+    {
+        if (Path.GetPathRoot(folder).TrimEnd('\\') == folder.TrimEnd('\\'))
+            throw new Refused(T("Bir diskin kendisine kurulamaz: ", "Not into the root of a disk: ") + folder);
+    }
+
+    public static void CheckFolder()
+    {
+        RefuseRoot();
         // A folder with anything else in it (a project, the desktop) is not ours to write into.
-        if (!update && Directory.Exists(folder)
+        if (!Updating && Directory.Exists(folder)
             && Directory.EnumerateFileSystemEntries(folder).Any(entry => Path.GetFileName(entry) != NewName))
             throw new Refused(T("Bu klasör boş değil ve içinde Halcyon yok: ",
                                 "This folder is not empty and Halcyon is not in it: ") + folder);
         RefuseWhileOpen();
-        if (!quiet)
+    }
+
+    // ------------------------------------------------- Python and the steps (installer/)
+
+    // Runs a program with no console and returns its exit code, 127 when it is not there.
+    static int Call(string file, string arguments, out string said)
+    {
+        ProcessStartInfo start = new ProcessStartInfo(file, arguments);
+        start.UseShellExecute = false;
+        start.CreateNoWindow = start.RedirectStandardOutput = true;
+        start.StandardOutputEncoding = new UTF8Encoding(false);
+        start.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
+        start.EnvironmentVariables["PYTHON_MANAGER_AUTOMATIC_INSTALL"] = "false";      // looking must not install one
+        said = "";
+        try
         {
-            using (Welcome welcome = new Welcome(folder, update, turkish))
+            using (Process process = Process.Start(start))
             {
-                if (welcome.ShowDialog() != DialogResult.OK) return 1;
-                turkish = welcome.Turkish;
+                said = process.StandardOutput.ReadToEnd().Trim();
+                process.WaitForExit();
+                return process.ExitCode;
             }
-            RefuseWhileOpen();
         }
-        PutFiles();
-        if (filesOnly) { Say(T("Dosyalar hazır: ", "The files are in place: ") + folder); return 0; }
-        Register();
-        ProcessStartInfo start = new ProcessStartInfo(Path.Combine(folder, "install.bat"),
-                                                      "--lang " + (turkish ? "tr" : "en"));
+        catch (System.ComponentModel.Win32Exception) { return 127; }
+    }
+
+    // The versions install.bat accepts, in its order; a test compares the two.
+    public static bool FindPython()
+    {
+        const string ask = "-c \"import sys; print(sys.executable); sys.exit(not (3, 10) <= sys.version_info[:2] <= (3, 12))\"";
+        string own = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                                  "Programs", "Python", "Python312", "python.exe");
+        foreach (string[] one in new[] { new[] { "py", "-3.12 " }, new[] { "py", "-3.11 " }, new[] { "py", "-3.10 " },
+                                         new[] { "python", "" }, new[] { own, "" } })
+        {
+            string said;
+            if (Call(one[0], one[1] + ask, out said) == 0 && File.Exists(said)) { python = said; return true; }
+        }
+        return false;
+    }
+
+    public static bool InstallPython()
+    {
+        string said;
+        Call("winget", "install -e --id Python.Python.3.12 --scope user --accept-source-agreements "
+             + "--accept-package-agreements --disable-interactivity", out said);
+        return FindPython();
+    }
+
+    public static Dictionary<string, object> Plan()
+    {
+        Dictionary<string, object> plan = null;
+        string problem = Steps("--plan", delegate(Dictionary<string, object> told) { if ((string)told["type"] == "plan") plan = told; }).Item2;
+        if (plan == null) throw new Refused(T("Bilgisayar incelenemedi: ", "The computer could not be checked: ") + problem);
+        return plan;
+    }
+
+    public static int RunSteps(Action<Dictionary<string, object>> tell)
+    {
+        Tuple<int, string> end = Steps("", tell);
+        if (end.Item1 != 0 && end.Item2.Length > 0)
+            File.AppendAllText(Path.Combine(folder, "install.log"), end.Item2 + "\n", new UTF8Encoding(false));
+        return end.Item1;
+    }
+
+    // python -m installer --events: one JSON object per line. Returns the exit code and what went to
+    // the error output, which is where Python says why it could not start.
+    static Tuple<int, string> Steps(string option, Action<Dictionary<string, object>> tell)
+    {
+        ProcessStartInfo start = new ProcessStartInfo(python, "-m installer --events " + option + " --lang " + (Turkish ? "tr" : "en"));
+        start.WorkingDirectory = folder;
+        start.UseShellExecute = false;
+        start.CreateNoWindow = start.RedirectStandardOutput = start.RedirectStandardError = true;
+        start.StandardOutputEncoding = start.StandardErrorEncoding = new UTF8Encoding(false);
+        start.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
+        StringBuilder wrong = new StringBuilder();
+        JavaScriptSerializer json = new JavaScriptSerializer();
+        using (Process process = new Process())
+        {
+            process.StartInfo = start;
+            process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e) { if (e.Data != null) lock (wrong) wrong.AppendLine(e.Data); };
+            lock (stepsLock) { process.Start(); steps = process; }
+            try
+            {
+                process.BeginErrorReadLine();
+                string line;
+                while ((line = process.StandardOutput.ReadLine()) != null)
+                    if (line.StartsWith("{")) tell(json.Deserialize<Dictionary<string, object>>(line));
+                process.WaitForExit();
+                lock (wrong) return Tuple.Create(process.ExitCode, wrong.ToString().Trim());
+            }
+            finally { lock (stepsLock) steps = null; }
+        }
+    }
+
+    // With everything it started: pip and the rest run as its children.
+    public static void StopSteps()
+    {
+        int id;
+        lock (stepsLock) { if (steps == null) return; id = steps.Id; }
+        string said;
+        Call("taskkill", "/T /F /PID " + id, out said);
+    }
+
+    public static void OpenHalcyon()
+    {
+        ProcessStartInfo start = new ProcessStartInfo(Path.Combine(folder, "venv", "Scripts", "pythonw.exe"), "-m ui");
         start.WorkingDirectory = folder;
         start.UseShellExecute = true;
         Process.Start(start);
-        return 0;
     }
 
-    static void PutFiles()
+    // Settings > Apps shows how much room a program takes.
+    public static void NoteSize()
+    {
+        long bytes = SizeOf(@"\\?\" + folder);
+        using (RegistryKey key = Registry.CurrentUser.OpenSubKey(AppKey, true))
+            if (key != null) key.SetValue("EstimatedSize", (int)Math.Min(int.MaxValue, bytes / 1024), RegistryValueKind.DWord);
+    }
+
+    static long SizeOf(string path)
+    {
+        DirectoryInfo here = new DirectoryInfo(path);
+        if ((here.Attributes & FileAttributes.ReparsePoint) != 0) return 0;
+        return here.GetFiles().Sum(file => file.Length) + here.GetDirectories().Sum(inner => SizeOf(inner.FullName));
+    }
+
+    public static void PutFiles()
     {
         Directory.CreateDirectory(folder);
         List<string> before = ReadList();
@@ -173,7 +330,7 @@ static class Setup
         WriteList(now);
     }
 
-    static void Register()
+    public static void Register()
     {
         using (RegistryKey key = Registry.CurrentUser.CreateSubKey(AppKey))
         {
@@ -195,19 +352,28 @@ static class Setup
 
     static int Uninstall()
     {
-        if (!File.Exists(Path.Combine(folder, ListName)))
+        CheckRemoval();
+        string self = Path.GetFullPath(Assembly.GetExecutingAssembly().Location);
+        if (self.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase)) return FromTemp(self);
+        if (!quiet) return ShowWindow(true);
+        Say(RemoveAll());
+        return 0;
+    }
+
+    static List<string> CheckRemoval()
+    {
+        if (!Updating)
             throw new Refused(T("Bu klasörde Halcyon kurulu değil: ", "Halcyon is not installed in this folder: ") + folder);
         List<string> names = ReadList();
         foreach (string name in names) Inside(folder, name);       // all of them, before anything goes
         RefuseWhileOpen();
-        string self = Path.GetFullPath(Assembly.GetExecutingAssembly().Location);
-        if (self.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase)) return FromTemp(self);
-        if (!quiet && MessageBox.Show(
-                T("Halcyon bu bilgisayardan kaldırılsın mı?\n\nSohbetlerin ve Ollama modelleri silinmez.",
-                  "Remove Halcyon from this computer?\n\nYour chats and the Ollama models are kept."),
-                "Halcyon", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
-            return 1;
+        return names;
+    }
 
+    // Returns what was kept, and where.
+    public static string RemoveAll()
+    {
+        List<string> names = CheckRemoval();
         RemoveShortcuts();
         // What setup downloaded or made, then the files it put there, then the folders left empty.
         // A file the user put there is on none of these lists, so it stays.
@@ -226,13 +392,12 @@ static class Setup
             string listed = key == null ? null : key.GetValue("InstallLocation") as string;
             if (string.Equals(listed, folder, StringComparison.OrdinalIgnoreCase)) Registry.CurrentUser.DeleteSubKeyTree(AppKey, false);
         }
-        string kept = T("Halcyon kaldırıldı.\n\nSohbetlerin duruyor: ", "Halcyon was removed.\n\nYour chats are kept: ")
+        string kept = T("Sohbetlerin ve hatırladıkları duruyor: ", "Your chats are kept, and what it remembers: ")
             + Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Halcyon")
             + T("\nModelleri silmek için: ollama rm MODEL", "\nTo delete a model: ollama rm MODEL");
         if (Directory.Exists(folder))
             kept += T("\n\nSenin dosyaların da duruyor: ", "\n\nFiles of your own are kept too: ") + folder;
-        Say(kept);
-        return 0;
+        return kept;
     }
 
     // A running program cannot delete itself, so a copy in the temporary folder does the work.
@@ -241,7 +406,7 @@ static class Setup
         string copy = Path.Combine(Path.GetTempPath(), "Halcyon-" + Guid.NewGuid().ToString("N") + ".exe");
         File.Copy(self, copy);
         ProcessStartInfo start = new ProcessStartInfo(copy,
-            "--uninstall --dir \"" + folder + "\" --lang " + (turkish ? "tr" : "en") + (quiet ? " --quiet" : ""));
+            "--uninstall --dir \"" + folder + "\" --lang " + (Turkish ? "tr" : "en") + (quiet ? " --quiet" : Passive ? " --passive" : ""));
         start.UseShellExecute = false;
         start.WorkingDirectory = Path.GetTempPath();       // not the folder that is about to go
         Process.Start(start).Dispose();
@@ -347,69 +512,5 @@ static class Setup
             if (file.StartsWith(python, StringComparison.OrdinalIgnoreCase))
                 throw new Refused(T("Halcyon açık. Kapatıp yeniden deneyin.", "Halcyon is open. Close it and try again."));
         }
-    }
-}
-
-class Welcome : Form
-{
-    public bool Turkish;
-    readonly Label title = new Label(), body = new Label();
-    readonly Button go = new Button(), cancel = new Button(), language = new Button();
-    readonly string folder;
-    readonly bool update;
-
-    public Welcome(string folder, bool update, bool turkish)
-    {
-        this.folder = folder; this.update = update; Turkish = turkish;
-        Text = "Halcyon " + Application.ProductVersion;
-        Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
-        AutoScaleDimensions = new SizeF(96, 96);
-        AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(520, 348);
-        Font = new Font("Segoe UI", 10);
-        BackColor = Color.FromArgb(15, 27, 36);
-        ForeColor = Color.FromArgb(230, 238, 242);
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = MinimizeBox = false;
-        StartPosition = FormStartPosition.CenterScreen;
-        title.SetBounds(28, 22, 464, 36);
-        title.Font = new Font("Segoe UI Semibold", 16);
-        body.SetBounds(30, 66, 462, 220);
-        go.SetBounds(362, 298, 130, 34);
-        cancel.SetBounds(246, 298, 106, 34);
-        language.SetBounds(28, 298, 60, 34);
-        go.DialogResult = DialogResult.OK;
-        cancel.DialogResult = DialogResult.Cancel;
-        language.Click += delegate { Turkish = !Turkish; Write(); };
-        foreach (Button button in new[] { go, cancel, language })
-        {
-            button.FlatStyle = FlatStyle.Flat;
-            button.FlatAppearance.BorderColor = Color.FromArgb(44, 66, 80);
-        }
-        go.BackColor = Color.FromArgb(42, 178, 192);
-        go.ForeColor = Color.FromArgb(10, 20, 27);
-        AcceptButton = go;
-        CancelButton = cancel;
-        Controls.AddRange(new Control[] { title, body, go, cancel, language });
-        ActiveControl = go;
-        Write();
-    }
-
-    void Write()
-    {
-        title.Text = update ? (Turkish ? "Halcyon güncellensin mi?" : "Update Halcyon?")
-                            : (Turkish ? "Halcyon kurulsun mu?" : "Install Halcyon?");
-        body.Text = (Turkish
-            ? "Bilgisayarında çalışan, Türkçe ve İngilizce konuşan yapay zekâ asistanı.\n\n"
-              + "Halcyon'un dosyaları şu klasöre konur:\n" + folder + "\n\n"
-              + "Sonra bir konsol penceresi açılır: bilgisayarına uygun modeli seçer, ne kadar "
-              + "indireceğini söyler ve başlamadan önce sana sorar. Yönetici izni gerekmez."
-            : "An AI assistant that runs on your own computer and speaks Turkish and English.\n\n"
-              + "Halcyon's files go to this folder:\n" + folder + "\n\n"
-              + "Then a console window opens: it picks the model that fits your computer, says how much "
-              + "it will download, and asks before it starts. No administrator rights are needed.");
-        go.Text = update ? (Turkish ? "Güncelle" : "Update") : (Turkish ? "Kur" : "Install");
-        cancel.Text = Turkish ? "Vazgeç" : "Cancel";
-        language.Text = Turkish ? "EN" : "TR";
     }
 }

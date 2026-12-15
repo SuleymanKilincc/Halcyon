@@ -121,7 +121,7 @@ Python 3.10 to 3.12; setup prefers 3.12 ([docs/INSTALL.md](docs/INSTALL.md)). It
 
 ## Install
 
-**Windows 10 or 11:** download **`HalcyonSetup.exe`** from [Releases](https://github.com/SuleymanKilincc/Halcyon/releases) (from v0.3.0-beta.1 on) and double-click it. It is under 1 MB. It puts Halcyon in your user folder, needs no administrator rights, and can be removed under Settings > Apps. Windows may warn that the publisher is unknown, because the file is not signed: [what that means and how to check it](docs/INSTALL.md#windows-says-the-publisher-is-unknown).
+**Windows 10 or 11:** download **`HalcyonSetup.exe`** from [Releases](https://github.com/SuleymanKilincc/Halcyon/releases) and double-click it. It is under 1 MB. It puts Halcyon in your user folder, needs no administrator rights, and can be removed under Settings > Apps. Windows may warn that the publisher is unknown, because the file is not signed: [what that means and how to check it](docs/INSTALL.md#windows-says-the-publisher-is-unknown).
 
 **From the source:** clone the repository and double-click **`install.bat`**.
 
@@ -151,7 +151,7 @@ pip install -r requirements-test.txt
 pytest
 ```
 
-994 tests, about a minute, and **no microphone, GPU or Ollama server required**: the hardware and the model server are replaced by fakes, so what gets tested is the project's own logic — sentence splitting, profile selection, the VRAM planner (including what it would choose for cards from 4 to 32 GB), the spill-and-step-down loop, the end-of-speech state machine, the tool-calling loop and conversation memory, and the mode rules and switching conversation. They run on every push on Ubuntu and Windows via GitHub Actions.
+1009 tests, about a minute, and **no microphone, GPU or Ollama server required**: the hardware and the model server are replaced by fakes, so what gets tested is the project's own logic — sentence splitting, profile selection, the VRAM planner (including what it would choose for cards from 4 to 32 GB), the spill-and-step-down loop, the end-of-speech state machine, the tool-calling loop and conversation memory, and the mode rules and switching conversation. They run on every push on Ubuntu and Windows via GitHub Actions.
 
 The tests were checked by deliberately breaking the code: a one-character change to a threshold, and reverting a past bug fix, each turned exactly the right test red.
 

@@ -15,6 +15,7 @@ TEXT = {
     "downloads": ("İndirilecekler:", "To download:"),
     "total": ("Toplam yaklaşık {gb:.1f} GB indirme, diskte {disk:.0f} GB yer ({free:.0f} GB boş).",
               "About {gb:.1f} GB to download, {disk:.0f} GB on disk ({free:.0f} GB free)."),
+    "if_needed": ("gerekirse", "if needed"),
     "item.packages": ("Python paketleri (PyTorch ve diğerleri)", "Python packages (PyTorch and the rest)"),
     "item.ollama": ("Ollama (modelleri çalıştıran program)", "Ollama (the program that runs the models)"),
     "item.voices": ("Türkçe ve İngilizce sesler (Piper)", "Turkish and English voices (Piper)"),
