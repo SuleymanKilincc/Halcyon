@@ -62,6 +62,16 @@ def ollama_models(timeout: float = 3.0) -> frozenset[str] | None:
     return frozenset(names)
 
 
+def pulled_on_disk(env=os.environ) -> frozenset[str]:
+    """
+    The models Ollama keeps, read from its folder. The window ends the Ollama it started, so when
+    setup runs again its server is usually not there to ask, and the plan counted 6.55 GB again.
+    """
+    home = Path(env["OLLAMA_MODELS"]) if env.get("OLLAMA_MODELS") else Path.home() / ".ollama" / "models"
+    library = home / "manifests" / "registry.ollama.ai" / "library"
+    return frozenset(f"{path.parent.name}:{path.name}" for path in library.glob("*/*") if path.is_file())
+
+
 # faster-whisper's names for the models in the planner (faster_whisper.utils._MODELS).
 WHISPER_REPOS = {
     "base": "Systran/faster-whisper-base",
@@ -137,7 +147,7 @@ def read_machine(root: Path) -> Machine:
         ollama=find_ollama() is not None,
         winget=shutil.which("winget") is not None,
         free_disk_gb=shutil.disk_usage(root).free / 1e9,
-        pulled=ollama_models() or frozenset(),
+        pulled=ollama_models() or pulled_on_disk(),
         cached=cached_speech(root),
         packages=(root / "venv" / "pyvenv.cfg").is_file(),
         webview2=webview2_version() is not None,

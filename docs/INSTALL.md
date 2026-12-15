@@ -1,17 +1,18 @@
 # Installing Halcyon
 
-Download **`HalcyonSetup.exe`** from [Releases](https://github.com/SuleymanKilincc/Halcyon/releases) (from v0.3.0-beta.1 on) and double-click it, or clone the repository and double-click **`install.bat`** in it. Either way setup is the same. It needs Windows 10 or 11 and an internet connection; an NVIDIA graphics card is used when there is one. Nothing needs administrator rights.
+Download **`HalcyonSetup.exe`** from [Releases](https://github.com/SuleymanKilincc/Halcyon/releases) and double-click it, or clone the repository and double-click **`install.bat`** in it. Either way setup is the same. It needs Windows 10 or 11 and an internet connection; an NVIDIA graphics card is used when there is one. Nothing needs administrator rights.
 
 ## HalcyonSetup.exe
 
 One file, 0.4 MB. It holds Halcyon's own files and nothing else: the Python packages and the models are downloaded by setup, after you agree to the plan.
 
-- **It shows where the files go**, `%LOCALAPPDATA%\Programs\Halcyon`, and waits for a click. Then it puts them there and starts `install.bat`, which asks again before it downloads.
+- **One window, no console.** The first page shows the folder (`%LOCALAPPDATA%\Programs\Halcyon`, or one you pick). The second shows the plan for this computer: the model, each download with its size, and the disk space. Nothing is downloaded before you press *Download, install*. Then it shows the ten steps of `install.bat` with the size, the speed and the time left, and at the end offers to open Halcyon.
+- **Stopping is safe.** Given up at the plan, a first installation leaves nothing behind. Stopped later, what was downloaded is kept, and running it again goes on from there.
 - **Run again, it updates or repairs.** Its own files are replaced, files a newer version no longer has are removed, and everything else in the folder stays. The new files are unpacked completely first, so a full disk leaves the old version as it was.
 - **Settings > Apps > Halcyon > Uninstall** removes the files, the Python environment, the voices and the shortcuts. Your chats, the Ollama and Whisper models, and any file you put in the folder are kept, and it says where they are. A copy of the uninstaller (0.4 MB) stays in the temporary folder, because a running program cannot delete itself.
 - **It refuses** a folder that has something else in it, and to update or remove a Halcyon that is open.
 
-It uses no network and no administrator rights. `--dir FOLDER` puts it somewhere else, `--quiet` asks nothing, `--files-only` stops after the files.
+It needs no administrator rights. `--dir FOLDER` puts it somewhere else. `--passive` shows the window but asks nothing, `--quiet` shows nothing; both agree to the plan and to the licences of what is installed with winget. `--files-only` stops after the files.
 
 ### Windows says the publisher is unknown
 
@@ -40,7 +41,7 @@ In order:
 11. **Creates "Halcyon" shortcuts** in the Start menu and on the desktop. They open the window with no console.
 12. **Checks the result** with `python -m installer.check`: it shows the setup the window will choose (its own planner, typing first) and stops with an error if PyTorch cannot use the NVIDIA card it was installed for, or if Ollama does not have the model. Then it offers to open Halcyon.
 
-Every command and its exit code goes to `install.log` in the Halcyon folder, and so does every line of the last check, which says what is missing. The output of pip and Ollama stays on the screen only: sent through a pipe they would stop drawing their progress bars. If a step fails, setup stops, says so and points to the log. Running `install.bat` again skips the steps that are done, so it is also how you repair or update an installation.
+Every command and its exit code goes to `install.log` in the Halcyon folder, and so does every line of the last check, which says what is missing. With `install.bat` the output of pip and Ollama stays on the screen only, because through a pipe they stop drawing their progress bars. The window reads their sizes another way (`installer/events.py`: pip's raw progress, Ollama's own API, the growing files of the speech models), so there the log has their output too. If a step fails, setup stops, says so and points to the log. Running `install.bat` again skips the steps that are done, so it is also how you repair or update an installation.
 
 ```
 install.bat --plan        show what would be installed, change nothing
@@ -82,11 +83,11 @@ What is already on the computer (an Ollama model, a Whisper model in the Hugging
 
 **Python 3.10 to 3.12.** `requirements.txt` resolves on all three (checked with `uv pip compile` for Windows, wheels required for every compiled package). It does not resolve on 3.13: `numpy<2` has no wheels there, and `langchain-community` 0.4 needs numpy 2. Python 3.10 reached its end of life in October 2026, so setup prefers 3.12 and installs 3.12 when there is none.
 
-**A small .exe around the script, not a bundle.** A PyInstaller bundle with torch is reported at 3-4 GB (docs/PRODUCT.md), and it would still have to download the models. `HalcyonSetup.exe` carries only Halcyon's own files and starts the same script, so there is one setup to test, and it can be repaired by running it again. It is written in C# for the .NET Framework because both the compiler and the runtime are part of Windows 10 and 11: building it needs no download, and running it needs nothing installed.
+**A small .exe around the script, not a bundle.** A PyInstaller bundle with torch is reported at 3-4 GB (docs/PRODUCT.md), and it would still have to download the models. `HalcyonSetup.exe` carries only Halcyon's own files and runs the same steps (`python -m installer --events`) in its own window, so there is one setup to test, and it can be repaired by running it again. It is written in C# for the .NET Framework because both the compiler and the runtime are part of Windows 10 and 11: building it needs no download, and running it needs nothing installed.
 
 **Turkish letters in the user's name.** Halcyon is installed under the user's folder, so "C:\Users\Süleyman" is part of every path. On 15 December 2026, from such a folder, espeak-ng (inside Piper) did not find its data and ended the whole program, and torch could not open Silero's voice detector. `voice/paths.py` gives espeak the folder's 8.3 name, or a copy under ProgramData where the disk keeps none, and the detector is read in Python. The shortcuts had the same trouble one step further: `WScript.Shell` writes paths in the system's code page, so on a Windows set to English the link of a user called Işıl opened nothing. They are now filled in through `Shell.Application`, which keeps every letter. Afterwards both voices and the detector loaded, and Turkish was spoken, from a folder named "Süleyman Kılınç ğşç". Whisper (the tiny model, on the processor) and ONNX Runtime had opened their files there without help.
 
-**A release is a tag.** Pushing a tag such as `v0.3.0-beta.1` builds the file on GitHub's Windows machine and puts it on a draft release with its SHA-256 (`.github/workflows/release.yml`). The build stops if the tag is not the version in `ui/app.py`. Publishing the draft is done by hand.
+**A release is a tag.** Pushing a tag such as `v0.3.0` builds the file on GitHub's Windows machine and puts it on a draft release with its SHA-256 (`.github/workflows/release.yml`). The build stops if the tag is not the version in `ui/app.py`. Publishing the draft is done by hand.
 
 ## Checked
 
@@ -112,7 +113,7 @@ What is already on the computer (an Ollama model, a Whisper model in the Hugging
 - the shortcut and the window use the same icon file and the same taskbar id, so a pinned shortcut is the window's own icon;
 - the last check's lines reach the log as well as the screen.
 
-`tests/test_setup_exe.py`, 15 tests, builds `HalcyonSetup.exe` and runs it on Windows, always in a folder of the test's own with a Turkish name: a first install, one cut short, an update that keeps the user's files, an open Halcyon, a folder that is not Halcyon's, a file list that points outside the folder, an uninstall with a path longer than 260 characters or a link to another folder, and shortcuts for a user name with letters from three alphabets. `tests/test_paths.py`, 7 tests, covers the Turkish user name, with the real Piper where it is installed.
+`tests/test_installer_events.py`, 13 tests, covers what the window is told: pip's and Ollama's progress, failed steps, an update's plan, and models found while Ollama is closed. `tests/test_setup_exe.py`, 17 tests, builds `HalcyonSetup.exe` and runs it on Windows, always in a folder of the test's own with a Turkish name: a first install, one cut short, an update that keeps the user's files, an open Halcyon, a folder that is not Halcyon's, a file list that points outside the folder, an uninstall with a path longer than 260 characters or a link to another folder, and shortcuts for a user name with letters from three alphabets. `tests/test_paths.py`, 7 tests, covers the Turkish user name, with the real Piper where it is installed.
 
 Thirty-three deliberate breaks of the code (each decision above undone in turn, the pip step, the last check, the fixes from review and the text-only copy among them) each turned a test red.
 
@@ -121,10 +122,11 @@ Thirty-three deliberate breaks of the code (each decision above undone in turn, 
 - *1 December 2026, Python 3.12.* Every step ran, exit 0, in 23 minutes (1373 s). The environment came to 5.12 GB. The shortcuts were made and the window opened, but it showed the demo's sample chats: the page had started the demo when the bridge to Python was not there within 300 ms. That could not be made to happen again (the bridge came within 20-160 ms on Python 3.10 and 3.12, also with nothing compiled yet), but the timer is gone: in the window the page now waits for the bridge, and says so if it never comes.
 - *7 and 10 December 2026, Python 3.10.* PyTorch failed to install: Python 3.10's own pip could not read PyTorch's index (see *pip updated first*). With the pip step added and the same old-pip environment put back, setup updated pip and installed PyTorch and the packages. It was stopped halfway through downloading `qwen3.5:9b` (2.4 of 5.6 GB). Run again three days later, it skipped the environment, pip and PyTorch as done, went on with the download where it had stopped, then fetched the speech models, made the shortcuts and passed the check (`gpu-9b-8k`, CUDA available): exit 0. The model download took 42 minutes at about 3 MB/s, most of the time. The window opened from that environment reached Python, said *Ready* and loaded `qwen3.5:9b`, with 12% of it on the processor (see *A text-only copy of the model*). With the copy step added, setup ran again in 26 seconds: it skipped every download, made `qwen3.5:9b-text`, and the check named it as what goes to Ollama. The window it opened loaded the copy with 33 of 33 layers on the GPU.
 
+- *15 December 2026, the window of `HalcyonSetup.exe`.* On the development laptop, from a folder with Turkish letters and with downloads turned off (the packages and models were already there): all ten steps, the shortcut and the Settings entry, exit 0 in 52 seconds. Pressed through by its own buttons, it changed language, showed the plan, and left nothing behind when given up there.
+
 **Not yet:**
 
-- It has not been run on a computer that never had Python, Ollama or the models: Windows 11 Home has no Windows Sandbox to make one.
 - The deep-mode model packs are not downloaded by setup; the window names the `ollama pull` command when a pack is missing.
-- `HalcyonSetup.exe` has not been taken from its window to a finished installation in one go. Its files were put in place and the plan was shown from there (15 December 2026); the steps after that are the `install.bat` installations above. Its Settings > Apps entry has not been tried either.
+- The window has not downloaded the NVIDIA packages and the 9B model on a computer that had neither; those downloads are the `install.bat` installations above. It has not installed Python itself on a computer without one.
 - It is not signed, and Halcyon does not update itself: Settings in the window links to the new versions.
 - Setup downloads only the model the plan chose. When something else holds graphics memory, the window cannot step down to a smaller model, because none is there, and part of the model runs on the processor. `ollama pull qwen3.5:4b` gives it one to step down to.

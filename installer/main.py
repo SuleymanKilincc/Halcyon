@@ -142,6 +142,8 @@ class StepFailed(RuntimeError):
 
 
 class Installer:
+    winget_flags: tuple[str, ...] = ()
+
     def __init__(self, root: Path, plan: InstallPlan, lang: str, *, assume_yes: bool = False,
                  ask=input, out=print, log: Path | None = None) -> None:
         self.root, self.plan, self.lang = root, plan, lang
@@ -217,6 +219,17 @@ class Installer:
 
     def say(self, key: str, **values) -> None:
         self._out(text(self.lang, key, **values))
+
+    # What the window of HalcyonSetup.exe shows instead (installer/events.py).
+    def on_steps(self, titles: list[str]) -> None:
+        pass
+
+    def on_step(self, n: int, state: str) -> None:
+        pass
+
+    def offer_to_open(self) -> None:
+        if self.confirm("ask.launch"):
+            self.start([venv_python(self.root, windowed=True), "-m", "ui"])
 
     def confirm(self, key: str, default: bool = True) -> bool:
         if self.assume_yes:
@@ -298,7 +311,7 @@ class Installer:
             if not self.has_winget() or not self.confirm("ask.ollama"):
                 self.say("note.no_winget")
                 raise StepFailed("ollama")
-            self.must(self.call(["winget", "install", "-e", "--id", "Ollama.Ollama"]))
+            self.must(self.call(["winget", "install", "-e", "--id", "Ollama.Ollama", *self.winget_flags]))
             ollama = self.find_ollama()
             if ollama is None:
                 raise StepFailed("ollama")
@@ -393,27 +406,32 @@ class Installer:
 
     def run(self) -> int:
         steps = self.steps()
+        self.on_steps([title for _, title, _, _ in steps])
         for n, (key, title, done, do) in enumerate(steps, 1):
             self._out("")
             self.say("step", n=n, of=len(steps), what=title)
             self.log(f"step {key}")
+            self.on_step(n, "run")
             try:
                 if done():
                     self.say("already")
+                    self.on_step(n, "skip")
                     continue
                 do()
+                self.on_step(n, "done")
             except StepFailed as exc:
                 self.log(f"step {key} failed: {exc}")
+                self.on_step(n, "failed")
                 self.say("failed", log=self.log_path)
                 return 1
             except Exception:  # noqa: BLE001 - a bug here must still end in a readable message
                 self.log(traceback.format_exc())
+                self.on_step(n, "failed")
                 self.say("failed", log=self.log_path)
                 return 1
         self._out("")
         self.say("done")
-        if self.confirm("ask.launch"):
-            self.start([venv_python(self.root, windowed=True), "-m", "ui"])
+        self.offer_to_open()
         return 0
 
     def uninstall(self) -> int:
@@ -440,6 +458,20 @@ class Installer:
         return 0
 
 
+def plan_rows(lang: str, plan: InstallPlan) -> list[tuple[str, float]]:
+    """Each download as people read it, with its size in GB."""
+    rows = []
+    for item in plan.downloads:
+        if item.what in ("packages", "ollama", "voices"):
+            label = text(lang, f"item.{item.what}")
+        elif item.what.startswith("whisper-"):
+            label = text(lang, "item.whisper", name=item.what[len("whisper-"):])
+        else:
+            label = text(lang, "item.llm", name=item.what)
+        rows.append((label, item.gb))
+    return rows
+
+
 def show_plan(installer: Installer, plan: InstallPlan, machine) -> None:
     say = installer.say
     gpu = machine.gpu
@@ -450,14 +482,8 @@ def show_plan(installer: Installer, plan: InstallPlan, machine) -> None:
     say("choice", profile=plan.profile, llm=plan.llm_model, stt=plan.stt_model)
     installer._out("")
     say("downloads")
-    for item in plan.downloads:
-        if item.what in ("packages", "ollama", "voices"):
-            label = text(installer.lang, f"item.{item.what}")
-        elif item.what.startswith("whisper-"):
-            label = text(installer.lang, "item.whisper", name=item.what[len("whisper-"):])
-        else:
-            label = text(installer.lang, "item.llm", name=item.what)
-        installer._out(f"  {item.gb:5.2f} GB  {label}")
+    for label, gb in plan_rows(installer.lang, plan):
+        installer._out(f"  {gb:5.2f} GB  {label}")
     say("total", gb=plan.download_gb, disk=plan.disk_gb, free=machine.free_disk_gb)
     for note in plan.notes:
         values = {"driver": ".".join(map(str, gpu.driver))} if note == "driver" else {}
@@ -470,6 +496,7 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--plan", action="store_true", help="show what would be installed, change nothing")
     mode.add_argument("--uninstall", action="store_true", help="remove the Python environment and the shortcuts")
+    parser.add_argument("--events", action="store_true", help=argparse.SUPPRESS)   # for HalcyonSetup.exe
     parser.add_argument("--lang", choices=("tr", "en"), help="the language of the messages")
     args = parser.parse_args(argv)
 
@@ -482,8 +509,9 @@ def main(argv: list[str] | None = None) -> int:
     os.environ["OLLAMA_HOST"] = OLLAMA_HOST
     if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
         sys.stdout.reconfigure(encoding="utf-8")   # Turkish letters in a cp1252/cp857 console
-    print(text(lang, "title"))
-    print()
+    if not args.events:
+        print(text(lang, "title"))
+        print()
     low, high = SUPPORTED
     if not low <= sys.version_info[:2] <= high:
         print(text(lang, "python_bad", version=".".join(map(str, sys.version_info[:3]))))
@@ -491,6 +519,17 @@ def main(argv: list[str] | None = None) -> int:
 
     machine = read_machine(ROOT)
     plan = make_plan(machine)
+    if args.events:
+        from installer.events import EventInstaller, send, send_plan
+
+        if args.plan or "disk" in plan.notes or "no_winget" in plan.notes:
+            send_plan(lang, plan, machine)
+            return 0 if args.plan else 1
+        installer = EventInstaller(ROOT, plan, lang)
+        installer.log(f"plan {plan}")
+        code = installer.run()
+        send("end", code=code)
+        return code
     installer = Installer(ROOT, plan, lang, assume_yes=args.yes)
     if args.uninstall:
         return installer.uninstall()

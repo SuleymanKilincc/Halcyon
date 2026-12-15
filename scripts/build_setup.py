@@ -70,8 +70,8 @@ def build(out: Path) -> Path:
                "/warnaserror+", f"/out:{exe}", f"/win32icon:{ROOT / 'ui' / 'halcyon.ico'}",
                f"/win32manifest:{ROOT / 'packaging' / 'setup.manifest'}", f"/resource:{packed},halcyon.zip",
                "/r:System.IO.Compression.dll", "/r:System.IO.Compression.FileSystem.dll",
-               "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll",
-               str(ROOT / "packaging" / "Setup.cs"), str(info)]
+               "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", "/r:System.Web.Extensions.dll",
+               str(ROOT / "packaging" / "Setup.cs"), str(ROOT / "packaging" / "SetupWindow.cs"), str(info)]
     try:
         result = subprocess.run(command, capture_output=True, text=True, errors="replace")
     finally:

@@ -199,6 +199,24 @@ def test_a_link_into_another_folder_is_removed_without_touching_that_folder(exe,
 
 
 @windows
+def test_the_window_removes_halcyon_without_a_question_when_told_to(exe, installed, tmp_path):
+    """The window itself: --passive presses its button, and it draws every page it shows."""
+    shots = tmp_path / "shots"
+    shots.mkdir()
+    result = subprocess.run([str(exe), "--passive", "--lang", "tr", "--uninstall", "--dir", str(installed)],
+                            env={**os.environ, "HALCYON_SETUP_SHOTS": str(shots), "HALCYON_PLACES": str(tmp_path)}, timeout=60)
+    assert result.returncode == 0 and not installed.exists()
+
+
+@windows
+def test_the_window_says_why_a_folder_is_refused(exe, tmp_path):
+    (tmp_path / "tez.docx").write_text("mine")
+    result = subprocess.run([str(exe), "--passive", "--lang", "en", "--dir", str(tmp_path)], capture_output=True, timeout=60)
+    assert result.returncode == 1 and "not empty" in result.stdout.decode("utf-8")
+    assert contents(tmp_path) == {"tez.docx"}
+
+
+@windows
 def test_the_root_of_a_disk_is_refused(exe):
     code, said = run(exe, Path("C:/"), "--files-only")
     assert code == 1 and "root of a disk" in said
