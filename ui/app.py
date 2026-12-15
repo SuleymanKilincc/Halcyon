@@ -91,6 +91,14 @@ class Bridge:
         """The user's answer to a question about a change (core/approval.py)."""
         return bool(self._session and self._session.answer(number, yes is True))
 
+    def retry(self) -> bool:
+        """Start the assistant again after it could not start."""
+        return self._session.retry() if self._session else False
+
+    def open_setup(self) -> bool:
+        """Open Halcyon's own setup, which repairs what is missing and asks before it downloads."""
+        return open_setup()
+
     def stop(self) -> bool:
         return self._session.stop() if self._session else False
 
@@ -178,6 +186,22 @@ def show_folder(folder: str, platform: str | None = None, run=None) -> bool:  # 
         return True
     except OSError:
         return False     # no file manager to open it with (a bare Linux, for one)
+
+
+def open_setup(platform: str | None = None, run=None) -> bool:  # noqa: ANN001
+    """install.bat beside the ui folder, in a window of its own. Windows only, like setup itself."""
+    script = WEB.parent.parent / "install.bat"
+    if (platform or sys.platform) != "win32" or not script.is_file():
+        return False
+    try:
+        if run is None:
+            import os
+
+            run = os.startfile
+        run(str(script))  # noqa: S606 - a fixed file of our own, not from the page
+    except OSError:
+        return False
+    return True
 
 
 DROP_CHECKED = 500     # entries of one drop that are looked at; the page keeps ATTACH_LIMIT of them

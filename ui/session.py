@@ -15,6 +15,8 @@ come back. Every event is a small dict that becomes JSON for the page:
     {"type": "info", "model": "...", "hardware": "...", "mode": "general"}
     {"type": "mic", "on": true | false}       (the microphone really is on or off now)
     {"type": "error", "message": "..."}
+    {"type": "start_failed", "reason": "ollama_missing" | "ollama_silent" | "model_missing" | "other",
+                             "detail": "...", "model": "..."}   (nothing works until retry() does)
     {"type": "activity", "tool": "read_file", "detail": "report.pdf"}   (a tool the reply is using)
 
 The work happens on background threads, so the window never freezes while a model loads or a
@@ -53,6 +55,7 @@ class Assistant:
     hardware: Any = None
     make_voice_loop: Callable[[Any, Any], Any] | None = None   # (handler, events) -> VoiceLoop
     describe: dict = field(default_factory=dict)
+    close: Callable[[], None] | None = None   # what was started for it ends with the window
 
 
 def build_assistant(confirmed: bool = False) -> Assistant:
@@ -62,11 +65,25 @@ def build_assistant(confirmed: bool = False) -> Assistant:
     takes a larger language model with the small Whisper over a smaller one with the large
     Whisper, and uses the large Whisper anyway when it fits at that moment (core/vram.py).
     """
+    import config
+    from core.ollama_server import OllamaServer
+
+    server = OllamaServer(config.OLLAMA_BASE_URL)
+    server.ensure()
+    try:
+        return _build_on(server, confirmed)
+    except BaseException:
+        server.close()
+        raise
+
+
+def _build_on(server: Any, confirmed: bool) -> Assistant:  # noqa: ANN401 - core.ollama_server.OllamaServer
     from dataclasses import replace
 
     from core.fit import fit_to_gpu
     from core.hardware import detect
     from core.llm import check_model_available, installed_models
+    from core.ollama_server import NO_MODEL, StartProblem
     from core.profiles import apply_to_voice_settings, resolve
     from core.voice_tools import get_voice_tools
     from core.vram import LLM_GIB, TYPING_LADDER, ollama_resident_gib, query_free_vram_gib, speech_model_now
@@ -78,7 +95,7 @@ def build_assistant(confirmed: bool = False) -> Assistant:
     profile = resolve(hardware, None, installed=installed, typing=True)
     available, problem = check_model_available(profile)
     if not available:
-        raise RuntimeError(problem)
+        raise StartProblem(NO_MODEL, problem, model=profile.llm_model)
     llm, handler, controller = make_llm_handler(profile, get_voice_tools(confirmed=confirmed), modes=True,
                                                 spoken=False,
                                                 hardware=hardware, installed=installed)
@@ -102,7 +119,7 @@ def build_assistant(confirmed: bool = False) -> Assistant:
         return VoiceLoop(voice_handler, settings, events)
 
     return Assistant(llm=llm, handler=handler, controller=controller, profile=profile, hardware=hardware,
-                     make_voice_loop=make_voice_loop, describe=describe)
+                     make_voice_loop=make_voice_loop, describe=describe, close=server.close)
 
 
 class Session:
@@ -122,6 +139,7 @@ class Session:
         self._build = build
         self.assistant: Assistant | None = None
         self._lock = threading.Lock()
+        self._loading = False          # the assistant is being built
         self._busy = False             # a typed reply owns the model
         self._voice = None             # the running voice loop, which owns the model while it runs
         self._mic_starting = False     # a voice loop is being built (owns the model already)
@@ -182,9 +200,19 @@ class Session:
 
     def start(self) -> threading.Thread:
         """Load the model in the background; the page shows 'loading' until 'ready'."""
+        self._loading = True
         thread = threading.Thread(target=self._load, name="halcyon-ui-load", daemon=True)
         thread.start()
         return thread
+
+    def retry(self) -> bool:
+        """Try to start again after `start_failed`. False when it is running or being tried already."""
+        with self._lock:
+            if self.assistant is not None or self._loading or self._closed:
+                return False
+            self._loading = True
+        self.start()
+        return True
 
     def _load(self) -> None:
         self.emit({"type": "state", "state": "loading", "detail": "Loading the model"})
@@ -192,12 +220,20 @@ class Session:
         try:
             assistant = self._build()
         except Exception as exc:  # noqa: BLE001 - shown in the window, not a crash
+            self._loading = False      # before the page is told, so its button works at once
             self.emit({"type": "state", "state": "error", "detail": str(exc)})
-            self.emit({"type": "error", "message": f"The assistant could not start: {exc}"})
+            self.emit({"type": "start_failed", "reason": getattr(exc, "reason", "other"), "detail": str(exc),
+                       "model": getattr(exc, "model", "")})
             return
         with self._lock:
-            self.assistant = assistant
-            self._apply_restore()      # a chat reopened while the model was loading
+            closed = self._closed
+            if not closed:
+                self.assistant = assistant
+                self._apply_restore()      # a chat reopened while the model was loading
+        if closed:                         # the window was closed while the model loaded
+            if assistant.close is not None:
+                assistant.close()
+            return
         if hasattr(assistant.llm, "on_tool"):
             assistant.llm.on_tool = self._on_tool
         if self.audit is not None:
@@ -369,9 +405,13 @@ class Session:
         """The window is closing: a running command ends with everything it started before Halcyon exits."""
         from core import commands
 
-        self._closed = True
+        with self._lock:
+            self._closed = True
+            assistant = self.assistant
         self.mic_off()
         commands.stop_all()
+        if assistant is not None and assistant.close is not None:
+            assistant.close()
 
     def stop(self) -> bool:
         """

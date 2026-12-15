@@ -658,6 +658,7 @@ body.dropping .drop-hint { display: grid; }
 .question pre.question-command { max-height: none; overflow: visible; background: var(--bg);
   border: 1px solid var(--line); border-radius: 8px; padding: 8px; unicode-bidi: plaintext; }
 .question-buttons { display: flex; gap: 8px; margin-top: 10px; }
+.start-detail { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .question-buttons button {
   padding: 6px 14px;
   border-radius: 8px;
