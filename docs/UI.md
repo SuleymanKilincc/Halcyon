@@ -6,7 +6,7 @@
 - the tools a reply uses, shown above it as it works ("Reading report.pdf", "Searching the web for ...");
 - a stop button in place of the send button while a reply is written;
 - a card that asks before any file is created, changed or deleted, and a log of what was done (below);
-- the saved chats on the left, which you can search, open, rename, pin and delete;
+- the saved chats on the left, which you can search, open, rename, pin, save as Markdown and delete;
 - settings (the gear, or Ctrl+,): where chats are kept, delete them all, the model, the shortcuts;
 - the mode in the header, which opens a menu of the modes this computer has;
 - a live status: loading, ready, listening, thinking or speaking;
@@ -22,7 +22,7 @@ The direction is a workspace in the spirit of Claude Code and Cursor, with Halcy
 |---|---|
 | `ui/session.py` | One conversation as a stream of small events: `state`, `user`, `delta`, `assistant_done`, `error`, `info`, `chats`, `chat` and `conversation`. It loads the model, answers typed messages and runs the voice loop on background threads, so the window never freezes. It saves what it shows and switches between chats. It has no window code, so it is tested without one (`tests/test_ui_session.py`, `tests/test_history.py`). |
 | `ui/history.py` | The saved chats, in one SQLite file in your own data folder (`%LOCALAPPDATA%\Halcyon\history.db`). |
-| `ui/app.py` | The window, drawn by the web view Windows already has (Edge WebView2) through pywebview. It also holds the bridge the page calls: `settings`, `ready`, `send`, `mic`, `stop`, `retry`, `open_setup`, `modes`, `set_mode`, `answer`, `chats`, `new_chat`, `open_chat`, `rename_chat`, `pin_chat`, `delete_chat`. Every public attribute of the bridge is reachable from the page, so it has only those, and a test keeps it that way. |
+| `ui/app.py` | The window, drawn by the web view Windows already has (Edge WebView2) through pywebview. It also holds the bridge the page calls: `settings`, `ready`, `send`, `mic`, `stop`, `retry`, `open_setup`, `modes`, `set_mode`, `answer`, `chats`, `new_chat`, `open_chat`, `rename_chat`, `pin_chat`, `export_chat`, `delete_chat`. Every public attribute of the bridge is reachable from the page, so it has only those, and a test keeps it that way. |
 | `ui/web/` | The page: HTML, CSS and a small script. Replies are escaped before the little formatting there is (code blocks, inline code, bold), because a model can be made to write HTML. |
 
 **Design.** Calm and plain: the colours of a dark sea with one turquoise accent. Motion happens only where the state changes, and none at all when the system asks for reduced motion.
@@ -65,6 +65,7 @@ Clicking the mode in the header lists the modes this computer has ([MODES.md](MO
 - **Reopening.** A chat you reopen continues where it stopped. Its questions and answers become the model's history again, cut to the usual length. A file read back then is read again if you ask about it, because tool results were not saved.
 - **Switching chats** is refused while a reply is being written or the microphone is on: both own the model.
 - **Where it lives.** Only on this computer, never in the cloud or the repository. On Linux and macOS the folder and file are readable by their owner only; on Windows the user's own profile already keeps other users out. If the file cannot be opened (a folder that cannot be written, a damaged file), the window still opens, says chats cannot be saved, and works without them. `HALCYON_DATA=<folder>` moves the file; `python -m ui --no-history` keeps nothing.
+- **Saving as a file.** The arrow on a chat saves it as a Markdown file, where you choose in the system's own dialog (`ui/export.py`). The file has the messages, whether one was spoken or cut short, and the names of attached files without their folders, because a full path says the user's name and the file may be given to others. A code block that a stopped reply left open is closed, so it does not swallow the rest. The text itself is not changed: a path written in a message stays.
 - **Deleting.** Deleting really deletes. SQLite normally leaves deleted text in the file's free pages until the file is rebuilt. With `secure_delete` on, the freed pages are overwritten, and a test reads the file back to check. With it off, the same test finds the deleted text.
 
 ## Rules it keeps

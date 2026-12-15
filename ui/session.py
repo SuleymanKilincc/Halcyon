@@ -654,6 +654,15 @@ class Session:
         self._send_chats()
         return True
 
+    def export_chat(self, chat_id: int, language: str = "en") -> tuple[str, str] | None:
+        """A saved chat as (file name, Markdown), or None when it no longer exists (ui/export.py)."""
+        from ui.export import file_name, to_markdown
+
+        chat = self.history.chat(chat_id) if self.history is not None else None
+        if chat is None:
+            return None
+        return file_name(chat["title"], language), to_markdown(chat, self.history.messages(chat_id), language)
+
     def delete_chat(self, chat_id: int) -> bool:
         """Delete a saved chat. The one on screen can only go while nothing is being written to it."""
         if self.history is None:

@@ -31,6 +31,7 @@
       "group.pinned": "Pinned", "group.today": "Today", "group.yesterday": "Yesterday",
       "group.week": "This week", "group.older": "Older",
       "action.pin": "Pin", "action.unpin": "Unpin", "action.rename": "Rename", "action.delete": "Delete",
+      "action.export": "Save as Markdown", "export.saved": "Saved: {name}", "export.failed": "The chat could not be saved there.",
       "confirm.delete": "Delete?", "confirm.yes": "Delete", "confirm.no": "Keep",
       "history.local": "Chats are kept only on this computer.",
       "history.off": "Chats are not being saved.",
@@ -95,6 +96,7 @@
       "group.pinned": "Sabitlenenler", "group.today": "Bugün", "group.yesterday": "Dün",
       "group.week": "Bu hafta", "group.older": "Daha eski",
       "action.pin": "Sabitle", "action.unpin": "Sabitlemeyi kaldır", "action.rename": "Yeniden adlandır",
+      "action.export": "Markdown olarak kaydet", "export.saved": "Kaydedildi: {name}", "export.failed": "Sohbet oraya kaydedilemedi.",
       "action.delete": "Sil",
       "confirm.delete": "Silinsin mi?", "confirm.yes": "Sil", "confirm.no": "Vazgeç",
       "history.local": "Sohbetler yalnızca bu bilgisayarda saklanır.",
@@ -628,6 +630,7 @@
   const ICONS = {
     pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3l6 6-2 1-3 3 1 5-2 2-4-4-5 5-1-1 5-5-4-4 2-2 5 1 3-3 1-2Z"/></svg>',
     rename: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17.2V20h2.8l8.3-8.3-2.8-2.8L4 17.2Zm13.7-7.6a1 1 0 0 0 0-1.4l-1.9-1.9a1 1 0 0 0-1.4 0l-1.4 1.4 2.8 2.8 1.9-1.9Z"/></svg>',
+    export: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4h2v8.2l3.3-3.3 1.4 1.4L12 16l-5.7-5.7 1.4-1.4 3.3 3.3V4ZM5 18h14v2H5v-2Z"/></svg>',
     delete: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 2h4v2H4V5h4l1-2Zm-3 6h12l-1 12H7L6 9Zm4 2v8h2v-8h-2Zm4 0v8h2v-8h-2Z"/></svg>',
   };
 
@@ -650,6 +653,12 @@
     button.innerHTML = ICONS[kind];
     button.addEventListener("click", (e) => { e.stopPropagation(); onClick(); });
     return button;
+  }
+
+  async function exportChat(id) {
+    const done = (await call("export_chat", id, lang)) || { result: "failed" };
+    if (done.result === "saved") addNote(t("export.saved").replace("{name}", () => done.name));
+    else if (done.result === "failed") addNote(t("export.failed"));
   }
 
   function renderChats() {
@@ -759,6 +768,7 @@
     actions.append(
       iconButton("pin", chat.pinned ? t("action.unpin") : t("action.pin"), () => call("pin_chat", chat.id, !chat.pinned)),
       iconButton("rename", t("action.rename"), () => { editing = chat.id; draft = null; confirming = null; renderChats(); }),
+      iconButton("export", t("action.export"), () => exportChat(chat.id)),
       iconButton("delete", t("action.delete"), () => { confirming = chat.id; editing = null; renderChats(); }, "danger"),
     );
     item.appendChild(actions);
@@ -1286,6 +1296,7 @@
       return true;
     },
     open_data_folder: () => false,
+    export_chat: () => ({ result: "cancelled" }),
     stop: () => demoStop(),
     modes: () => [
       { key: "general", available: true, model: "qwen3.5:9b", download_gb: 0, seconds: modeKey === "deep" ? [15, 30] : [] },

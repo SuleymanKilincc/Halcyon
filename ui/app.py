@@ -144,6 +144,17 @@ class Bridge:
     def delete_chat(self, chat_id: int) -> bool:
         return self._session.delete_chat(int(chat_id)) if self._session else False
 
+    def export_chat(self, chat_id: int, language: str = "") -> dict:
+        """
+        Save a chat as a Markdown file where the user says, in the system's own dialog, which also
+        asks before it replaces a file. The page names the chat, never the place.
+        {"result": "saved" | "cancelled" | "failed", "name": the file}
+        """
+        made = self._session.export_chat(int(chat_id), language or self._language) if self._session else None
+        if made is None or self._window is None:
+            return {"result": "failed"}
+        return save_text(self._window, *made)
+
     # Called by the session -------------------------------------------------
 
     def emit(self, event: dict) -> None:
@@ -193,6 +204,22 @@ def show_folder(folder: str, platform: str | None = None, run=None) -> bool:  # 
         return True
     except OSError:
         return False     # no file manager to open it with (a bare Linux, for one)
+
+
+def save_text(window, name: str, text: str) -> dict:  # noqa: ANN001 - webview.Window
+    """Ask where to save `text`, with `name` filled in, and write it there."""
+    import webview
+
+    picked = window.create_file_dialog(webview.FileDialog.SAVE, save_filename=name,
+                                       file_types=("Markdown (*.md)",))
+    if not picked:
+        return {"result": "cancelled"}
+    path = Path(picked if isinstance(picked, str) else picked[0])
+    try:
+        path.write_text(text, encoding="utf-8")
+    except OSError:          # a full disk, a folder that may not be written to
+        return {"result": "failed"}
+    return {"result": "saved", "name": path.name}
 
 
 def open_setup(platform: str | None = None, run=None) -> bool:  # noqa: ANN001

@@ -54,7 +54,7 @@ The price sits next to the one-time local tools above, and well under a year of 
 - [x] **Measured free memory with a model still loaded.** Ollama leaves the runner's own memory out of what it lists: 0.66-0.98 GB per model, measured. The planner now counts it, so a restart with the 9B still loaded plans like a cold start (docs/UI.md).
 - [x] **Attach a file to a message.** Dropping files on the window puts their paths in the message, and the file tools read them: 20 of 20 turns, measured ([docs/UI.md](UI.md#attaching-files)).
 - [x] **A mode switch in the header.** Clicking the mode chooses general, deep or research mode and says first how long it takes ([docs/UI.md](UI.md#choosing-the-mode)).
-- [ ] **Export a chat as Markdown.**
+- [x] **Export a chat as Markdown** ([docs/UI.md](UI.md#past-conversations)).
 
 ### Next: the differentiators
 
