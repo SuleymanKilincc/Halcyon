@@ -49,13 +49,14 @@ The direction is a workspace in the spirit of Claude Code and Cursor, with Halcy
 
 ## Attaching files
 
-Drag files or folders from Explorer onto the window and drop them. A dashed frame says where they go while they are dragged. They wait above the message box as chips, with their names and sizes and a button to remove each one, and go with the next typed message. Up to 10 files can go with one message.
+Drag files or folders from Explorer onto the window and drop them. A dashed frame says where they go while they are dragged. They wait above the message box as chips, with their names and sizes and a button to remove each one, and go with the next typed message. Up to 10 files can go with one message. Files waiting for a message belong to the chat they were dropped on: opening another chat or starting a new one puts them away.
 
-- **The paths come from Python.** A web page is told only the names of dropped files, never where they are. `ui/app.py` asks pywebview for the full paths when the drop happens and sends them to the page as an `attach` event (`dropped_files`, `watch_drops`). A file that cannot be found is left out. The drop is also kept from the web view itself, which would otherwise open the file in place of the page.
-- **They become part of the message.** The text is followed by a list headed "Ekli dosyalar:" (or "Attached files:"), with each path in code so its backslashes stay as they are. So the chat is saved with them, a reopened chat still names them, and the chip and the message show the same thing. Sent with no text, the message is "Ekli dosyalara bak." ("Look at the attached files.").
+- **The paths come from Python.** A web page is told only the names of dropped files, never where they are. `ui/app.py` asks pywebview for the full paths when the drop happens and sends them to the page as an `attach` event (`dropped_files`, `watch_drops`). What cannot be found is left out, and so is anything that is neither a file nor a folder. The page keeps the web view from opening a dropped file in its place; dragged text still lands in the message box.
+- **They travel beside the text, not in it.** The page sends the text and the paths apart, the chat is saved with both, and the message shows the files as chips. They are joined only for the model, in `core/attachments.py`: the text, then a list headed "Ekli dosyalar:" (or "Attached files:"), with each path in code. Sent with no text, the request is "Ekli dosyalara bak." ("Look at the attached files."). Joined earlier, as in the first version, the list turned a typed "yes" to a mode offer into a new request, gave every chat started with a file the same title, and let backticks in a file name redraw the message (found in review).
+- **A "yes" with a file is still a yes.** The mode is switched, and the file goes with the request that was waiting.
 - **The model reads them with the file tools it already has.** Nothing new is opened or allowed. Reading a file still only reads it, and changing one still asks first.
 
-**What the 9B model did.** Measured on 12 December 2026 through the window's session, 5 turns each, with the message exactly as the page builds it:
+**What the 9B model did.** Measured on 12 December 2026 through the window's session, 5 turns each, with the request worded exactly as `core/attachments.py` words it:
 
 | Message | Read the attached path, then answered from it |
 |---|---|
