@@ -206,6 +206,12 @@ class History:
         with self._lock:
             return self._db.execute("SELECT 1 FROM chats WHERE id = ?", (chat_id,)).fetchone() is not None
 
+    def chat(self, chat_id: int) -> dict | None:
+        """A chat's title and when it began, or None when it no longer exists."""
+        with self._lock:
+            row = self._db.execute("SELECT title, created FROM chats WHERE id = ?", (chat_id,)).fetchone()
+        return dict(row) if row is not None else None
+
     def messages(self, chat_id: int) -> list[dict]:
         with self._lock:
             rows = self._db.execute("SELECT role, text, via, status, files FROM messages WHERE chat_id = ? ORDER BY id",

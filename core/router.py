@@ -139,6 +139,41 @@ class ModeController:
         # A mode declined in one chat says nothing about another (found in review).
         self._declined_until.clear()
 
+    def choices(self) -> list[dict]:
+        """
+        The modes this machine has, for the window's menu: which one runs, whether its model is
+        installed, and how long entering it takes ([measured] or [from, to] seconds; [] when
+        nothing has to load).
+        """
+        found = []
+        for key, mode in self.modes.items():
+            seconds: list[int] = []
+            if self._needs_load(mode):
+                measured = self._load_seconds.get(self._model_of(mode))
+                estimate = mode.load_seconds if mode.model else self.general.load_seconds
+                seconds = [max(1, round(measured))] if measured else list(estimate)
+            found.append({"key": key, "current": key == self.current.key, "available": self._available(mode),
+                          "model": self._model_of(mode), "download_gb": mode.download_gb, "seconds": seconds})
+        return found
+
+    def choose(self, key: str) -> bool:
+        """
+        Enter a mode picked on the screen. Like a mode named aloud there is nothing to confirm, and
+        nothing is said either: the window shows the wait. False when the mode is not there, its
+        model is not installed, or the switch failed and the mode before it was kept.
+        """
+        target = self.modes.get(key)
+        if target is None:
+            return False
+        if target.key != self.current.key:
+            if not self._available(target) or not self._apply(target):
+                return False
+            self.current = target
+            self._recent.clear()
+        self.pending = None
+        self._declined_until.pop(key, None)
+        return True
+
     def set_spoken(self, spoken: bool) -> None:
         """
         Speaking or typing from now on. The window switches between the two (the microphone

@@ -11,6 +11,14 @@
       "status.transcribing": "Hearing you", "status.thinking": "Thinking", "status.speaking": "Speaking",
       "status.error": "Something went wrong",
       "mode.general": "general mode", "mode.deep": "deep mode", "mode.research": "research mode",
+      "mode.choose": "Choose the mode",
+      "mode.to.general": "switching to general mode…", "mode.to.deep": "switching to deep mode…", "mode.to.research": "switching to research mode…",
+      "mode.about.general": "Everyday questions, files on this computer, the web and smaller code.",
+      "mode.about.deep": "Big coding jobs and long stories, on a larger model.",
+      "mode.about.research": "Searches the web first and names its sources.",
+      "mode.wait": "Takes about {s} seconds: one model is unloaded and another loaded.", "mode.range": "{a} to {b}",
+      "mode.missing": "Its model is not on this computer{size}. To download it, run this in a terminal:",
+      "mode.failed": "The switch did not work: Halcyon stays in {mode}.",
       "welcome.title": "Your assistant, on your own computer.",
       "welcome.hint": "Type below, or turn on the microphone and talk.",
       "input.placeholder": "Message Halcyon", "input.voice": "The microphone is on: talk to Halcyon",
@@ -23,6 +31,7 @@
       "group.pinned": "Pinned", "group.today": "Today", "group.yesterday": "Yesterday",
       "group.week": "This week", "group.older": "Older",
       "action.pin": "Pin", "action.unpin": "Unpin", "action.rename": "Rename", "action.delete": "Delete",
+      "action.export": "Save as Markdown", "export.saved": "Saved: {name}", "export.failed": "The chat could not be saved there.",
       "confirm.delete": "Delete?", "confirm.yes": "Delete", "confirm.no": "Keep",
       "history.local": "Chats are kept only on this computer.",
       "history.off": "Chats are not being saved.",
@@ -67,6 +76,14 @@
       "status.transcribing": "Seni anlıyor", "status.thinking": "Düşünüyor", "status.speaking": "Konuşuyor",
       "status.error": "Bir sorun oluştu",
       "mode.general": "genel mod", "mode.deep": "derin mod", "mode.research": "araştırma modu",
+      "mode.choose": "Modu seç",
+      "mode.to.general": "genel moda geçiliyor…", "mode.to.deep": "derin moda geçiliyor…", "mode.to.research": "araştırma moduna geçiliyor…",
+      "mode.about.general": "Günlük sorular, bu bilgisayardaki dosyalar, web ve küçük kod işleri.",
+      "mode.about.deep": "Büyük kod işleri ve uzun hikâyeler, daha büyük bir modelle.",
+      "mode.about.research": "Önce web'de arar ve kaynaklarını söyler.",
+      "mode.wait": "Yaklaşık {s} saniye sürer: bir model boşaltılıp öteki yüklenir.", "mode.range": "{a} ile {b}",
+      "mode.missing": "Modeli bu bilgisayarda yok{size}. İndirmek için terminalde şunu çalıştır:",
+      "mode.failed": "Geçiş olmadı: {mode} sürüyor.",
       "welcome.title": "Asistanın, kendi bilgisayarında.",
       "welcome.hint": "Aşağıya yaz ya da mikrofonu açıp konuş.",
       "input.placeholder": "Halcyon'a yaz", "input.voice": "Mikrofon açık: Halcyon'la konuş",
@@ -79,6 +96,7 @@
       "group.pinned": "Sabitlenenler", "group.today": "Bugün", "group.yesterday": "Dün",
       "group.week": "Bu hafta", "group.older": "Daha eski",
       "action.pin": "Sabitle", "action.unpin": "Sabitlemeyi kaldır", "action.rename": "Yeniden adlandır",
+      "action.export": "Markdown olarak kaydet", "export.saved": "Kaydedildi: {name}", "export.failed": "Sohbet oraya kaydedilemedi.",
       "action.delete": "Sil",
       "confirm.delete": "Silinsin mi?", "confirm.yes": "Sil", "confirm.no": "Vazgeç",
       "history.local": "Sohbetler yalnızca bu bilgisayarda saklanır.",
@@ -149,6 +167,7 @@
   const status = $("status");
   const statusLabel = $("status-label");
   const mode = $("mode");
+  const modeMenu = $("mode-menu");
   const meta = $("meta");
   const chatList = $("chat-list");
 
@@ -158,6 +177,7 @@
   let stateDetail = "";
   let attached = [];        // files dropped on the window, for the next message: {path, name, folder, size}
   let modeKey = "general";
+  let modeTo = "";          // the mode being entered, while its model loads
   let micOn = false;        // what the session says, not what was last clicked
   let micPending = false;   // a microphone request is on its way
   let sending = false;      // a message is on its way
@@ -182,7 +202,8 @@
     document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => { el.placeholder = t(el.dataset.i18nPlaceholder); });
     document.querySelectorAll(".lang button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.lang === lang ? "true" : "false"));
     $("privacy").textContent = historyOn ? t("history.local") : t("history.off");
-    mode.textContent = t(`mode.${modeKey}`);
+    closeModes();
+    drawMode();
     setState(state, stateDetail);
     renderChats();
     renderAttached();
@@ -439,6 +460,9 @@
     send.disabled = writing ? stopping : (input.disabled || sending || (!input.value.trim() && !attached.length));
     // Off while a typed reply is written: the voice loop would use the same model (review).
     mic.disabled = micPending || (!micOn && (!ready || busy));
+    // The same rule for the mode: it may swap the model a reply or the voice loop is using.
+    mode.disabled = !ready || busy || typing || sending || micOn || micPending;
+    if (mode.disabled) closeModes();
     mic.setAttribute("aria-pressed", micOn ? "true" : "false");
     mic.title = micOn ? t("mic.off") : t("mic.on");
     input.placeholder = micOn ? t("input.voice") : t("input.placeholder");
@@ -606,6 +630,7 @@
   const ICONS = {
     pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3l6 6-2 1-3 3 1 5-2 2-4-4-5 5-1-1 5-5-4-4 2-2 5 1 3-3 1-2Z"/></svg>',
     rename: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17.2V20h2.8l8.3-8.3-2.8-2.8L4 17.2Zm13.7-7.6a1 1 0 0 0 0-1.4l-1.9-1.9a1 1 0 0 0-1.4 0l-1.4 1.4 2.8 2.8 1.9-1.9Z"/></svg>',
+    export: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4h2v8.2l3.3-3.3 1.4 1.4L12 16l-5.7-5.7 1.4-1.4 3.3 3.3V4ZM5 18h14v2H5v-2Z"/></svg>',
     delete: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 2h4v2H4V5h4l1-2Zm-3 6h12l-1 12H7L6 9Zm4 2v8h2v-8h-2Zm4 0v8h2v-8h-2Z"/></svg>',
   };
 
@@ -628,6 +653,12 @@
     button.innerHTML = ICONS[kind];
     button.addEventListener("click", (e) => { e.stopPropagation(); onClick(); });
     return button;
+  }
+
+  async function exportChat(id) {
+    const done = (await call("export_chat", id, lang)) || { result: "failed" };
+    if (done.result === "saved") addNote(t("export.saved").replace("{name}", () => done.name));
+    else if (done.result === "failed") addNote(t("export.failed"));
   }
 
   function renderChats() {
@@ -737,6 +768,7 @@
     actions.append(
       iconButton("pin", chat.pinned ? t("action.unpin") : t("action.pin"), () => call("pin_chat", chat.id, !chat.pinned)),
       iconButton("rename", t("action.rename"), () => { editing = chat.id; draft = null; confirming = null; renderChats(); }),
+      iconButton("export", t("action.export"), () => exportChat(chat.id)),
       iconButton("delete", t("action.delete"), () => { confirming = chat.id; editing = null; renderChats(); }, "danger"),
     );
     item.appendChild(actions);
@@ -778,15 +810,76 @@
   $("scrim").addEventListener("click", () => document.body.classList.remove("side-open"));
   if (storedGet("halcyon.side") === "hidden") document.body.classList.add("side-hidden");
 
+  // ------------------------------------------------------------------- mode
+  function drawMode() { $("mode-label").textContent = t(modeTo ? `mode.to.${modeTo}` : `mode.${modeKey}`); }
+
+  let modesAsked = 0;       // an answer that comes after the menu was closed again is dropped
+
+  function closeModes() {
+    modesAsked++;
+    modeMenu.hidden = true;
+    mode.setAttribute("aria-expanded", "false");
+  }
+
+  // What this computer has is asked each time: a model can be downloaded while Halcyon is open.
+  async function openModes() {
+    const mine = ++modesAsked;
+    const found = await call("modes");
+    if (mine !== modesAsked || mode.disabled || !Array.isArray(found) || !found.length) return;
+    modeMenu.replaceChildren(...found.map(modeChoice));
+    modeMenu.hidden = false;
+    mode.setAttribute("aria-expanded", "true");
+    (modeMenu.querySelector("[aria-checked=true]") || modeMenu.firstElementChild).focus();
+  }
+
+  function modeChoice(choice) {
+    const item = element(choice.available ? "button" : "div", "mode-choice");
+    if (choice.available) item.type = "button";
+    else { item.setAttribute("aria-disabled", "true"); item.tabIndex = -1; }
+    item.setAttribute("role", "menuitemradio");
+    item.setAttribute("aria-checked", choice.current ? "true" : "false");
+    item.append(element("span", "mode-name", t(`mode.${choice.key}`)), element("span", "mode-about", t(`mode.about.${choice.key}`)));
+    if (!choice.available) {
+      const size = choice.download_gb ? ` (${choice.download_gb.toLocaleString(lang)} GB)` : "";
+      item.append(element("span", "mode-wait", t("mode.missing").replace("{size}", size)),
+        element("code", "", `ollama pull ${choice.model}`));
+      return item;
+    }
+    if (!choice.current && choice.seconds.length) {
+      const [a, b] = choice.seconds;
+      item.append(element("span", "mode-wait", t("mode.wait").replace("{s}", b ? t("mode.range").replace("{a}", a).replace("{b}", b) : a)));
+    }
+    item.addEventListener("click", async () => {
+      closeModes();
+      mode.focus();
+      if (!choice.current && !(await call("set_mode", choice.key))) addNote(t("busy.switch"));
+    });
+    return item;
+  }
+
+  mode.addEventListener("click", () => { if (modeMenu.hidden) openModes(); else closeModes(); });
+  document.addEventListener("pointerdown", (e) => { if (!$("mode-box").contains(e.target)) closeModes(); });
+  $("mode-box").addEventListener("focusout", (e) => { if (e.relatedTarget && !$("mode-box").contains(e.relatedTarget)) closeModes(); });
+  $("mode-box").addEventListener("keydown", (e) => {
+    if (modeMenu.hidden) return;
+    const items = [...modeMenu.children];
+    const at = items.indexOf(document.activeElement);
+    const go = { ArrowDown: at + 1, ArrowUp: at < 0 ? -1 : at - 1, Home: 0, End: -1 }[e.key];
+    if (go !== undefined) { e.preventDefault(); items.at(go % items.length).focus(); }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeModes(); mode.focus(); }
+  });
+
   // ------------------------------------------------------------- events in
   function receive(event) {
     switch (event.type) {
       case "state":
         if (event.state === "loading") clearStartProblem();      // being tried again
+        modeTo = (event.state === "loading" && event.mode) || "";
+        drawMode();
         setState(event.state, event.detail);
         break;
       case "info":
-        if (event.mode) { modeKey = event.mode; mode.textContent = t(`mode.${modeKey}`); }
+        if (event.mode) { modeKey = event.mode; drawMode(); }
         // The speech model is named once the microphone has chosen it (large or small Whisper).
         meta.textContent = [event.model, event.speech && `Whisper ${event.speech}`, event.hardware]
           .filter(Boolean).join(" · ");
@@ -853,7 +946,7 @@
         else if (event.status === "stopped") addNote(t("stopped"));
         else if (event.status) {
           const match = /mode: (\w+)/.exec(event.status);
-          if (match) { modeKey = match[1]; mode.textContent = t(`mode.${modeKey}`); }
+          if (match) { modeKey = match[1]; drawMode(); }
         }
         break;
       case "activity":
@@ -870,6 +963,9 @@
         break;
       case "confirm_done":
         settleQuestion(event.id, event.answer);
+        break;
+      case "mode_failed":
+        addNote(t("mode.failed").replace("{mode}", t(`mode.${modeKey}`)));
         break;
       case "start_failed":
         showStartProblem(event);
@@ -1200,7 +1296,21 @@
       return true;
     },
     open_data_folder: () => false,
+    export_chat: () => ({ result: "cancelled" }),
     stop: () => demoStop(),
+    modes: () => [
+      { key: "general", available: true, model: "qwen3.5:9b", download_gb: 0, seconds: modeKey === "deep" ? [15, 30] : [] },
+      { key: "deep", available: !params.has("nodeep"), model: "gemma4:26b-a4b", download_gb: 18, seconds: modeKey === "deep" ? [] : [30, 120] },
+      { key: "research", available: true, model: "qwen3.5:9b", download_gb: 0, seconds: modeKey === "deep" ? [15, 30] : [] },
+    ].map((m) => ({ ...m, current: m.key === modeKey })),
+    set_mode: (key) => {
+      receive({ type: "state", state: "loading", detail: "Changing the mode", mode: key });
+      setTimeout(() => {
+        receive({ type: "info", model: key === "deep" ? "gemma4:26b-a4b" : "qwen3.5:9b", hardware: "NVIDIA GeForce RTX 4060 Laptop GPU", mode: key });
+        receive({ type: "state", state: "ready" });
+      }, 1200);
+      return true;
+    },
     rename_chat: (id, title) => demoEdit(id, (c) => { c.title = title; }),
     pin_chat: (id, pinned) => demoEdit(id, (c) => { c.pinned = pinned; }),
     delete_chat: (id) => {
@@ -1246,7 +1356,7 @@
       () => receive({ type: "assistant_start" }),
     ];
     answer.split(/(?<= )/).forEach((w) => steps.push(() => { reply.text += w; receive({ type: "delta", text: w }); }));
-    steps.push(() => demoFinish("mode: general | request: chat tier 0"));
+    steps.push(() => demoFinish(`mode: ${modeKey} | request: chat tier 0`));
     demoReplying = { reply };
     demoTimers = steps.map((step, i) => setTimeout(step, 60 * i));
   }

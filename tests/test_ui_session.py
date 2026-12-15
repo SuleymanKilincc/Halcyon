@@ -312,7 +312,7 @@ def test_the_page_sees_only_the_calls_it_needs():
     assert public == {"ready", "send", "mic", "emit", "chats", "new_chat", "open_chat", "rename_chat",
                       "pin_chat", "delete_chat", "settings", "stop", "answer",
                       "open_link", "search_chats", "delete_all_chats", "open_data_folder",
-                      "retry", "open_setup"}
+                      "retry", "open_setup", "modes", "set_mode", "export_chat"}
 
 
 def test_the_window_opens_the_page_by_a_plain_file_address():
@@ -639,3 +639,114 @@ def test_drops_are_watched_once_and_become_attach_events(tmp_path, monkeypatch):
     events.handlers["drop"][0].callback(drop(tmp_path / "a.txt"))
     assert emitted == [{"type": "attach", "files": [
         {"path": str(tmp_path / "a.txt"), "name": "a.txt", "folder": False, "size": 2}]}]
+
+
+# ---------------------------------------------------------------------- mode
+
+class ModesLLM(FakeLLM):
+    def __init__(self):
+        self.profile = type("Profile", (), {"llm_model": "small:9b"})()
+
+
+class ModesController(FakeController):
+    """Two modes; deep one runs another model, and entering it waits for `gate`."""
+
+    def __init__(self, llm, works=True):
+        super().__init__()
+        self.llm, self.works, self.gate, self.pending = llm, works, threading.Event(), None
+        self.modes = {"general": self._mode("general"), "deep": self._mode("deep")}
+
+    @staticmethod
+    def _mode(key):
+        return type("Mode", (), {"key": key})()
+
+    def choices(self):
+        return [{"key": key} for key in self.modes]
+
+    def choose(self, key):
+        self.gate.wait(5)
+        if self.works is None:
+            raise RuntimeError("the server went away")
+        if self.works:
+            self.current = self.modes[key]
+            self.llm.profile.llm_model = "large:26b"
+        return self.works
+
+
+def with_modes(works=True, handler=answer):
+    events, llm = [], ModesLLM()
+    controller = ModesController(llm, works)
+    assistant = Assistant(llm=llm, handler=handler, controller=controller, make_voice_loop=lambda handler, ev: None,
+                          describe={"model": "small:9b", "hardware": "fake GPU"})
+    session = Session(events.append, build=lambda: assistant)
+    session.start().join(2)
+    return session, events, controller
+
+
+def test_a_mode_is_chosen_in_the_background_and_owns_the_model_meanwhile():
+    session, events, controller = with_modes()
+    assert [m["key"] for m in session.modes()] == ["general", "deep"]
+    start = len(events)
+    assert session.set_mode("deep")
+    assert not session.set_mode("deep") and not session.send_text("hi")
+    assert not session.mic_on() and not session.new_chat()
+    controller.gate.set()
+    settle(session)
+    wait_for(events[start:] and events, "info", count=2)
+    deadline = time.time() + 3
+    while events[-1]["type"] != "state" and time.time() < deadline:
+        time.sleep(0.01)
+    assert events[start:] == [
+        {"type": "state", "state": "loading", "detail": "Changing the mode", "mode": "deep"},
+        {"type": "info", "model": "large:26b", "hardware": "fake GPU", "mode": "deep"},      # the model that runs now
+        {"type": "state", "state": "ready"}]
+    assert session.send_text("hi")
+
+
+@pytest.mark.parametrize("works", [False, None])
+def test_a_mode_that_cannot_be_entered_is_said_and_the_window_goes_on(works):
+    session, events, controller = with_modes(works)
+    controller.gate.set()
+    assert session.set_mode("deep")
+    wait_for(events, "state", count=4)
+    assert events[-3:] == [{"type": "info", "model": "small:9b", "hardware": "fake GPU", "mode": "general"},
+                           {"type": "mode_failed", "mode": "deep"}, {"type": "state", "state": "ready"}]
+    assert session.send_text("hi")
+
+
+def test_choosing_the_mode_that_was_offered_says_yes_to_the_offer():
+    heard = []
+
+    def handler(transcript):
+        heard.append(transcript.text)
+        yield "ok"
+
+    session, _, controller = with_modes(handler=handler)
+    for prompt, yes in (("Bana sıfırdan bir oyun yaz", "evet"), ("Write me a game from scratch", "yes")):
+        controller.pending = type("Offer", (), {"mode": controller.modes["deep"], "prompt": prompt})()
+        assert session.set_mode("deep")
+        settle(session)
+        assert heard[-1] == yes
+
+
+def test_a_turn_that_changes_the_mode_names_the_model_that_runs_now():
+    def handler(transcript):
+        if "deep" in transcript.text:
+            controller.current = controller.modes["deep"]
+            controller.llm.profile.llm_model = "large:26b"
+        yield "ok"
+
+    session, events, controller = with_modes(handler=handler)
+    for text, infos in (("hello", 1), ("switch to deep mode", 2), ("hello", 2)):
+        assert session.send_text(text)
+        settle(session)
+        assert sum(e["type"] == "info" for e in events) == infos
+    assert [e for e in events if e["type"] == "info"][-1]["model"] == "large:26b"
+
+
+def test_there_is_no_mode_to_choose_before_the_model_has_loaded():
+    session = Session(lambda event: None, build=lambda: None)
+    assert session.modes() == [] and not session.set_mode("deep")
+    assert Bridge().modes() == [] and Bridge().set_mode("deep") is False
+    loaded, _, _ = make()
+    assert not loaded.set_mode("deep")             # a controller without modes
