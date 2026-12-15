@@ -44,6 +44,15 @@
       "start.retry": "Try again", "start.setup": "Open setup", "start.setup.failed": "The setup could not be opened: run install.bat in Halcyon's folder.",
       "no.bridge": "The window could not reach Halcyon. Close it and open Halcyon again; if this keeps happening, run install.bat to repair it.",
       "chats.search": "Search chats", "chats.none": "No chat contains that.",
+      "settings.memory": "Memory", "memory.placeholder": "For example: My cat is called Pamuk.", "memory.add": "Add",
+      "memory.note": "Halcyon knows these in every chat. Ask it to remember something, or write it here. They stay on this computer until you delete them, also when a chat is deleted.",
+      "memory.off": "Halcyon is not remembering anything in this window.", "memory.forget": "Forget",
+      "memory.forgetAll": "Forget everything", "memory.forgetSure": "Forget it all? Click again",
+      "memory.known": "That is remembered already.", "memory.full": "The memory is full: delete something first.",
+      "memory.long": "That is too long: one sentence of at most 200 characters.", "memory.failed": "It could not be saved.",
+      "op.remember": "Remember this in every chat", "op.forget": "Forget this",
+      "ask.title.remember": "Halcyon wants to remember something. Allow it?", "ask.title.forget": "Halcyon wants to forget something. Allow it?",
+      "tool.remember": "Remembering", "tool.forget": "Forgetting",
       "settings.title": "Settings", "settings.close": "Close", "settings.chats": "Chats",
       "settings.folder": "Show the folder", "settings.deleteAll": "Delete all chats",
       "settings.deleteSure": "Delete them all? Click again", "settings.deleted": "All chats were deleted.",
@@ -110,6 +119,15 @@
       "start.retry": "Yeniden dene", "start.setup": "Kurulumu aç", "start.setup.failed": "Kurulum açılamadı: Halcyon klasöründeki install.bat'ı çalıştır.",
       "no.bridge": "Pencere Halcyon'a ulaşamadı. Kapatıp Halcyon'u yeniden aç; sürerse onarmak için install.bat'ı çalıştır.",
       "chats.search": "Sohbetlerde ara", "chats.none": "Bunu içeren bir sohbet yok.",
+      "settings.memory": "Hafıza", "memory.placeholder": "Örneğin: Kedimin adı Pamuk.", "memory.add": "Ekle",
+      "memory.note": "Halcyon bunları her sohbette bilir. Bir şeyi hatırlamasını ondan iste ya da buraya yaz. Sen silene kadar bu bilgisayarda kalırlar, bir sohbeti silsen de.",
+      "memory.off": "Halcyon bu pencerede hiçbir şeyi aklında tutmuyor.", "memory.forget": "Unut",
+      "memory.forgetAll": "Hepsini unut", "memory.forgetSure": "Hepsi unutulsun mu? Bir daha tıkla",
+      "memory.known": "Bunu zaten hatırlıyor.", "memory.full": "Hafıza dolu: önce bir şey sil.",
+      "memory.long": "Bu çok uzun: en fazla 200 karakterlik tek bir cümle yaz.", "memory.failed": "Kaydedilemedi.",
+      "op.remember": "Bunu her sohbette hatırla", "op.forget": "Bunu unut",
+      "ask.title.remember": "Halcyon bir şeyi hatırlamak istiyor. İzin veriyor musun?", "ask.title.forget": "Halcyon bir şeyi unutmak istiyor. İzin veriyor musun?",
+      "tool.remember": "Hatırlanıyor", "tool.forget": "Unutuluyor",
       "settings.title": "Ayarlar", "settings.close": "Kapat", "settings.chats": "Sohbetler",
       "settings.folder": "Klasörü göster", "settings.deleteAll": "Tüm sohbetleri sil",
       "settings.deleteSure": "Hepsi silinsin mi? Tekrar tıkla", "settings.deleted": "Tüm sohbetler silindi.",
@@ -501,6 +519,7 @@
     "Delete File": "op.delete", "Write Sensitive File": "op.sensitive",
     "Append to Sensitive File": "op.append.sensitive", "Run Command": "op.command",
     "Download File": "op.download", "Extract Archive": "op.extract",
+    "Remember": "op.remember", "Forget": "op.forget",
   };
   const SETTLED = { yes: "ask.yes.done", no: "ask.no.done", "no answer": "ask.none.done", stopped: "ask.stopped.done",
                     error: "ask.failed.done" };
@@ -517,7 +536,8 @@
     const card = element("div", "question");
     card.setAttribute("role", "group");
     const title = q.refused ? "ask.refused.title"
-      : ({ "Run Command": "ask.title.command", "Download File": "ask.title.download" }[q.operation] || "ask.title");
+      : ({ "Run Command": "ask.title.command", "Download File": "ask.title.download",
+             "Remember": "ask.title.remember", "Forget": "ask.title.forget" }[q.operation] || "ask.title");
     card.setAttribute("aria-label", t(title));
     card.append(element("div", "question-title", t(title)),
                 element("div", "question-what", OPERATIONS[q.operation] ? t(OPERATIONS[q.operation]) : q.operation));
@@ -1234,7 +1254,43 @@
     });
   }
 
-  function openSettings() { fillSettings(); if (!dialog.open) dialog.showModal(); }
+  // What is remembered. Asked for each time: the assistant can add to it during a chat.
+  const forgetAll = $("forget-all");
+  let forgetArmed = false;
+
+  async function fillFacts() {
+    const on = !!windowSettings.memory || !live();
+    $("memory-box").hidden = !on;
+    $("memory-note").textContent = on ? t("memory.note") : t("memory.off");
+    if (!on) return;
+    const facts = (await call("facts")) || [];
+    $("facts").replaceChildren(...facts.map((fact) => {
+      const item = element("li", "", "");
+      const forget = iconButton("delete", t("memory.forget"), async () => { await call("delete_fact", fact.id); fillFacts(); }, "danger");
+      item.append(element("span", "", fact.text), forget);
+      return item;
+    }));
+    forgetAll.hidden = !facts.length;
+    forgetArmed = false;
+    forgetAll.textContent = t("memory.forgetAll");
+  }
+
+  $("fact-add").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = $("fact-text").value.trim();
+    if (!text) return;
+    const done = (await call("add_fact", text)) || { ok: false, reason: "failed" };
+    const known = ["known", "full", "long"].includes(done.reason) ? done.reason : "failed";
+    $("fact-problem").textContent = done.ok ? "" : t(`memory.${known}`);
+    if (done.ok) { $("fact-text").value = ""; fillFacts(); }
+  });
+  forgetAll.addEventListener("click", async () => {
+    if (!forgetArmed) { forgetArmed = true; forgetAll.textContent = t("memory.forgetSure"); return; }
+    await call("delete_all_facts");
+    fillFacts();
+  });
+
+  function openSettings() { fillSettings(); $("fact-problem").textContent = ""; fillFacts(); if (!dialog.open) dialog.showModal(); }
 
   $("open-settings").addEventListener("click", openSettings);
   $("close-settings").addEventListener("click", () => dialog.close());
@@ -1272,7 +1328,7 @@
 
   // ------------------------------------------------------------------ demo
   // Sample chats in memory, answering like the bridge does, so every control can be tried.
-  const demoStore = { next: 4, chats: [], messages: {} };
+  const demoStore = { next: 4, chats: [], messages: {}, facts: [] };
   const demoApi = {
     chats: () => demoStore.chats,
     new_chat: () => { receive({ type: "conversation", id: null, messages: [] }); return true; },
@@ -1296,6 +1352,14 @@
       return true;
     },
     open_data_folder: () => false,
+    facts: () => demoStore.facts,
+    add_fact: (text) => {
+      if (demoStore.facts.some((f) => f.text === text)) return { ok: false, reason: "known" };
+      demoStore.facts.push({ id: demoStore.next++, text });
+      return { ok: true };
+    },
+    delete_fact: (id) => { demoStore.facts = demoStore.facts.filter((f) => f.id !== id); return true; },
+    delete_all_facts: () => { demoStore.facts = []; return true; },
     export_chat: () => ({ result: "cancelled" }),
     stop: () => demoStop(),
     modes: () => [
@@ -1399,6 +1463,8 @@
       { id: 2, title: tr ? "average fonksiyonundaki hata" : "The bug in average()", pinned: false, updated: now - 600 },
       { id: 3, title: tr ? "Python'da dict" : "Dicts in Python", pinned: false, updated: now - 30 * 3600 },
     ];
+    demoStore.facts = [{ id: 101, text: tr ? "Kullanıcının tezi sualtı robotları hakkında." : "The user's thesis is about underwater robots." },
+      { id: 102, text: tr ? "Kullanıcı Python 3.10 kullanıyor." : "The user uses Python 3.10." }];
     demoStore.messages = { 1: log, 2: code, 3: dict };
     receive({ type: "info", model: "qwen3.5:9b", hardware: "NVIDIA GeForce RTX 4060 Laptop GPU", mode: "general" });
     receive({ type: "state", state: "ready" });

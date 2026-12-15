@@ -61,7 +61,8 @@ class Bridge:
 
     def settings(self) -> dict:
         """What the page cannot read from its own address (see page_url): its language, and demo or not."""
-        return {"language": self._language, "demo": self._demo, "data_folder": self._data_folder,
+        memory = self._session is not None and self._session.memory is not None
+        return {"memory": memory, "language": self._language, "demo": self._demo, "data_folder": self._data_folder,
                 "version": __version__}
 
     def ready(self) -> bool:
@@ -154,6 +155,19 @@ class Bridge:
         if made is None or self._window is None:
             return {"result": "failed"}
         return save_text(self._window, *made)
+
+    def facts(self) -> list:
+        """What the user asked to be remembered (core/memory.py), for the settings."""
+        return self._session.facts() if self._session else []
+
+    def add_fact(self, text: str) -> dict:
+        return self._session.add_fact(str(text or "")) if self._session else {"ok": False, "reason": "off"}
+
+    def delete_fact(self, number: int) -> bool:
+        return self._session.delete_fact(int(number)) if self._session else False
+
+    def delete_all_facts(self) -> bool:
+        return self._session.delete_all_facts() if self._session else False
 
     # Called by the session -------------------------------------------------
 
@@ -331,6 +345,19 @@ def page_url() -> str:
     return (WEB / "index.html").as_uri()
 
 
+def open_memory():  # noqa: ANN201
+    """What is remembered between chats, beside them; (None, why) when its file cannot be opened."""
+    import sqlite3
+
+    from core.memory import Memory
+    from ui.history import default_path
+
+    try:
+        return Memory(default_path().parent / "memory.db"), None
+    except (OSError, sqlite3.Error) as exc:
+        return None, f"What Halcyon remembers could not be opened, so it works without it: {exc}"
+
+
 def open_history():  # noqa: ANN201
     """
     The saved chats, or None and the reason. A folder that cannot be written or a damaged file
@@ -362,8 +389,9 @@ def main() -> int:
     own_taskbar_entry()
     bridge = Bridge(language=system_language(), demo=args.demo, data_folder=str(default_path().parent))
     history, problem = (None, None) if args.demo or args.no_history else open_history()
-    if problem:
-        bridge.emit({"type": "error", "message": problem})    # shown once the page is ready
+    memory, forgetful = (None, None) if args.demo or args.no_history else open_memory()
+    for said in filter(None, (problem, forgetful)):
+        bridge.emit({"type": "error", "message": said})       # shown once the page is ready
     # text_select: pywebview turns selecting text off by default, so nothing could be copied.
     window = webview.create_window("Halcyon", page_url(), js_api=bridge,
                                    width=1180, height=760, min_size=(420, 480), background_color="#0f1b24",
@@ -372,8 +400,8 @@ def main() -> int:
     # result goes to audit.jsonl beside the chats (core/approval.py).
     # With --no-history the record is kept in memory only, so nothing about the files is left on disk.
     audit = AuditLog(default_path().parent / "audit.jsonl", keep=not args.no_history)
-    session = None if args.demo else Session(bridge.emit, build=partial(build_assistant, confirmed=True),
-                                             history=history, audit=audit)
+    session = None if args.demo else Session(bridge.emit, build=partial(build_assistant, confirmed=True, memory=memory),
+                                             history=history, audit=audit, memory=memory)
     bridge._attach(window, session)
     # A file dropped on the window is attached to the next message, by its full path. The demo's
     # page takes drops by itself, and nothing there would ever collect these events.
@@ -392,6 +420,8 @@ def main() -> int:
             session.close()
         if history is not None:
             history.close()
+        if memory is not None:
+            memory.close()
     return 0
 
 

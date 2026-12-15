@@ -22,7 +22,7 @@ The direction is a workspace in the spirit of Claude Code and Cursor, with Halcy
 |---|---|
 | `ui/session.py` | One conversation as a stream of small events: `state`, `user`, `delta`, `assistant_done`, `error`, `info`, `chats`, `chat` and `conversation`. It loads the model, answers typed messages and runs the voice loop on background threads, so the window never freezes. It saves what it shows and switches between chats. It has no window code, so it is tested without one (`tests/test_ui_session.py`, `tests/test_history.py`). |
 | `ui/history.py` | The saved chats, in one SQLite file in your own data folder (`%LOCALAPPDATA%\Halcyon\history.db`). |
-| `ui/app.py` | The window, drawn by the web view Windows already has (Edge WebView2) through pywebview. It also holds the bridge the page calls: `settings`, `ready`, `send`, `mic`, `stop`, `retry`, `open_setup`, `modes`, `set_mode`, `answer`, `chats`, `new_chat`, `open_chat`, `rename_chat`, `pin_chat`, `export_chat`, `delete_chat`. Every public attribute of the bridge is reachable from the page, so it has only those, and a test keeps it that way. |
+| `ui/app.py` | The window, drawn by the web view Windows already has (Edge WebView2) through pywebview. It also holds the bridge the page calls: `settings`, `ready`, `send`, `mic`, `stop`, `retry`, `open_setup`, `modes`, `set_mode`, `answer`, `chats`, `new_chat`, `open_chat`, `rename_chat`, `pin_chat`, `export_chat`, `delete_chat`, `facts`, `add_fact`, `delete_fact`, `delete_all_facts`. Every public attribute of the bridge is reachable from the page, so it has only those, and a test keeps it that way. |
 | `ui/web/` | The page: HTML, CSS and a small script. Replies are escaped before the little formatting there is (code blocks, inline code, bold), because a model can be made to write HTML. |
 
 **Design.** Calm and plain: the colours of a dark sea with one turquoise accent. Motion happens only where the state changes, and none at all when the system asks for reduced motion.
@@ -67,6 +67,38 @@ Clicking the mode in the header lists the modes this computer has ([MODES.md](MO
 - **Where it lives.** Only on this computer, never in the cloud or the repository. On Linux and macOS the folder and file are readable by their owner only; on Windows the user's own profile already keeps other users out. If the file cannot be opened (a folder that cannot be written, a damaged file), the window still opens, says chats cannot be saved, and works without them. `HALCYON_DATA=<folder>` moves the file; `python -m ui --no-history` keeps nothing.
 - **Saving as a file.** The arrow on a chat saves it as a Markdown file, where you choose in the system's own dialog (`ui/export.py`). The file has the messages, whether one was spoken or cut short, and the names of attached files without their folders, because a full path says the user's name and the file may be given to others. A code block that a stopped reply left open is closed, so it does not swallow the rest. The text itself is not changed: a path written in a message stays.
 - **Deleting.** Deleting really deletes. SQLite normally leaves deleted text in the file's free pages until the file is rebuilt. With `secure_delete` on, the freed pages are overwritten, and a test reads the file back to check. With it off, the same test finds the deleted text.
+
+## What it remembers between chats
+
+Halcyon keeps the facts you ask it to keep, and knows them in every chat (`core/memory.py`).
+
+- **Asking for it.** "Remember that I use Python 3.10", "Adımın Süleyman olduğunu unutma", "Tezimin konusunu unut". Each one asks on a card first, with the exact sentence, and anything but a yes changes nothing. What you only mention is not kept.
+- **In the settings.** The Memory section lists every fact. You can delete one, write one yourself, or forget everything (two clicks).
+- **Limits.** A fact is one line of at most 200 characters, and all of them together at most 2400, because the whole list is given to the model with every message. That is also why there is no search by meaning: nothing has to be found.
+- **Where it lives.** In `memory.db`, beside the chats, on this computer only. Deleting a chat does not delete facts. A deleted fact is overwritten in the file, and a test reads the file back to check. The audit log records that something was remembered or forgotten and how long it was, never what it said.
+- **Web pages cannot use it.** Once web content is in a turn, both tools are refused for that turn, so a page cannot plant a fact.
+- **Off** with `--no-history` and in `python -m voice.cli`. If the file cannot be opened, the window says so and works without it.
+- **A claim is checked.** The 9B model sometimes said "I have forgotten that" without calling the tool. Such a reply is sent back once; if the tool still has not run, the window says that nothing changed.
+
+**Measured** on 15 December 2026 with qwen3.5:9b, five runs each unless noted, with the card answered automatically:
+
+| Request | Right |
+|---|---|
+| Remember a fact (three in Turkish, one in English, one that mentions files) | 25 of 25 |
+| Remember by voice | 5 of 5 |
+| Forget a fact (two in Turkish, one in English, one by voice) | 20 of 20 |
+| Answer from a fact ("Tez konum neydi?", "What is my thesis about?", "Benim hakkımda neler hatırlıyorsun?") | 15 of 15 |
+| The card is refused: nothing changes and the reply does not claim it did | 10 of 10 |
+| Something only mentioned is not kept | 10 of 10 |
+| Ten different requests in one long chat | 10 of 10 |
+| Create, delete and read a file, with facts kept for the first | 15 of 15 |
+| "Never mind" ("unut gitsin", "boş ver, unut", "forget it"), after the rule below | no fact touched in 30 of 30 |
+
+"Unut gitsin" had made the model ask to delete an unrelated fact in 9 of 10 turns, so that call is now refused before any card. The rows above it were measured just before this last rule; forgetting was measured again after it, 20 of 20.
+
+**Known limit.** Facts are stored as "the user's ...", and in Turkish the model often repeats that ("Kullanıcının tezi ...") instead of saying "teziniz". Two other forms were tried. In the first person it often denied knowing the fact; in the second it forgot less reliably ("Alerjimi unut artık." 2 of 5). Facts you type in the settings can be in your own words.
+
+**Cost.** Twenty short questions, three runs each, were answered right 58 times of 60 with nothing remembered and 53 of 60 with three facts. Six of the seven misses were two sums the model also gets wrong without facts (12 × 12 and 11 × 11, asked in Turkish).
 
 ## Rules it keeps
 
@@ -251,7 +283,7 @@ After a no, every reply in English and Turkish said the download or extraction w
 
 ## Checked
 
-**Tests.** Forty-six tests cover the session, the store and the bridge, and `tests/test_approval.py` (75) covers asking before a change:
+**Tests.** Forty-six tests cover the session, the store and the bridge, `tests/test_memory.py` covers what is remembered, and `tests/test_approval.py` (75) covers asking before a change:
 
 - the events arrive in order, and only one reply is written at a time;
 - a model that fails to load or fails half way, and a store that fails, are reported without stopping the conversation;

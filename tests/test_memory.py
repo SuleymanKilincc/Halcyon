@@ -21,6 +21,8 @@ from core.llm import (
 )
 from core.memory import EMPTY, FACT_CHARS, FULL, KNOWN, LONG, STATEMENT, TOTAL_CHARS, FactProblem, Memory, memory_tools
 from test_llm_tool_loop import make_llm, text, tool_call
+from ui.app import Bridge
+from ui.session import Session
 
 THESIS = "Tezim sualtı robotları hakkında."
 
@@ -262,3 +264,54 @@ def test_other_words_about_memory_are_not_a_request(said):
     ("12 çarpı 12, 144 eder.", False)])
 def test_what_counts_as_saying_it_was_done(reply, claim):
     assert claims_memory(reply) is claim
+
+
+# ------------------------------------------------------------------ the settings
+
+def test_the_settings_add_and_delete_facts(memory):
+    bridge, session = Bridge(), Session(lambda event: None, memory=memory)
+    bridge._attach(None, session)
+    assert bridge.settings()["memory"] is True
+    assert bridge.add_fact(THESIS) == {"ok": True} and bridge.add_fact(THESIS) == {"ok": False, "reason": KNOWN}
+    (fact,) = bridge.facts()
+    assert fact["text"] == THESIS and bridge.delete_fact(fact["id"]) and bridge.facts() == []
+    bridge.add_fact("One.")
+    assert bridge.delete_all_facts() and bridge.facts() == []
+
+
+def test_a_window_that_keeps_nothing_remembers_nothing():
+    bridge = Bridge()
+    bridge._attach(None, Session(lambda event: None))
+    assert bridge.settings()["memory"] is False and bridge.facts() == []
+    assert bridge.add_fact("x") == {"ok": False, "reason": "off"} and not bridge.delete_all_facts()
+
+
+def test_a_message_without_a_telling_word_is_answered_in_the_windows_language():
+    from test_ui_session import make, settle
+
+    heard = []
+
+    def handler(transcript):
+        heard.append(transcript.language)
+        yield "ok"
+
+    session, _, _ = make(handler)
+    for said, window in (("Tezimin konusunu unut.", "tr"), ("What is this?", "tr"), ("Tezimin konusunu unut.", "en")):
+        assert session.send_text(said, language=window)
+        settle(session)
+    assert heard == ["tr", "en", "en"]
+
+
+def test_a_damaged_file_costs_the_memory_not_the_window(tmp_path, monkeypatch):
+    from ui import history
+    from ui.app import open_memory
+
+    monkeypatch.setattr(history, "default_path", lambda: tmp_path / "history.db")
+    kept, problem = open_memory()
+    assert problem is None and kept.path == tmp_path / "memory.db"
+    kept.close()
+    for leftover in tmp_path.glob("memory.db*"):
+        leftover.unlink()
+    (tmp_path / "memory.db").write_bytes(b"not a database at all" * 100)
+    kept, problem = open_memory()
+    assert kept is None and "works without it" in problem

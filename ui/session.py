@@ -60,7 +60,7 @@ class Assistant:
     close: Callable[[], None] | None = None   # what was started for it ends with the window
 
 
-def build_assistant(confirmed: bool = False) -> Assistant:
+def build_assistant(confirmed: bool = False, memory: Any = None) -> Assistant:  # noqa: ANN401 - core.memory.Memory
     """
     The real assistant, built the way `python -m voice.cli --llm` builds it, except that the model
     is chosen for typing first: Whisper loads only when the microphone is pressed, so the window
@@ -73,13 +73,13 @@ def build_assistant(confirmed: bool = False) -> Assistant:
     server = OllamaServer(config.OLLAMA_BASE_URL)
     server.ensure()
     try:
-        return _build_on(server, confirmed)
+        return _build_on(server, confirmed, memory)
     except BaseException:
         server.close()
         raise
 
 
-def _build_on(server: Any, confirmed: bool) -> Assistant:  # noqa: ANN401 - core.ollama_server.OllamaServer
+def _build_on(server: Any, confirmed: bool, memory: Any) -> Assistant:  # noqa: ANN401 - core.ollama_server.OllamaServer
     from dataclasses import replace
 
     from core.fit import fit_to_gpu
@@ -98,9 +98,16 @@ def _build_on(server: Any, confirmed: bool) -> Assistant:  # noqa: ANN401 - core
     available, problem = check_model_available(profile)
     if not available:
         raise StartProblem(NO_MODEL, problem, model=profile.llm_model)
-    llm, handler, controller = make_llm_handler(profile, get_voice_tools(confirmed=confirmed), modes=True,
+    tools = get_voice_tools(confirmed=confirmed)
+    if memory is not None:
+        from core.memory import memory_tools
+
+        tools += memory_tools(memory)
+    llm, handler, controller = make_llm_handler(profile, tools, modes=True,
                                                 spoken=False,
                                                 hardware=hardware, installed=installed)
+    if memory is not None:
+        llm.facts = memory.statement
     profile = fit_to_gpu(llm, profile, installed, ladder=TYPING_LADDER)
     if controller is not None:
         controller.rebase()
@@ -129,8 +136,10 @@ class Session:
     answer_seconds = ANSWER_SECONDS
 
     def __init__(self, emit: Emit, build: Callable[[], Assistant] = build_assistant,
-                 history: Any = None, audit: Any = None) -> None:  # noqa: ANN401 - ui.history.History / core.approval.AuditLog
+                 history: Any = None, audit: Any = None,  # noqa: ANN401 - ui.history.History / core.approval.AuditLog
+                 memory: Any = None) -> None:  # noqa: ANN401 - core.memory.Memory, the one `build` was given
         self._out = emit
+        self.memory = memory
         # With an audit log the session answers the file tools' questions (core/approval.py):
         # build the assistant with get_voice_tools(confirmed=True) only then.
         self.audit = audit
@@ -290,7 +299,9 @@ class Session:
             self.emit({"type": "user", "text": text, "via": "text", **({"files": files} if files else {})})
             self.emit({"type": "state", "state": "thinking"})
             self.emit({"type": "assistant_start"})
-            spoken_in = guess_language(text) if text else ("tr" if language == "tr" else "en")
+            # The window's language when the words do not tell: "Tezimin konusunu unut." has no
+            # Turkish letter, and was answered in English.
+            spoken_in = guess_language(text, fallback="tr" if language == "tr" else "en")
             transcript = Transcript(text=text, language=spoken_in, language_probability=1.0,
                                     duration_ms=0, latency_ms=0, files=tuple(files))
             for delta in self.assistant.handler(transcript):
@@ -699,6 +710,36 @@ class Session:
         forget = getattr(self.assistant.controller, "forget", None)
         if forget is not None:
             forget()
+
+    # ---------------------------------------------------------------- memory
+
+    # These need no idle moment: the list is read afresh for every message.
+
+    def facts(self) -> list[dict]:
+        return self.memory.facts() if self.memory is not None else []
+
+    def add_fact(self, text: str) -> dict:
+        """Remember something the user wrote in the settings: {"ok": True}, or why not."""
+        from core.memory import FactProblem
+
+        if self.memory is None:
+            return {"ok": False, "reason": "off"}
+        try:
+            self.memory.add(text)
+        except FactProblem as problem:
+            return {"ok": False, "reason": problem.reason}
+        except Exception:  # noqa: BLE001 - a full disk is said in the settings, not a crash
+            return {"ok": False, "reason": "failed"}
+        return {"ok": True}
+
+    def delete_fact(self, number: int) -> bool:
+        return self.memory is not None and self.memory.delete(number)
+
+    def delete_all_facts(self) -> bool:
+        if self.memory is None:
+            return False
+        self.memory.delete_all()
+        return True
 
     # ---------------------------------------------------------------- helpers
 
