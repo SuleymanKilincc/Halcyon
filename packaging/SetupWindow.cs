@@ -234,7 +234,7 @@ class SetupWindow : Form
     bool fresh;        // this run put it there and downloaded nothing yet: giving up takes it away again
     bool stopped;
     int shot, step;
-    double lastTotal;
+    bool timed;        // the speed is on the page
 
     public int Code = 1;
 
@@ -268,6 +268,7 @@ class SetupWindow : Form
         details.BackColor = Look.Side;
         details.ForeColor = Look.Muted;
         details.Font = new Font("Consolas", 9);
+        details.HandleCreated += delegate { SetWindowTheme(details.Handle, "DarkMode_Explorer", null); };      // its scroll bar
         open.AutoSize = true;
         open.Checked = true;
         int foot = ClientSize.Height - Look.Px(56);
@@ -288,6 +289,7 @@ class SetupWindow : Form
     static string T(string tr, string en) { return Setup.T(tr, en); }
 
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window, int what, ref int value, int size);
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr window, string name, string ids);
     [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint state);
 
     protected override void OnHandleCreated(EventArgs e)
@@ -515,7 +517,7 @@ class SetupWindow : Form
             row.Right = row.Mark == "skip" ? T("zaten hazır", "already there") : null;
             rows.Fit();
             Progress(0, 0);
-            if (row.Mark == "run") { Line("— " + row.Left); Picture(); }
+            if (row.Mark == "run") Picture();
         }
         else if (kind == "progress") Progress(Convert.ToDouble(told["done"]), Convert.ToDouble(told["total"]));
         else if (kind == "line") Line((string)told["text"]);
@@ -530,12 +532,9 @@ class SetupWindow : Form
     void Progress(double done, double total)
     {
         string head = rows.Items.Count == 0 ? "" : T("Adım ", "Step ") + step + " / " + rows.Items.Count;
-        if (total <= 0) { pace.Clear(); lastTotal = 0; bar.Share = -1; status.Text = head; return; }
+        if (total <= 0) { pace.Clear(); timed = false; bar.Share = -1; status.Text = head; return; }
         DateTime now = DateTime.UtcNow;
-        bool half = lastTotal > 0 && done < total * .4;       // a picture in the middle of a download
         if (pace.Count > 0 && done < pace[pace.Count - 1].Value) pace.Clear();       // another file
-        if (half && shots != null && pace.Count == 12) Picture();
-        lastTotal = total;
         pace.Add(new KeyValuePair<DateTime, double>(now, done));
         while (pace.Count > 2 && (now - pace[0].Key).TotalSeconds > 15) pace.RemoveAt(0);
         double seconds = (now - pace[0].Key).TotalSeconds, speed = seconds > 2 ? (done - pace[0].Value) / seconds : 0;
@@ -544,6 +543,7 @@ class SetupWindow : Form
         if (speed > 1000)
             words += "  ·  " + Amount(speed) + T("/sn", "/s") + "  ·  " + TimeLeft((total - done) / speed);
         status.Text = words;
+        if (speed > 1000 && !timed) { timed = true; Picture(); }
     }
 
     static string Amount(double bytes) { return bytes >= 1e9 ? (bytes / 1e9).ToString("0.00") + " GB" : (bytes / 1e6).ToString("0.0") + " MB"; }
