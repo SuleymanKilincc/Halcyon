@@ -40,6 +40,9 @@ class Transcript:
     detected_language: str = ""
     # Why the text was discarded, if it was (e.g. "phantom").
     dropped: str = ""
+    # Full paths attached to a typed message (core/attachments.py). Apart from the text, so a
+    # typed "yes" with a file is still a yes.
+    files: tuple[str, ...] = ()
 
     @property
     def is_empty(self) -> bool:

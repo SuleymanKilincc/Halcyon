@@ -387,6 +387,21 @@ def test_the_window_keeps_its_page_storage_and_lets_text_be_selected(tmp_path, m
     assert calls["window"]["text_select"] is True
     assert calls["start"]["private_mode"] is False
     assert calls["start"]["storage_path"].startswith(str(tmp_path))
+    assert window.events.loaded == []              # the demo's page takes drops by itself
+
+    class QuietSession:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def start(self):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("ui.session.Session", QuietSession)
+    monkeypatch.setattr(sys, "argv", ["ui", "--no-history"])
+    assert main() == 0
     assert len(window.events.loaded) == 1          # drops are watched once the page has loaded
 
 
@@ -469,3 +484,66 @@ def test_delete_all_from_the_window_clears_the_screen_and_is_refused_while_busy(
     assert store.chats() == [] and session.chat_id is None
     assert events[-1] == {"type": "chats", "chats": []}
     assert session.search_chats("anything") == []
+
+
+# ------------------------------------------------------------ attached files
+
+def test_the_files_of_a_message_are_saved_apart_from_its_text(store):
+    seen = []
+
+    def remember(transcript):
+        seen.append((transcript.text, transcript.files))
+        yield "ok"
+
+    session, events, assistant = make(store, handler=remember)
+    path = "C:/belgeler/tez```son.txt"
+    assert session.send_text("özetle", [path])
+    wait_for(events, "assistant_done")
+    chat = session.chat_id
+    assert seen == [("özetle", (path,))]
+    assert next(e for e in events if e["type"] == "user") == {
+        "type": "user", "text": "özetle", "via": "text", "files": [path]}
+    assert store.messages(chat)[0] == {"role": "user", "text": "özetle", "via": "text", "status": "", "files": [path]}
+    assert [c["id"] for c in store.search("tez")] == [chat]           # found by the file's name
+    # Reopened, the model is told about the file again; the page gets it apart from the text.
+    settle_then_open(session, chat)
+    assert assistant.llm.loaded[0]["text"] == f"özetle\n\nEkli dosyalar:\n- {path}"
+    assert [e for e in events if e["type"] == "conversation"][-1]["messages"][0]["files"] == [path]
+
+
+def settle_then_open(session, chat):
+    deadline = time.time() + 5
+    while session._busy and time.time() < deadline:
+        time.sleep(0.01)
+    assert session.open_chat(chat)
+
+
+def test_a_chat_started_with_only_a_file_is_named_after_it(store):
+    for name in ("rapor.pdf", "bütçe.xlsx"):
+        session, events, _ = make(store)
+        assert session.send_text("", ["C:\\Users\\biri\\Belgeler\\çok uzun bir klasör adı\\" + name], "tr")
+        wait_for(events, "assistant_done")
+    assert [c["title"] for c in store.chats()] == ["bütçe.xlsx", "rapor.pdf"]
+
+
+def test_a_chat_file_from_before_attachments_still_opens(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "history.db"
+    old = sqlite3.connect(path)
+    old.executescript("""
+        CREATE TABLE chats (id INTEGER PRIMARY KEY, title TEXT NOT NULL, pinned INTEGER NOT NULL DEFAULT 0,
+                            created REAL NOT NULL, updated REAL NOT NULL);
+        CREATE TABLE messages (id INTEGER PRIMARY KEY, chat_id INTEGER NOT NULL, role TEXT NOT NULL,
+                               text TEXT NOT NULL, via TEXT NOT NULL DEFAULT 'text',
+                               status TEXT NOT NULL DEFAULT '', created REAL NOT NULL,
+                               folded TEXT NOT NULL DEFAULT '');
+        INSERT INTO chats VALUES (1, 'eski', 0, 1, 1);
+        INSERT INTO messages VALUES (1, 1, 'user', 'merhaba', 'text', '', 1, 'merhaba');
+    """)
+    old.commit()
+    old.close()
+    history = History(path)
+    assert history.messages(1) == [{"role": "user", "text": "merhaba", "via": "text", "status": ""}]
+    assert history.add(1, "user", "bak", files=["a.txt"]) and history.messages(1)[1]["files"] == ["a.txt"]
+    history.close()

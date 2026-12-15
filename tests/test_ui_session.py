@@ -6,9 +6,12 @@ the voice loop is a fake that plays a scripted turn. What is checked is what the
 the events, in order - and the rules that keep one conversation at a time.
 """
 
+import os
 import pathlib
 import threading
 import time
+
+import pytest
 
 from ui.app import Bridge
 from ui.session import Assistant, Session
@@ -491,14 +494,45 @@ def test_a_dropped_file_comes_with_its_full_path_size_and_kind(tmp_path):
     ]                                                      # the same file twice is attached once
 
 
-def test_what_cannot_be_found_is_left_out_and_a_drop_is_capped(tmp_path):
+def test_what_cannot_be_found_is_left_out_and_the_page_gets_the_rest(tmp_path):
     from ui.app import dropped_files
 
     for i in range(12):
         (tmp_path / f"{i}.txt").write_text("x")
     assert dropped_files(drop(tmp_path / "gone.txt", "")) == []           # no path, or not there
-    assert len(dropped_files(drop(*(tmp_path / f"{i}.txt" for i in range(12))))) == 10
+    # All twelve: only the page knows which are attached already, so it applies the limit.
+    twelve = drop(*(tmp_path / f"{i}.txt" for i in range(12)))
+    assert len(dropped_files(twelve)) == 12
+    assert len(dropped_files(twelve, checked=5)) == 5                     # but never without end
     assert dropped_files({}) == [] and dropped_files({"dataTransfer": None}) == []
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Windows has no named pipes in folders")
+def test_a_named_pipe_is_neither_attached_nor_read(tmp_path):
+    from core.files import read_window, search
+    from ui.app import dropped_files
+
+    os.mkfifo(tmp_path / "pipe.txt")
+    assert dropped_files(drop(tmp_path / "pipe.txt")) == []
+    assert "not a regular file" in read_window(tmp_path / "pipe.txt")     # returns at all
+    search("anything", tmp_path)
+
+
+def test_a_message_can_be_only_files_but_not_nothing():
+    seen = []
+
+    def remember(transcript):
+        seen.append((transcript.text, transcript.files, transcript.language))
+        yield "ok"
+
+    session, events, _ = make(remember)
+    assert not session.send_text("  ", [])
+    assert not session.send_text("", "C:/not a list.txt")
+    assert session.send_text("", ["C:/a.txt", "C:/a.txt", 5, ""] + [f"C:/{i}.txt" for i in range(20)], "tr")
+    wait_for(events, "assistant_done")
+    text, files, language = seen[0]
+    assert (text, language, len(files)) == ("", "tr", 10)
+    assert files[:2] == ("C:/a.txt", "C:/0.txt")
 
 
 def test_drops_are_watched_once_and_become_attach_events(tmp_path, monkeypatch):
@@ -539,9 +573,15 @@ def test_drops_are_watched_once_and_become_attach_events(tmp_path, monkeypatch):
     emitted = []
     watch_drops(window, emitted.append)
     watch_drops(window, emitted.append)                    # a second "loaded" adds nothing
-    assert [len(events.handlers[name]) for name in ("dragover", "drop")] == [1, 1]
-    # Both stop the web view's own handling: it would open the file in place of the page.
-    assert all(handler.prevent_default for name in ("dragover", "drop") for handler in events.handlers[name])
+    # One listener, which prevents nothing: the page stops the web view from opening a file, and
+    # dragged text must still land in the message box.
+    assert list(events.handlers) == ["drop"] and len(events.handlers["drop"]) == 1
+    assert not events.handlers["drop"][0].prevent_default
+    events.handlers["drop"][0].callback(drop())                        # dragged text: no files
+    assert emitted == []
+    events.handlers["drop"][0].callback(drop(tmp_path / "gone.txt"))   # a file, but not there: said
+    assert emitted == [{"type": "attach", "files": []}]
+    emitted.clear()
     (tmp_path / "a.txt").write_text("hi")
     events.handlers["drop"][0].callback(drop(tmp_path / "a.txt"))
     assert emitted == [{"type": "attach", "files": [

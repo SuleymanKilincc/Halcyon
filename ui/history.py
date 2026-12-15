@@ -20,6 +20,7 @@ a lock. Pure Python with the standard library; tests use a file in a temporary f
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import sys
@@ -45,7 +46,8 @@ CREATE TABLE IF NOT EXISTS messages (
     via      TEXT    NOT NULL DEFAULT 'text',
     status   TEXT    NOT NULL DEFAULT '',
     created  REAL    NOT NULL,
-    folded   TEXT    NOT NULL DEFAULT ''
+    folded   TEXT    NOT NULL DEFAULT '',
+    files    TEXT    NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS messages_by_chat ON messages(chat_id, id);
 """
@@ -123,6 +125,8 @@ class History:
         if "folded" not in columns:
             self._db.execute("ALTER TABLE messages ADD COLUMN folded TEXT NOT NULL DEFAULT ''")
             self._db.execute("UPDATE messages SET folded = fold(text)")
+        if "files" not in columns:      # from before files could be attached
+            self._db.execute("ALTER TABLE messages ADD COLUMN files TEXT NOT NULL DEFAULT ''")
 
     # ------------------------------------------------------------------ writing
 
@@ -133,13 +137,17 @@ class History:
                                       (title_from(title), now, now))
             return int(cursor.lastrowid)
 
-    def add(self, chat_id: int, role: str, text: str, via: str = "text", status: str = "") -> bool:
+    def add(self, chat_id: int, role: str, text: str, via: str = "text", status: str = "",
+            files: list[str] | None = None) -> bool:
+        """Save a message. `files` are the paths attached to it; search finds them too."""
         now = self._clock()
+        folded = _fold("\n".join([text, *(files or [])]))
         with self._lock, self._db:
             if self._db.execute("SELECT 1 FROM chats WHERE id = ?", (chat_id,)).fetchone() is None:
                 return False            # deleted while the reply was being written
-            self._db.execute("INSERT INTO messages (chat_id, role, text, via, status, created, folded) "
-                             "VALUES (?, ?, ?, ?, ?, ?, ?)", (chat_id, role, text, via, status, now, _fold(text)))
+            self._db.execute("INSERT INTO messages (chat_id, role, text, via, status, created, folded, files) "
+                             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                             (chat_id, role, text, via, status, now, folded, json.dumps(files) if files else ""))
             self._db.execute("UPDATE chats SET updated = ? WHERE id = ?", (now, chat_id))
             return True
 
@@ -200,9 +208,16 @@ class History:
 
     def messages(self, chat_id: int) -> list[dict]:
         with self._lock:
-            rows = self._db.execute("SELECT role, text, via, status FROM messages WHERE chat_id = ? ORDER BY id",
+            rows = self._db.execute("SELECT role, text, via, status, files FROM messages WHERE chat_id = ? ORDER BY id",
                                     (chat_id,)).fetchall()
-        return [dict(r) for r in rows]
+        found = []
+        for row in rows:
+            message = dict(row)
+            files = message.pop("files")
+            if files:
+                message["files"] = json.loads(files)
+            found.append(message)
+        return found
 
     def close(self) -> None:
         with self._lock:

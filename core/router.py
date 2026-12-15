@@ -39,6 +39,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from typing import Any
 
+from core.attachments import request
 from core.llm import installed_models, model_capabilities, stream_reply
 from core.modes import (
     Intent,
@@ -174,6 +175,9 @@ class ModeController:
     def handler(self, transcript: Any) -> Iterator[str]:  # noqa: ANN401 - voice.stt.Transcript
         text = transcript.text.strip()
         language = guess_language(text, fallback=transcript.language)
+        # What was typed decides the turn; the model is given the attached files with it. A turn
+        # that only answers an offer brings its files to the request that was waiting.
+        files = tuple(getattr(transcript, "files", ()) or ())
         self.turn += 1
         self.llm.last_tool_calls = []
 
@@ -181,15 +185,15 @@ class ModeController:
             pending, self.pending = self.pending, None
             answer = parse_confirmation(text)
             if answer == "yes":
-                yield from self._accept(pending, language)
+                yield from self._accept(pending, language, files)
                 return
             if answer == "no" or is_refusal(text):
                 if answer is None and len(text.split()) > self.REFUSAL_WORDS:
                     # "No, but write me a function that ..." declines and asks something new.
-                    yield from self._decline(pending, language, instead=text)
+                    yield from self._decline(pending, language, files, instead=text)
                 else:
                     # "No, just do it here": the request that was waiting is answered here.
-                    yield from self._decline(pending, language)
+                    yield from self._decline(pending, language, files)
                 return
             # Anything else is a new request; the question lapses without a word.
 
@@ -202,6 +206,8 @@ class ModeController:
         if named is not None and named in self.modes:
             self.last_intent = None
             yield from self._explicit(self.modes[named], language)
+            if files:        # "deep mode" with a file: the file is looked at in that mode
+                yield from self._answer(request("", files, language), language)
             return
 
         intent = classify(text)
@@ -212,9 +218,9 @@ class ModeController:
         if target is None and self._drifted():
             target = self.general
         if target is not None and target.key != self.current.key:
-            yield from self._propose(target, text, language, category=intent.category)
+            yield from self._propose(target, request(text, files, language), language, category=intent.category)
             return
-        yield from self._answer(text, language)
+        yield from self._answer(request(text, files, language), language)
 
     # ----------------------------------------------------------------- deciding
 
@@ -290,14 +296,15 @@ class ModeController:
         yield say("ask_return" if kind == "return" else "ask_switch", language, mode=target,
                   current=self.current, seconds=self._seconds(target, language), category=category)
 
-    def _accept(self, pending: _Pending, language: str) -> Iterator[str]:
+    def _accept(self, pending: _Pending, language: str, files: tuple[str, ...] = ()) -> Iterator[str]:
         yield from self._enter(pending.mode, language)
-        yield from self._answer(pending.prompt, language)
+        yield from self._answer(request(pending.prompt, files, language), language)
 
-    def _decline(self, pending: _Pending, language: str, instead: str | None = None) -> Iterator[str]:
+    def _decline(self, pending: _Pending, language: str, files: tuple[str, ...] = (),
+                 instead: str | None = None) -> Iterator[str]:
         self._declined_until[pending.mode.key] = self.turn + self.COOLDOWN_TURNS
         yield say("declined", language, mode=self.current) + " "
-        yield from self._answer(instead or pending.prompt, language)
+        yield from self._answer(request(instead or pending.prompt, files, language), language)
 
     def _explicit(self, target: Mode, language: str) -> Iterator[str]:
         self._declined_until.pop(target.key, None)

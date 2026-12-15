@@ -52,8 +52,8 @@
       "ask.no.done": "Not allowed: nothing was changed", "ask.none.done": "No answer in time: nothing was changed",
       "ask.stopped.done": "Stopped: nothing was changed", "ask.heard": "Heard",
       "ask.say": "You can also answer out loud: yes or no.",
-      "attach.drop": "Drop files to attach them to your message", "attach.label": "Attached files:",
-      "attach.look": "Look at the attached files.", "attach.remove": "Remove",
+      "attach.drop": "Drop files to attach them to your message",
+      "attach.remove": "Remove",
       "attach.limit": "At most 10 files can go with one message.",
       "attach.none": "Those could not be attached: they were not found on this computer.",
     },
@@ -104,8 +104,8 @@
       "ask.no.done": "İzin verilmedi: hiçbir şey değişmedi", "ask.none.done": "Zamanında cevap gelmedi: hiçbir şey değişmedi",
       "ask.stopped.done": "Durduruldu: hiçbir şey değişmedi", "ask.heard": "Duyulan",
       "ask.say": "Sesle de cevap verebilirsin: evet ya da hayır.",
-      "attach.drop": "Mesajına eklemek için dosyaları bırak", "attach.label": "Ekli dosyalar:",
-      "attach.look": "Ekli dosyalara bak.", "attach.remove": "Kaldır",
+      "attach.drop": "Mesajına eklemek için dosyaları bırak",
+      "attach.remove": "Kaldır",
       "attach.limit": "Bir mesaja en fazla 10 dosya eklenebilir.",
       "attach.none": "Eklenemedi: bu bilgisayarda bulunamadılar.",
     },
@@ -346,7 +346,20 @@
 
   function showWelcome(show) { welcome.hidden = !show; }
 
-  function addMessage(role, text, via) {
+  const baseName = (path) => path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;
+
+  // The files sent with a message, as text nodes: a file name is never read as Markdown.
+  function sentFiles(files) {
+    const list = element("div", "sent-files");
+    list.append(...files.map((path) => {
+      const chip = element("span", "attachment", baseName(path));
+      chip.title = path;
+      return chip;
+    }));
+    return list;
+  }
+
+  function addMessage(role, text, via, files) {
     showWelcome(false);
     const wrap = document.createElement("div");
     wrap.className = `message ${role}`;
@@ -355,6 +368,10 @@
     bubble.innerHTML = render(text);
     bubble._raw = text;
     decorate(bubble);
+    if (files && files.length) {
+      bubble.append(sentFiles(files));
+      bubble._raw = [text, ...files].filter(Boolean).join("\n");     // what the copy button copies
+    }
     wrap.appendChild(bubble);
 
     const tools = document.createElement("div");
@@ -566,7 +583,7 @@
     currentText = "";
     conversation.querySelectorAll(".message, .note").forEach((el) => el.remove());
     messages.forEach((m) => {
-      addMessage(m.role, m.text, m.via === "voice" ? t("via.voice") : "");
+      addMessage(m.role, m.text, m.via === "voice" ? t("via.voice") : "", m.files);
       if (m.status === "interrupted") addNote(t("interrupted"));
       if (m.status === "error") addNote(t("cut.error"));
       if (m.status === "stopped") addNote(t("stopped"));
@@ -776,6 +793,8 @@
         renderChats();
         break;
       case "conversation":
+        // Files waiting for a message belong to the chat they were dropped on (found in review).
+        if (event.id !== activeId || event.id === null) clearAttached();
         activeId = event.id;
         showConversation(event.messages || []);
         renderChats();
@@ -784,7 +803,7 @@
         // Set here, not when send() returns: the reply can finish before that promise does,
         // and the button would stay a stop button. Events arrive in order.
         if (event.via !== "voice") { typing = true; updateControls(); }
-        addMessage("user", event.text, event.via === "voice" ? t("via.voice") : "");
+        addMessage("user", event.text, event.via === "voice" ? t("via.voice") : "", event.files);
         break;
       case "assistant_start":
         currentText = "";
@@ -864,8 +883,8 @@
 
   // ---------------------------------------------------------------- attached files
   // A web page is not told where a dropped file lives, only its name: ui/app.py reads the full
-  // paths and sends them as an "attach" event. They go into the message as a list the model's file
-  // tools can read, so the saved chat keeps them too.
+  // paths and sends them as an "attach" event. They are sent beside the text, never inside it
+  // (core/attachments.py says why), and the saved chat keeps them beside it too.
   const ATTACH_LIMIT = 10;
   const REMOVE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5Z"/></svg>';
 
@@ -917,14 +936,6 @@
 
   function clearAttached() { attached = []; renderAttached(); }
 
-  // The message as sent, saved and shown: the text, then the paths, each in code so a backslash
-  // stays a backslash. With no text, a plain request to look at them.
-  function withAttached(text) {
-    if (!attached.length) return text;
-    const lines = attached.map((file) => (file.path.includes("`") ? `- ${file.path}` : `- \`${file.path}\``));
-    return `${text || t("attach.look")}\n\n${t("attach.label")}\n${lines.join("\n")}`;
-  }
-
   // The hint while files are dragged over the window. Dragged text is not files: no hint.
   let dragDepth = 0;
   const draggingFiles = (e) => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files"));
@@ -951,18 +962,18 @@
   async function submit() {
     const text = input.value.trim();
     if ((!text && !attached.length) || input.disabled || sending) return;
-    const message = withAttached(text);
     const sent = attached.slice();
+    const paths = sent.map((file) => file.path);
     if (!live()) {
       input.value = "";
       clearAttached();
       autosize();
-      demoReply(message);
+      demoReply(text, paths);
       return;
     }
     sending = true;
     updateControls();
-    const accepted = await call("send", message);
+    const accepted = await call("send", text, paths, lang);
     sending = false;
     // Cleared only once the session has taken it; a rejected message stays in the box (review).
     if (accepted) {
@@ -1162,11 +1173,11 @@
     receive({ type: "chats", chats: sorted });
   }
 
-  function demoReply(text) {
+  function demoReply(text, files) {
     let id = activeId;
     if (id === null) {
       id = demoStore.next++;
-      demoStore.chats.push({ id, title: text.slice(0, 48), pinned: false, updated: Date.now() / 1000 });
+      demoStore.chats.push({ id, title: (text || baseName(files[0])).slice(0, 48), pinned: false, updated: Date.now() / 1000 });
       demoStore.messages[id] = [];
       receive({ type: "chat", id });
     }
@@ -1174,11 +1185,11 @@
       ? "Bu bir **önizleme**: model bağlı değil. Gerçek pencereyi `python -m ui` ile aç."
       : "This is a **preview**: no model is connected. Open the real window with `python -m ui`.";
     const reply = { role: "assistant", text: "", via: "text", status: "" };
-    demoStore.messages[id].push({ role: "user", text, via: "text", status: "" }, reply);
+    demoStore.messages[id].push({ role: "user", text, via: "text", status: "", files }, reply);
     const chat = demoStore.chats.find((c) => c.id === id);
     if (chat) chat.updated = Date.now() / 1000;
     const steps = [
-      () => receive({ type: "user", text, via: "text" }),
+      () => receive({ type: "user", text, via: "text", files }),
       () => receive({ type: "state", state: "thinking" }),
       () => receive({ type: "assistant_start" }),
     ];

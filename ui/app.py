@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import stat
 import sys
 import threading
 from pathlib import Path
@@ -74,8 +75,12 @@ class Bridge:
             self._ready.set()
         return True
 
-    def send(self, text: str) -> bool:
-        return self._session.send_text(text) if self._session else False
+    def send(self, text: str, files: list | None = None, language: str = "") -> bool:
+        """
+        A typed message, and apart from it the paths attached to it (core/attachments.py). The
+        page's language is for a message that is only files: there is no text to tell it from.
+        """
+        return self._session.send_text(text, files, language) if self._session else False
 
     def mic(self, on: bool) -> bool:
         if self._session is None:
@@ -175,16 +180,24 @@ def show_folder(folder: str, platform: str | None = None, run=None) -> bool:  # 
         return False     # no file manager to open it with (a bare Linux, for one)
 
 
-ATTACH_LIMIT = 10      # files in one drop; the page keeps at most this many on a message
+DROP_CHECKED = 500     # entries of one drop that are looked at; the page keeps ATTACH_LIMIT of them
 
 
-def dropped_files(event: dict, limit: int = ATTACH_LIMIT) -> list[dict]:
+def _drop_entries(event: dict) -> list:
+    return ((event or {}).get("dataTransfer") or {}).get("files") or []
+
+
+def dropped_files(event: dict, checked: int = DROP_CHECKED) -> list[dict]:
     """
     The files of a drop on the window, with their full paths. The page itself only sees their
     names (a web page is not told where a dropped file lives); pywebview adds the path as
-    `pywebviewFullPath`. A file the drop names but that cannot be found is left out.
+    `pywebviewFullPath`. What cannot be found is left out, and so is what is neither a file nor a
+    folder: reading a named pipe would wait for ever.
+
+    The limit of a message is the page's to apply, because only the page knows what is attached
+    already: cut to ten here, a drop whose first ten were attached added nothing (found in review).
     """
-    files = ((event or {}).get("dataTransfer") or {}).get("files") or []
+    files = _drop_entries(event)[:checked]
     found: list[dict] = []
     seen: set[str] = set()
     for item in files:
@@ -194,30 +207,36 @@ def dropped_files(event: dict, limit: int = ATTACH_LIMIT) -> list[dict]:
         seen.add(path)
         where = Path(path)
         try:
-            folder = where.is_dir()
-            size = 0 if folder else where.stat().st_size
-        except OSError:
+            status = where.stat()
+        except (OSError, ValueError):
             continue
+        folder = stat.S_ISDIR(status.st_mode)
+        if not folder and not stat.S_ISREG(status.st_mode):
+            continue
+        size = 0 if folder else status.st_size
         found.append({"path": str(where), "name": where.name or str(where), "folder": folder, "size": size})
-        if len(found) >= limit:
-            break
     return found
 
 
 def watch_drops(window, emit) -> None:  # noqa: ANN001
     """
-    Turn a file dropped on the window into an "attach" event for the page. Without a handler the
-    web view would open the dropped file in place of the page. Once per window.
+    Turn a file dropped on the window into an "attach" event for the page. Once per window.
+
+    The page's own handlers keep the web view from opening the file in its place. Nothing is
+    prevented here: this listener hears every drop, and preventing them all stopped dragged text
+    from landing in the message box (found in review).
     """
     if getattr(window, "_halcyon_drops", False):
         return
     from webview.dom import DOMEventHandler
 
     window._halcyon_drops = True
-    document = window.dom.document
-    document.events.dragover += DOMEventHandler(lambda event: None, prevent_default=True)
-    document.events.drop += DOMEventHandler(
-        lambda event: emit({"type": "attach", "files": dropped_files(event)}), prevent_default=True)
+
+    def dropped(event: dict) -> None:
+        if _drop_entries(event):           # dragged text has none
+            emit({"type": "attach", "files": dropped_files(event)})
+
+    window.dom.document.events.drop += DOMEventHandler(dropped)
 
 
 def system_language() -> str:
@@ -298,8 +317,10 @@ def main() -> int:
     session = None if args.demo else Session(bridge.emit, build=partial(build_assistant, confirmed=True),
                                              history=history, audit=audit)
     bridge._attach(window, session)
-    # A file dropped on the window is attached to the next message, by its full path.
-    window.events.loaded += lambda: watch_drops(window, bridge.emit)
+    # A file dropped on the window is attached to the next message, by its full path. The demo's
+    # page takes drops by itself, and nothing there would ever collect these events.
+    if not args.demo:
+        window.events.loaded += lambda: watch_drops(window, bridge.emit)
     if session is not None:
         session.start()
     try:

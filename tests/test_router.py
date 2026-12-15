@@ -86,9 +86,9 @@ def make(llm=None, *, installed=(DEEP,), capabilities=None, spoken=False, clock=
     return controller, llm, logged
 
 
-def turn(controller, text):
+def turn(controller, text, files=()):
     transcript = Transcript(text=text, language="tr" if any(c in text for c in "çğıöşü") else "en",
-                            language_probability=1.0, duration_ms=0, latency_ms=0)
+                            language_probability=1.0, duration_ms=0, latency_ms=0, files=files)
     return "".join(controller.handler(transcript))
 
 
@@ -525,3 +525,45 @@ def test_a_mode_declined_in_one_chat_is_offered_again_in_another():
     turn(controller, "no")
     controller.forget()                      # the window opened another chat
     assert "Shall we" in turn(controller, BIG_EN)
+
+
+# ------------------------------------------------------------------ attached files
+
+def test_the_model_is_given_the_files_with_the_text():
+    controller, llm, _ = make()
+    turn(controller, "Şunu özetle", ("C:/a.txt", "C:/b`c.txt"))
+    assert llm.asked[-1][2] == "Şunu özetle\n\nEkli dosyalar:\n- `C:/a.txt`\n- C:/b`c.txt"
+    turn(controller, "", ("C:/a.txt",))
+    assert llm.asked[-1][2] == "Look at the attached files.\n\nAttached files:\n- `C:/a.txt`"
+
+
+def test_a_yes_with_a_file_is_still_a_yes():
+    """Found in review of #14: the paths were part of the text, so the offer lapsed."""
+    controller, llm, _ = make()
+    turn(controller, BIG)
+    turn(controller, "evet", ("C:/plan.txt",))
+    assert controller.current.key == "deep"
+    assert llm.asked[-1][2] == f"{BIG}\n\nEkli dosyalar:\n- `C:/plan.txt`"
+
+
+def test_a_no_with_a_file_brings_it_to_the_request_that_waited():
+    controller, llm, _ = make()
+    turn(controller, BIG)
+    turn(controller, "hayır", ("C:/plan.txt",))
+    assert controller.current.key == "general"
+    assert llm.asked[-1][2].startswith(BIG) and "C:/plan.txt" in llm.asked[-1][2]
+
+
+def test_a_file_waits_with_a_request_that_leads_to_an_offer():
+    controller, llm, _ = make()
+    turn(controller, BIG, ("C:/plan.txt",))
+    assert llm.asked == []
+    turn(controller, "evet")
+    assert llm.asked[-1][2].startswith(BIG) and "C:/plan.txt" in llm.asked[-1][2]
+
+
+def test_naming_a_mode_with_a_file_switches_and_looks_at_the_file():
+    controller, llm, _ = make()
+    turn(controller, "derin moda geç", ("C:/plan.txt",))
+    assert controller.current.key == "deep"
+    assert llm.asked[-1][2] == "Ekli dosyalara bak.\n\nEkli dosyalar:\n- `C:/plan.txt`"

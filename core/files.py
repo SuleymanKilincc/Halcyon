@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 import time
 from collections import deque
 from collections.abc import Iterator
@@ -87,6 +88,12 @@ def resolve(path_text: str, base: Path, *, want: str = "any") -> tuple[Path | No
     raw = (path_text or "").strip().strip('"').strip("'").strip()
     if not raw:
         return None, "No path was given."
+    # The name exactly as given first: a file may really end in an apostrophe, and without it the
+    # name can be a neighbour's (found in review). Windows drops trailing spaces by itself.
+    for literal in dict.fromkeys((path_text, path_text.strip())):
+        exact = Path(literal)
+        if literal != raw and exact.is_absolute() and exact.exists():
+            return _check_kind(exact, want)
     path = Path(os.path.expanduser(raw))
     if not path.is_absolute():
         path = base / path
@@ -266,9 +273,12 @@ def read_window(path: Path, start_line: int = 1, end_line: int = 0) -> str:
     name = path.name
     suffix = path.suffix.lower()
     try:
-        size = path.stat().st_size
+        status = path.stat()
     except OSError as exc:
         return f"{name} cannot be read: {exc}"
+    if not stat.S_ISREG(status.st_mode):
+        return f"{name} is not a regular file; it cannot be read."     # a pipe would wait for ever
+    size = status.st_size
 
     if suffix in DOCUMENT_SUFFIXES:
         if size > MAX_DOCUMENT_BYTES:
@@ -426,9 +436,12 @@ def search(query: str, path: Path) -> str:
             break
         scanned += 1
         try:
-            size = file.stat().st_size
+            status = file.stat()
         except OSError:
             continue
+        if not stat.S_ISREG(status.st_mode):
+            continue
+        size = status.st_size
         documents = file.suffix.lower() in DOCUMENT_SUFFIXES
         if size > (MAX_DOCUMENT_BYTES if documents else limit):
             too_large += 1          # said in the answer, not silently left out (found in review)
