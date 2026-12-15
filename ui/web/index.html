@@ -39,7 +39,13 @@
         </button>
         <span class="logo" aria-hidden="true"></span>
         <span class="name">Halcyon</span>
-        <span class="mode" id="mode" data-i18n="mode.general">general mode</span>
+        <div class="mode-box" id="mode-box">
+          <button class="mode" id="mode" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="mode-menu" disabled>
+            <span id="mode-label">general mode</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5z"/></svg>
+          </button>
+          <div class="mode-menu" id="mode-menu" role="menu" data-i18n-aria="mode.choose" aria-label="Choose the mode" hidden></div>
+        </div>
       </div>
       <div class="status" id="status" data-state="loading" role="status" aria-live="polite">
         <span class="dot" aria-hidden="true"></span>

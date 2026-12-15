@@ -6,13 +6,15 @@ here - send a typed message, turn the microphone on, turn it off - and draws the
 come back. Every event is a small dict that becomes JSON for the page:
 
     {"type": "state", "state": "loading" | "ready" | "listening" | "transcribing" | "thinking"
-                                | "speaking" | "error", "detail": "..."}
+                                | "speaking" | "error", "detail": "...",
+                       "mode": "deep"}        (with "loading", when it is a change of mode)
     {"type": "user", "text": "...", "via": "text" | "voice", "files": ["C:/full/path.pdf"]}
                                               (files only when some were attached)
     {"type": "assistant_start"}
     {"type": "delta", "text": "..."}          (the reply as it is generated)
     {"type": "assistant_done", "status": "mode: general | ..."}
-    {"type": "info", "model": "...", "hardware": "...", "mode": "general"}
+    {"type": "info", "model": "...", "hardware": "...", "mode": "general"}   (also after either changes)
+    {"type": "mode_failed", "mode": "deep"}   (it could not be entered; the mode before it stays)
     {"type": "mic", "on": true | false}       (the microphone really is on or off now)
     {"type": "error", "message": "..."}
     {"type": "start_failed", "reason": "ollama_missing" | "ollama_silent" | "model_missing" | "other",
@@ -152,6 +154,7 @@ class Session:
         self._reply_failed = False          # an error arrived while the reply was being written
         self._restore: list[dict] | None = None   # a reopened chat, for a model still loading
         self._stopping = False              # the stop button was pressed during this reply
+        self._told: dict = {}               # the model and mode the page was last told
 
     # ---------------------------------------------------------------- events
 
@@ -252,8 +255,7 @@ class Session:
                 or (self._mic_closing and self._voice is not None)))
             if hasattr(assistant.llm, "on_tool_done"):
                 assistant.llm.on_tool_done = self.approvals.note_result
-        self.emit({"type": "info", **self.assistant.describe, "mode": self._mode(),
-                   "history": self.history is not None})
+        self._tell_info(history=self.history is not None)
         self.emit({"type": "state", "state": "ready"})
 
     # ------------------------------------------------------------------ text
@@ -297,6 +299,7 @@ class Session:
                 if delta and not self._stopping:
                     self.emit({"type": "delta", "text": delta})
             self.emit({"type": "assistant_done", "status": "stopped" if self._stopping else self._status()})
+            self._tell_changes()
         except Exception as exc:  # noqa: BLE001
             self.emit({"type": "error", "message": str(exc)})
             self.emit({"type": "assistant_done", "status": ""})
@@ -311,6 +314,52 @@ class Session:
         clear = getattr(self.assistant.llm, "clear_cancel", None) if self.assistant else None
         if clear is not None:
             clear()
+
+    # ------------------------------------------------------------------ mode
+
+    def modes(self) -> list[dict]:
+        """The modes to choose from (ModeController.choices); none before the model has loaded."""
+        choices = getattr(self.assistant.controller, "choices", None) if self.assistant else None
+        return choices() if choices is not None else []
+
+    def set_mode(self, key: str) -> bool:
+        """
+        Enter a mode the user picked in the window, on a background thread: it may load a model.
+        False (and nothing happens) while a reply is written, the microphone is on, or the model
+        is loading. Picking the mode Halcyon has just offered is a yes to that offer, so the
+        request that was waiting is answered there.
+        """
+        from voice.language import guess_language
+
+        controller = self.assistant.controller if self.assistant else None
+        if key not in getattr(controller, "modes", {}):
+            return False
+        with self._lock:
+            if not self._idle() or self._closed:
+                return False
+            offer = controller.pending
+            accepts = offer is not None and offer.mode.key == key
+            if not accepts:
+                self._busy = True
+                self._stopping = False
+        if accepts:
+            return self.send_text("evet" if guess_language(offer.prompt) == "tr" else "yes")
+        threading.Thread(target=self._change_mode, args=(controller, key), name="halcyon-ui-mode", daemon=True).start()
+        return True
+
+    def _change_mode(self, controller: Any, key: str) -> None:  # noqa: ANN401
+        self.emit({"type": "state", "state": "loading", "detail": "Changing the mode", "mode": key})
+        try:
+            entered = controller.choose(key)
+        except Exception:  # noqa: BLE001 - said in the window, not a crash
+            entered = False
+        with self._lock:
+            self._busy = False
+            self._clear_cancel()
+        self._tell_info()
+        if not entered:
+            self.emit({"type": "mode_failed", "mode": key})
+        self.emit({"type": "state", "state": "ready"})
 
     # ----------------------------------------------------------------- voice
 
@@ -343,12 +392,16 @@ class Session:
             if prewarm is not None:
                 prewarm()
 
+        def done(_text: str) -> None:
+            self.emit({"type": "assistant_done", "status": self._status()})
+            self._tell_changes()
+
         events = VoiceEvents(
             on_state=state,
             on_speech_start=speech_start,
             on_user=user,
             on_response_delta=lambda delta: self.emit({"type": "delta", "text": delta}),
-            on_response_done=lambda _text: self.emit({"type": "assistant_done", "status": self._status()}),
+            on_response_done=done,
             on_barge_in=lambda: self.emit({"type": "assistant_done", "status": "interrupted"}),
             on_error=lambda exc: self.emit({"type": "error", "message": str(exc)}),
         )
@@ -364,7 +417,7 @@ class Session:
             self._voice, self._mic_starting = loop, False
         self.emit({"type": "mic", "on": True})
         if "speech" in assistant.describe:       # which Whisper the microphone got, for the page
-            self.emit({"type": "info", **assistant.describe, "mode": self._mode()})
+            self._tell_info()
         self.emit({"type": "state", "state": "loading", "detail": "Loading the speech models"})
         self._voice_thread = threading.Thread(target=self._run_voice, args=(loop,), name="halcyon-ui-voice",
                                               daemon=True)
@@ -651,6 +704,21 @@ class Session:
             assistant.llm.max_tool_rounds = TYPED_TOOL_ROUNDS if typed else SPOKEN_TOOL_ROUNDS
         if assistant.controller is not None:
             assistant.controller.set_spoken(not typed)
+
+    def _running(self) -> dict:
+        """The mode, and the model that runs now: deep mode has its own."""
+        profile = getattr(self.assistant.llm, "profile", None)
+        model = getattr(profile, "llm_model", None) or self.assistant.describe.get("model", "")
+        return {"model": model, "mode": self._mode()}
+
+    def _tell_info(self, **more: Any) -> None:  # noqa: ANN401
+        self._told = self._running()
+        self.emit({"type": "info", **self.assistant.describe, **self._told, **more})
+
+    def _tell_changes(self) -> None:
+        """After a turn that changed the mode by asking, the page names the model that runs now."""
+        if self._running() != self._told:
+            self._tell_info()
 
     def _mode(self) -> str:
         controller = self.assistant.controller if self.assistant else None

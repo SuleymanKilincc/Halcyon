@@ -567,3 +567,43 @@ def test_naming_a_mode_with_a_file_switches_and_looks_at_the_file():
     turn(controller, "derin moda geç", ("C:/plan.txt",))
     assert controller.current.key == "deep"
     assert llm.asked[-1][2] == "Ekli dosyalara bak.\n\nEkli dosyalar:\n- `C:/plan.txt`"
+
+
+# ------------------------------------------------------------ the window's menu
+
+def test_the_menu_says_what_each_mode_costs_and_what_is_missing():
+    controller, _, _ = make()
+    general, deep, research = controller.choices()
+    assert (general["key"], general["current"], general["seconds"]) == ("general", True, [])
+    assert deep["available"] and deep["seconds"] == [30, 120] and deep["model"] == DEEP and deep["download_gb"] == 18
+    assert research["seconds"] == [] and not research["current"]      # only its prompt changes
+    controller, _, _ = make(installed=())
+    assert [c["available"] for c in controller.choices()] == [True, False, True]
+
+
+def test_a_mode_chosen_on_screen_is_entered_without_a_word_and_timed():
+    times = iter([0.0, 41.7, 100.0, 120.0])
+    controller, llm, _ = make(clock=lambda: next(times))
+    assert controller.choose("deep") and controller.current.key == "deep" and llm.model == DEEP
+    general, deep, research = controller.choices()
+    assert deep["current"] and general["seconds"] == [15, 30] == research["seconds"]     # the general model comes back
+    assert controller.choose("general")
+    assert controller.choices()[1]["seconds"] == [42]
+
+
+def test_a_mode_that_cannot_be_entered_leaves_the_one_before_it():
+    controller, llm, _ = make(FakeLLM(fail_warmup_for=(DEEP,)))
+    before = llm.model
+    assert not controller.choose("deep") and controller.current.key == "general" and llm.model == before
+    controller, _, _ = make(installed=())
+    assert not controller.choose("deep") and not controller.choose("nonsense")
+    assert controller.current.key == "general"
+
+
+def test_choosing_another_mode_drops_the_offer_and_a_choice_ends_the_quiet_after_a_no():
+    controller, _, _ = make()
+    turn(controller, "Write me a complete todo app from scratch")
+    assert controller.pending is not None
+    assert controller.choose("research") and controller.pending is None
+    controller._declined_until["deep"] = 99
+    assert controller.choose("deep") and "deep" not in controller._declined_until

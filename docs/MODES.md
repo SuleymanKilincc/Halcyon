@@ -75,6 +75,8 @@ A failed switch (model will not load, out of memory) rolls back to what was runn
 
 ## Using it
 
+In the window, the mode in the header opens a menu of the modes ([UI.md](UI.md#choosing-the-mode)).
+
 On by default in `python -m voice.cli --llm` and `--text`. Turn it off with `--no-modes`. In `--text` mode the grey line under each reply shows the mode and how the request was read:
 
 ```

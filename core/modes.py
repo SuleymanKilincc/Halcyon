@@ -61,6 +61,7 @@ class Mode:
     categories: tuple[str, ...] = ()   # the categories this mode is for; empty for general
     model: str | None = None       # None: the profile's own model, so entering it loads nothing
     download_note: str = ""        # what installing its model means ("Standard pack, about 18 GB")
+    download_gb: float = 0          # the size of that download, when it is known
     # What the request looks like, per category, when the mode serves several ("a bigger coding job").
     pitch_by_category: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
     load_seconds: tuple[int, int] = (0, 0)
@@ -173,6 +174,7 @@ def deep_mode(pack: Pack | None, env: Mapping[str, str] | None = None) -> Mode |
         categories=DEEP_CATEGORIES,
         model=model,
         download_note=note,
+        download_gb=pack.download_gb if note else 0,          # type: ignore[union-attr]
         load_seconds=load,
         num_predict_typed=1500,
         num_predict_spoken=400,

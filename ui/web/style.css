@@ -293,7 +293,16 @@ body.side-hidden .sidebar { margin-left: calc(-1 * var(--side-width) - 1px); }
 
 .name { font-weight: 600; letter-spacing: 0.2px; }
 
+.mode-box { position: relative; min-width: 0; }
+
 .mode {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
+  line-height: inherit;
   font-size: 12px;
   color: var(--accent);
   background: var(--accent-soft);
@@ -301,6 +310,47 @@ body.side-hidden .sidebar { margin-left: calc(-1 * var(--side-width) - 1px); }
   border-radius: 999px;
   white-space: nowrap;
 }
+.mode svg { width: 16px; height: 16px; margin-right: -5px; fill: currentColor; }
+.mode:hover:not(:disabled) { background: rgba(43, 179, 192, 0.24); }
+.mode:disabled { cursor: default; }
+.mode:disabled svg { opacity: 0.35; }
+.mode:focus-visible, .mode-choice:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.mode-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 8px);
+  left: 0;
+  width: min(330px, calc(100vw - 32px));
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+}
+.mode-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 9px 12px;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+}
+button.mode-choice { cursor: pointer; }
+button.mode-choice:hover { background: var(--panel-2); }
+.mode-choice[aria-checked="true"] { background: var(--accent-soft); }
+.mode-name { font-weight: 600; }
+.mode-name::first-letter { text-transform: uppercase; }
+.mode-about, .mode-wait { color: var(--muted); line-height: 1.4; }
+.mode-wait { font-size: 12px; }
+.mode-choice[aria-disabled="true"] .mode-name { color: var(--muted); }
+.mode-choice code { font-family: var(--mono); font-size: 12px; user-select: all; overflow-wrap: anywhere; }
 
 .status {
   display: flex;
@@ -624,7 +674,9 @@ body.dropping .drop-hint { display: grid; }
 }
 
 @media (max-width: 560px) {
-  .bar { padding: 12px 16px; }
+  .bar { padding: 12px 16px; position: relative; }
+  .mode-box { position: static; }           /* the menu takes the header's width, not the badge's */
+  .mode-menu { top: calc(100% + 4px); left: 12px; right: 12px; width: auto; }
   .conversation { padding: 18px 16px 10px; }
   .composer { padding: 10px 16px 6px; }
   .message { max-width: 92%; }

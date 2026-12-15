@@ -8,6 +8,7 @@
 - a card that asks before any file is created, changed or deleted, and a log of what was done (below);
 - the saved chats on the left, which you can search, open, rename, pin and delete;
 - settings (the gear, or Ctrl+,): where chats are kept, delete them all, the model, the shortcuts;
+- the mode in the header, which opens a menu of the modes this computer has;
 - a live status: loading, ready, listening, thinking or speaking;
 - a message box and a microphone button.
 
@@ -21,7 +22,7 @@ The direction is a workspace in the spirit of Claude Code and Cursor, with Halcy
 |---|---|
 | `ui/session.py` | One conversation as a stream of small events: `state`, `user`, `delta`, `assistant_done`, `error`, `info`, `chats`, `chat` and `conversation`. It loads the model, answers typed messages and runs the voice loop on background threads, so the window never freezes. It saves what it shows and switches between chats. It has no window code, so it is tested without one (`tests/test_ui_session.py`, `tests/test_history.py`). |
 | `ui/history.py` | The saved chats, in one SQLite file in your own data folder (`%LOCALAPPDATA%\Halcyon\history.db`). |
-| `ui/app.py` | The window, drawn by the web view Windows already has (Edge WebView2) through pywebview. It also holds the bridge the page calls: `settings`, `ready`, `send`, `mic`, `stop`, `retry`, `open_setup`, `answer`, `chats`, `new_chat`, `open_chat`, `rename_chat`, `pin_chat`, `delete_chat`. Every public attribute of the bridge is reachable from the page, so it has only those, and a test keeps it that way. |
+| `ui/app.py` | The window, drawn by the web view Windows already has (Edge WebView2) through pywebview. It also holds the bridge the page calls: `settings`, `ready`, `send`, `mic`, `stop`, `retry`, `open_setup`, `modes`, `set_mode`, `answer`, `chats`, `new_chat`, `open_chat`, `rename_chat`, `pin_chat`, `delete_chat`. Every public attribute of the bridge is reachable from the page, so it has only those, and a test keeps it that way. |
 | `ui/web/` | The page: HTML, CSS and a small script. Replies are escaped before the little formatting there is (code blocks, inline code, bold), because a model can be made to write HTML. |
 
 **Design.** Calm and plain: the colours of a dark sea with one turquoise accent. Motion happens only where the state changes, and none at all when the system asks for reduced motion.
@@ -44,6 +45,18 @@ If Halcyon cannot start, a message says why in the window's language, and what c
 "Open setup" opens `install.bat` in Halcyon's own folder, which asks before it downloads anything. The message stays when a saved chat is opened, because it holds the only way on.
 
 **Measured** on 15 December 2026, on the development laptop with Ollama closed: the session started the server, loaded `qwen3.5:9b` fully on the GPU and was ready in 49 s, read an attached file in both of two turns, and 2 s after closing no Ollama process was left and the card was back from 6722 to the 1382 MiB in use before.
+
+## Choosing the mode
+
+Clicking the mode in the header lists the modes this computer has ([MODES.md](MODES.md)), what each is for, and how long entering it takes: the estimate at first, then the time it took last. Choosing one is like asking for it by name, so nothing more is asked. The header says which mode is being entered until it is ready, and the conversation goes on in it.
+
+- It is off while a reply is written, the microphone is on or a model loads, because a change may swap the model in use.
+- If Halcyon has just offered a mode ("Shall we switch?"), choosing that mode is a yes: the request that was waiting is answered there.
+- A mode whose model has not been downloaded is shown with its size and the command that downloads it. Halcyon does not run it.
+- If the change fails, the mode before it stays, and a note says so.
+- The line under the message box names the model that runs now. Before, it kept naming general mode's model in deep mode.
+
+**Measured** on 15 December 2026 on the development laptop, from the session the window uses: research mode took 0.1 s (only the prompt changes). Replacing the model took 9.3 s there and 7.8 s back, and it still knew the name given before the change. Deep mode's own 18 GB model was not installed, so a second copy of the 9B model stood in for it (`HALCYON_DEEP_MODEL`); the times for the real one are in MODES.md.
 
 ## Past conversations
 

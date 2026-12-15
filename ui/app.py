@@ -91,6 +91,13 @@ class Bridge:
         """The user's answer to a question about a change (core/approval.py)."""
         return bool(self._session and self._session.answer(number, yes is True))
 
+    def modes(self) -> list:
+        """The modes this computer has, for the menu in the header."""
+        return self._session.modes() if self._session else []
+
+    def set_mode(self, key: str) -> bool:
+        return self._session.set_mode(str(key)) if self._session else False
+
     def retry(self) -> bool:
         """Start the assistant again after it could not start."""
         return self._session.retry() if self._session else False
