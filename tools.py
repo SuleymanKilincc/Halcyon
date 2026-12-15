@@ -100,7 +100,10 @@ def execute_terminal_command(command: str) -> str:
     from core import commands
 
     # The question shows the command exactly as it will run, where, and for how long.
-    folder = config.WORKSPACE_DIR
+    try:
+        folder = config.workspace_dir()
+    except OSError as exc:
+        return f"❌ Not run: {exc}."
     details = commands.details_of(command, folder)
     reason = commands.refusal(command)
     if reason:
@@ -559,7 +562,7 @@ def download_file(url: str, filename: str = "") -> str:
 
     url = str(url or "")
     reason = downloads.refusal(url)       # first: a malformed address is refused, not an error
-    destination = downloads.destination_for(config.WORKSPACE_DIR, downloads.filename_for(url, str(filename or "")))
+    destination = downloads.destination_for(config.workspace_dir(), downloads.filename_for(url, str(filename or "")))
     details = downloads.details_of(url, destination)
     if reason:
         _report_refusal("Download File", details, reason)
@@ -598,7 +601,7 @@ def extract_archive(archive_path: str, extract_to: str = "") -> str:
 
     source = Path(str(archive_path or "")).expanduser()
     if not source.is_absolute():
-        source = config.WORKSPACE_DIR / source
+        source = config.workspace_dir() / source
     reason = archives.local_refusal(source)      # before the file is touched at all
     if reason:
         _report_refusal("Extract Archive", f"Archive: {visible(source)}", reason)
@@ -614,7 +617,7 @@ def extract_archive(archive_path: str, extract_to: str = "") -> str:
         return f"❌ Not extracted, and not asked: {reason}."
     try:
         members, reason = archives.inspect(copy, cancelled)
-        destination = archives.destination_for(source, config.WORKSPACE_DIR, str(extract_to or ""))
+        destination = archives.destination_for(source, config.workspace_dir(), str(extract_to or ""))
         details = archives.details_of(source, destination, members)
         if reason:
             _report_refusal("Extract Archive", details, reason)

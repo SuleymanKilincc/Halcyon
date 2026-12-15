@@ -43,6 +43,17 @@
       "start.other": "Halcyon could not start. Try again; if it stays like this, run the setup to repair it.",
       "start.retry": "Try again", "start.setup": "Open setup", "start.setup.failed": "The setup could not be opened: run install.bat in Halcyon's folder.",
       "no.bridge": "The window could not reach Halcyon. Close it and open Halcyon again; if this keeps happening, run install.bat to repair it.",
+      "project.none": "No project", "project.none.about": "Chats that belong to no project",
+      "project.new": "New project", "project.edit": "Project settings", "project.choose": "Choose a project",
+      "project.name": "Name", "project.name.hint": "For example: My thesis", "project.folder": "Folder",
+      "project.pick": "Choose", "project.unpick": "Remove", "project.nofolder": "No folder",
+      "project.folder.note": "Halcyon reads files here by name, runs commands here and saves downloads here. It still asks before it changes anything.",
+      "project.instructions": "Instructions", "project.instructions.hint": "For example: Answer briefly. The code is Python 3.10.",
+      "project.save": "Save", "project.delete": "Delete the project", "project.deleteSure": "Delete it? Its chats and files stay. Click again",
+      "project.hint": "Ask about a file by its name, or type below to start.", "project.hint.plain": "Your instructions apply to every chat here.",
+      "project.bad.name": "Give the project a name.", "project.bad.folder": "That folder is not there any more. Choose another.",
+      "project.bad.long": "The instructions are too long: at most 2000 characters.", "project.bad.gone": "This project was deleted.",
+      "project.bad.failed": "The project could not be saved.", "project.chats.empty": "No chats in this project yet.",
       "chats.search": "Search chats", "chats.none": "No chat contains that.",
       "settings.memory": "Memory", "memory.placeholder": "For example: My cat is called Pamuk.", "memory.add": "Add",
       "memory.note": "Halcyon knows these in every chat. Ask it to remember something, or write it here. They stay on this computer until you delete them, also when a chat is deleted.",
@@ -118,6 +129,17 @@
       "start.other": "Halcyon başlatılamadı. Yeniden dene; düzelmezse onarmak için kurulumu çalıştır.",
       "start.retry": "Yeniden dene", "start.setup": "Kurulumu aç", "start.setup.failed": "Kurulum açılamadı: Halcyon klasöründeki install.bat'ı çalıştır.",
       "no.bridge": "Pencere Halcyon'a ulaşamadı. Kapatıp Halcyon'u yeniden aç; sürerse onarmak için install.bat'ı çalıştır.",
+      "project.none": "Projesiz", "project.none.about": "Hiçbir projeye bağlı olmayan sohbetler",
+      "project.new": "Yeni proje", "project.edit": "Proje ayarları", "project.choose": "Proje seç",
+      "project.name": "Ad", "project.name.hint": "Örneğin: Tezim", "project.folder": "Klasör",
+      "project.pick": "Seç", "project.unpick": "Kaldır", "project.nofolder": "Klasör yok",
+      "project.folder.note": "Halcyon buradaki dosyaları adıyla okur, komutları burada çalıştırır, indirdiklerini buraya kaydeder. Bir şeyi değiştirmeden önce yine sorar.",
+      "project.instructions": "Talimatlar", "project.instructions.hint": "Örneğin: Kısa cevap ver. Kod Python 3.10.",
+      "project.save": "Kaydet", "project.delete": "Projeyi sil", "project.deleteSure": "Silinsin mi? Sohbetler ve dosyalar kalır. Tekrar tıkla",
+      "project.hint": "Bir dosyayı adıyla sor ya da aşağıya yazarak başla.", "project.hint.plain": "Talimatların buradaki her sohbette geçerli.",
+      "project.bad.name": "Projeye bir ad ver.", "project.bad.folder": "O klasör artık yerinde değil. Başka bir klasör seç.",
+      "project.bad.long": "Talimatlar çok uzun: en fazla 2000 karakter.", "project.bad.gone": "Bu proje silinmiş.",
+      "project.bad.failed": "Proje kaydedilemedi.", "project.chats.empty": "Bu projede henüz sohbet yok.",
       "chats.search": "Sohbetlerde ara", "chats.none": "Bunu içeren bir sohbet yok.",
       "settings.memory": "Hafıza", "memory.placeholder": "Örneğin: Kedimin adı Pamuk.", "memory.add": "Ekle",
       "memory.note": "Halcyon bunları her sohbette bilir. Bir şeyi hatırlamasını ondan iste ya da buraya yaz. Sen silene kadar bu bilgisayarda kalırlar, bir sohbeti silsen de.",
@@ -204,6 +226,8 @@
   let frame = 0;            // a render scheduled for the next frame
   let chats = [];           // [{id, title, pinned, updated}]
   let activeId = null;      // the saved chat on screen
+  let projects = [];        // [{id, name, folder, instructions}]
+  let projectId = null;     // the one on screen, which new chats go into; null for none
   let editing = null;       // the chat being renamed
   let draft = null;         // what has been typed into its name so far
   let confirming = null;    // the chat asking "delete?"
@@ -222,6 +246,8 @@
     $("privacy").textContent = historyOn ? t("history.local") : t("history.off");
     closeModes();
     drawMode();
+    closeProjects();
+    drawProject();
     setState(state, stateDetail);
     renderChats();
     renderAttached();
@@ -683,11 +709,11 @@
 
   function renderChats() {
     chatList.innerHTML = "";
-    const shown = found || chats;
+    const shown = found || chats.filter((chat) => (chat.project || null) === projectId);
     if (!shown.length) {
       const empty = document.createElement("p");
       empty.className = "empty-list";
-      empty.textContent = found ? t("chats.none") : historyOn ? t("chats.empty") : t("history.off");
+      empty.textContent = found ? t("chats.none") : historyOn ? t(projectId === null ? "chats.empty" : "project.chats.empty") : t("history.off");
       chatList.appendChild(empty);
       return;
     }
@@ -754,6 +780,9 @@
     title.textContent = chat.title;
     title.title = chat.title;
     item.appendChild(title);
+    // A search looks in every project: a chat from another one says which.
+    const owner = found && (chat.project || null) !== projectId && projects.find((p) => p.id === chat.project);
+    if (owner) item.appendChild(element("span", "chat-project", owner.name));
 
     if (confirming === chat.id) {
       item.classList.add("confirming");
@@ -878,16 +907,122 @@
   }
 
   mode.addEventListener("click", () => { if (modeMenu.hidden) openModes(); else closeModes(); });
-  document.addEventListener("pointerdown", (e) => { if (!$("mode-box").contains(e.target)) closeModes(); });
-  $("mode-box").addEventListener("focusout", (e) => { if (e.relatedTarget && !$("mode-box").contains(e.relatedTarget)) closeModes(); });
-  $("mode-box").addEventListener("keydown", (e) => {
-    if (modeMenu.hidden) return;
-    const items = [...modeMenu.children];
-    const at = items.indexOf(document.activeElement);
-    const go = { ArrowDown: at + 1, ArrowUp: at < 0 ? -1 : at - 1, Home: 0, End: -1 }[e.key];
-    if (go !== undefined) { e.preventDefault(); items.at(go % items.length).focus(); }
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeModes(); mode.focus(); }
+  menuKeys($("mode-box"), modeMenu, mode, closeModes);
+
+  // A menu closes when the user goes elsewhere, and is walked with the arrow keys.
+  function menuKeys(box, menu, opener, close) {
+    document.addEventListener("pointerdown", (e) => { if (!box.contains(e.target)) close(); });
+    box.addEventListener("focusout", (e) => { if (e.relatedTarget && !box.contains(e.relatedTarget)) close(); });
+    box.addEventListener("keydown", (e) => {
+      if (menu.hidden) return;
+      const items = [...menu.children];
+      const at = items.indexOf(document.activeElement);
+      const go = { ArrowDown: at + 1, ArrowUp: at < 0 ? -1 : at - 1, Home: 0, End: -1 }[e.key];
+      if (go !== undefined) { e.preventDefault(); items.at(go % items.length).focus(); }
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); opener.focus(); }
+    });
+  }
+
+  // --------------------------------------------------------------- projects
+  const projectButton = $("project");
+  const projectMenu = $("project-menu");
+  const projectDialog = $("project-dialog");
+  const projectDelete = $("project-delete");
+  let editingProject = null;      // the project in the dialog; null for a new one
+  let projectFolder = "";
+  let projectDeleteArmed = false;
+
+  const openProject = () => projects.find((p) => p.id === projectId) || null;
+
+  function drawProject() {
+    const project = openProject();
+    $("project-box").hidden = !historyOn;
+    $("project-label").textContent = project ? project.name : t("project.none");
+    projectButton.classList.toggle("open", !!project);
+    projectButton.title = project && project.folder ? project.folder : "";
+    $("project-edit").hidden = !project;
+    $("welcome-title").textContent = project ? project.name : t("welcome.title");
+    $("welcome-hint").textContent = t(!project ? "welcome.hint" : project.folder ? "project.hint" : "project.hint.plain");
+  }
+
+  function closeProjects() {
+    projectMenu.hidden = true;
+    projectButton.setAttribute("aria-expanded", "false");
+  }
+
+  function projectChoice(name, about, current, onClick, extra) {
+    const item = element("button", `mode-choice ${extra || ""}`);
+    item.type = "button";
+    item.setAttribute("role", extra ? "menuitem" : "menuitemradio");
+    if (!extra) item.setAttribute("aria-checked", current ? "true" : "false");
+    item.append(element("span", "mode-name", name));
+    if (about) item.append(element("span", "mode-about", about));
+    item.addEventListener("click", () => { closeProjects(); projectButton.focus(); onClick(); });
+    return item;
+  }
+
+  async function chooseProject(id) {
+    if (id === projectId) return;
+    if (await call("open_project", id)) input.focus();
+    else addNote(t("busy.switch"));
+  }
+
+  function showProjects() {
+    projectMenu.replaceChildren(
+      projectChoice(t("project.none"), t("project.none.about"), projectId === null, () => chooseProject(null)),
+      ...projects.map((p) => projectChoice(p.name, p.folder ? baseName(p.folder) : "", p.id === projectId, () => chooseProject(p.id))),
+      projectChoice(t("project.new"), "", false, () => editProject(null), "new-project"));
+    projectMenu.hidden = false;
+    projectButton.setAttribute("aria-expanded", "true");
+    projectMenu.querySelector("[aria-checked=true]").focus();
+  }
+
+  function drawFolder() {
+    $("project-folder").textContent = projectFolder || t("project.nofolder");
+    $("project-unpick").hidden = !projectFolder;
+  }
+
+  function editProject(project) {
+    editingProject = project;
+    projectFolder = project ? project.folder : "";
+    projectDeleteArmed = false;
+    $("project-title").textContent = t(project ? "project.edit" : "project.new");
+    $("project-name").value = project ? project.name : "";
+    $("project-instructions").value = project ? project.instructions : "";
+    $("project-problem").textContent = "";
+    projectDelete.hidden = !project;
+    projectDelete.textContent = t("project.delete");
+    drawFolder();
+    projectDialog.showModal();
+    $("project-name").focus();
+  }
+
+  projectButton.addEventListener("click", () => { if (projectMenu.hidden) showProjects(); else closeProjects(); });
+  $("project-edit").addEventListener("click", () => editProject(openProject()));
+  $("close-project").addEventListener("click", () => projectDialog.close());
+  $("project-pick").addEventListener("click", async () => {
+    const picked = await call("pick_folder", projectFolder);
+    if (!picked) return;
+    projectFolder = picked;
+    if (!$("project-name").value.trim()) $("project-name").value = baseName(picked).slice(0, 60);
+    $("project-problem").textContent = "";
+    drawFolder();
   });
+  $("project-unpick").addEventListener("click", () => { projectFolder = ""; drawFolder(); });
+  $("project-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const done = (await call("save_project", editingProject && editingProject.id, $("project-name").value,
+      projectFolder, $("project-instructions").value)) || { ok: false, reason: "failed" };
+    if (done.ok) { projectDialog.close(); input.focus(); return; }
+    const known = ["name", "folder", "long", "gone"].includes(done.reason) ? done.reason : "failed";
+    $("project-problem").textContent = done.reason === "busy" ? t("busy.switch") : t(`project.bad.${known}`);
+  });
+  projectDelete.addEventListener("click", async () => {
+    if (!projectDeleteArmed) { projectDeleteArmed = true; projectDelete.textContent = t("project.deleteSure"); return; }
+    if (await call("delete_project", editingProject.id)) projectDialog.close();
+    else $("project-problem").textContent = t("busy.switch");
+  });
+  menuKeys($("project-box"), projectMenu, projectButton, closeProjects);
 
   // ------------------------------------------------------------- events in
   function receive(event) {
@@ -912,6 +1047,12 @@
         chats = event.chats || [];
         if (search.value.trim()) runSearch(); else renderChats();
         break;
+      case "projects":
+        projects = event.projects || [];
+        projectId = event.current;
+        drawProject();
+        renderChats();
+        break;
       case "chat":
         activeId = event.id;
         renderChats();
@@ -920,6 +1061,8 @@
         // Files waiting for a message belong to the chat they were dropped on (found in review).
         if (event.id !== activeId || event.id === null) clearAttached();
         activeId = event.id;
+        projectId = event.project || null;
+        drawProject();
         showConversation(event.messages || []);
         if (startEvent) showStartProblem(startEvent);
         renderChats();
@@ -1313,6 +1456,7 @@
   // --------------------------------------------------------------- keyboard
   document.addEventListener("keydown", (e) => {
     const mod = e.ctrlKey || e.metaKey;
+    if (mod && projectDialog.open) return;       // half-written: a shortcut must not act behind it
     if (mod && e.key.toLowerCase() === "n") { e.preventDefault(); $("new-chat").click(); }
     else if (mod && e.key.toLowerCase() === "k") {
       e.preventDefault();
@@ -1321,20 +1465,41 @@
       search.focus();
       search.select();
     } else if (mod && e.key === ",") { e.preventDefault(); openSettings(); }
-    else if (e.key === "Escape" && send.classList.contains("stop") && !dialog.open) { e.preventDefault(); send.click(); }
+    else if (e.key === "Escape" && send.classList.contains("stop") && !document.querySelector("dialog[open]")) { e.preventDefault(); send.click(); }
   });
 
   window.halcyon = { receive };
 
   // ------------------------------------------------------------------ demo
   // Sample chats in memory, answering like the bridge does, so every control can be tried.
-  const demoStore = { next: 4, chats: [], messages: {}, facts: [] };
+  const demoStore = { next: 4, chats: [], messages: {}, facts: [], projects: [] };
   const demoApi = {
     chats: () => demoStore.chats,
-    new_chat: () => { receive({ type: "conversation", id: null, messages: [] }); return true; },
+    new_chat: () => demoApi.open_project(projectId),
     open_chat: (id) => {
       if (!demoStore.messages[id]) return false;
-      receive({ type: "conversation", id, messages: demoStore.messages[id] });
+      const chat = demoStore.chats.find((c) => c.id === id);
+      receive({ type: "conversation", id, messages: demoStore.messages[id], project: chat.project || null });
+      return true;
+    },
+    open_project: (id) => { receive({ type: "conversation", id: null, messages: [], project: id }); return true; },
+    pick_folder: () => "C:/Users/demo/Documents/robot-kol",
+    save_project: (id, name, folder, instructions) => {
+      if (!name.trim()) return { ok: false, reason: "name" };
+      const fields = { name: name.trim(), folder, instructions };
+      if (id === null) {
+        id = demoStore.next++;
+        demoStore.projects.push({ id, ...fields });
+        demoApi.open_project(id);
+      } else Object.assign(demoStore.projects.find((p) => p.id === id), fields);
+      receive({ type: "projects", projects: demoStore.projects, current: projectId });
+      return { ok: true, id };
+    },
+    delete_project: (id) => {
+      demoStore.projects = demoStore.projects.filter((p) => p.id !== id);
+      demoStore.chats.forEach((c) => { if (c.project === id) c.project = null; });
+      receive({ type: "projects", projects: demoStore.projects, current: projectId === id ? null : projectId });
+      demoChats();
       return true;
     },
     search_chats: (q) => {
@@ -1347,7 +1512,7 @@
     delete_all_chats: () => {
       demoStore.chats = [];
       demoStore.messages = {};
-      receive({ type: "conversation", id: null, messages: [] });
+      receive({ type: "conversation", id: null, messages: [], project: projectId });
       demoChats();
       return true;
     },
@@ -1380,7 +1545,7 @@
     delete_chat: (id) => {
       demoStore.chats = demoStore.chats.filter((c) => c.id !== id);
       delete demoStore.messages[id];
-      if (id === activeId) receive({ type: "conversation", id: null, messages: [] });
+      if (id === activeId) receive({ type: "conversation", id: null, messages: [], project: projectId });
       demoChats();
       return true;
     },
@@ -1403,7 +1568,7 @@
     let id = activeId;
     if (id === null) {
       id = demoStore.next++;
-      demoStore.chats.push({ id, title: (text || baseName(files[0])).slice(0, 48), pinned: false, updated: Date.now() / 1000 });
+      demoStore.chats.push({ id, title: (text || baseName(files[0])).slice(0, 48), pinned: false, updated: Date.now() / 1000, project: projectId });
       demoStore.messages[id] = [];
       receive({ type: "chat", id });
     }
@@ -1462,10 +1627,14 @@
       { id: 1, title: tr ? "Sunucu günlüğündeki son hata" : "The last error in the server log", pinned: true, updated: now - 3 * 86400 },
       { id: 2, title: tr ? "average fonksiyonundaki hata" : "The bug in average()", pinned: false, updated: now - 600 },
       { id: 3, title: tr ? "Python'da dict" : "Dicts in Python", pinned: false, updated: now - 30 * 3600 },
+      { id: 4, title: tr ? "Servo motorların ayarı" : "Tuning the servo motors", pinned: false, updated: now - 7200, project: 103 },
     ];
+    demoStore.next = 200;
+    demoStore.projects = [{ id: 103, name: tr ? "Robot kol" : "Robot arm", folder: "C:/Users/demo/Projects/robot-arm", instructions: tr ? "Kısa cevap ver. Kod MicroPython." : "Answer briefly. The code is MicroPython." }];
+    receive({ type: "projects", projects: demoStore.projects, current: null });
     demoStore.facts = [{ id: 101, text: tr ? "Kullanıcının tezi sualtı robotları hakkında." : "The user's thesis is about underwater robots." },
       { id: 102, text: tr ? "Kullanıcı Python 3.10 kullanıyor." : "The user uses Python 3.10." }];
-    demoStore.messages = { 1: log, 2: code, 3: dict };
+    demoStore.messages = { 1: log, 2: code, 3: dict, 4: dict };
     receive({ type: "info", model: "qwen3.5:9b", hardware: "NVIDIA GeForce RTX 4060 Laptop GPU", mode: "general" });
     receive({ type: "state", state: "ready" });
     demoChats();

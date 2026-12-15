@@ -156,6 +156,22 @@ class Bridge:
             return {"result": "failed"}
         return save_text(self._window, *made)
 
+    def open_project(self, number: int | None) -> bool:
+        return self._session.open_project(None if number is None else int(number)) if self._session else False
+
+    def save_project(self, number: int | None, name: str, folder: str, instructions: str) -> dict:
+        """A project of the user's (core/project.py). number None makes a new one and opens it."""
+        if self._session is None:
+            return {"ok": False, "reason": "failed"}
+        return self._session.save_project(None if number is None else int(number), name, folder, instructions)
+
+    def delete_project(self, number: int) -> bool:
+        return self._session.delete_project(int(number)) if self._session else False
+
+    def pick_folder(self, start: str = "") -> str:
+        """Choose a folder in the system's own dialog. "" when it was cancelled."""
+        return choose_folder(self._window, str(start or "")) if self._window is not None else ""
+
     def facts(self) -> list:
         """What the user asked to be remembered (core/memory.py), for the settings."""
         return self._session.facts() if self._session else []
@@ -234,6 +250,15 @@ def save_text(window, name: str, text: str) -> dict:  # noqa: ANN001 - webview.W
     except OSError:          # a full disk, a folder that may not be written to
         return {"result": "failed"}
     return {"result": "saved", "name": path.name}
+
+
+def choose_folder(window, start: str = "") -> str:  # noqa: ANN001 - webview.Window
+    import webview
+
+    picked = window.create_file_dialog(webview.FileDialog.FOLDER, directory=start if Path(start).is_dir() else "")
+    if not picked:
+        return ""
+    return str(picked if isinstance(picked, str) else picked[0])
 
 
 def open_setup(platform: str | None = None, run=None) -> bool:  # noqa: ANN001

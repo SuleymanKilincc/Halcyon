@@ -192,6 +192,24 @@ def set_cancel_check(check):
 def get_cancel_check():
     return _cancel_check
 
+# The folder of the project whose chat is open in the window (core/project.py), or None.
+_project_folder = None
+
+def set_project_folder(folder) -> None:
+    global _project_folder
+    _project_folder = Path(folder) if folder else None
+
+def workspace_dir() -> Path:
+    """
+    Where commands run and new files go: the open project's folder, else the workspace. A project's
+    folder that is gone (moved, a drive taken out) is an error, never made again empty.
+    """
+    if _project_folder is None:
+        return WORKSPACE_DIR
+    if not _project_folder.is_dir():
+        raise FileNotFoundError(f"the project's folder {_project_folder} is not there")
+    return _project_folder
+
 def get_workspace_path(relative_path: str = "") -> Path:
     """
     Convert a relative path to an absolute path within the workspace.
@@ -203,8 +221,8 @@ def get_workspace_path(relative_path: str = "") -> Path:
         Absolute Path object
     """
     if relative_path:
-        return (WORKSPACE_DIR / relative_path).resolve()
-    return WORKSPACE_DIR
+        return (workspace_dir() / relative_path).resolve()
+    return _project_folder or WORKSPACE_DIR       # for reading: what is missing is said by the reader
 
 def is_safe_path(path: Path) -> bool:
     """
