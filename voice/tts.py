@@ -20,6 +20,7 @@ from pathlib import Path
 import numpy as np
 
 from voice.models import ensure_piper_voice
+from voice.paths import ascii_folder
 from voice.settings import TTSSettings
 
 # A sentence boundary: terminal punctuation, any closing quote or bracket,
@@ -154,9 +155,12 @@ class Synthesizer:
             if language in self._voices:
                 return self._voices[language]
             from piper import PiperVoice
+            from piper.phonemize_espeak import ESPEAK_DATA_DIR
 
             files = ensure_piper_voice(self.settings.voices[language], self.models_dir)
-            voice = PiperVoice.load(files.onnx, config_path=files.config)
+            # espeak ends the program when its data is under a folder with Turkish letters (voice/paths.py).
+            voice = PiperVoice.load(files.onnx, config_path=files.config,
+                                    espeak_data_dir=ascii_folder(ESPEAK_DATA_DIR))
             self._voices[language] = voice
             if self._sample_rate is None:
                 self._sample_rate = int(voice.config.sample_rate)

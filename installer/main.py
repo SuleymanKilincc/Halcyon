@@ -92,15 +92,22 @@ public static class HalcyonAppId {
 $withId = $true
 try { Add-Type -TypeDefinition $appId -ErrorAction Stop } catch { $withId = $false }
 $ws = New-Object -ComObject WScript.Shell
-foreach ($dir in @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop'))) {
+$shell = New-Object -ComObject Shell.Application
+$places = @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop'))
+if ($env:HALCYON_PLACES) { $places = @($env:HALCYON_PLACES) }      # the tests' own folder
+foreach ($dir in $places) {
     $path = Join-Path $dir 'Halcyon.lnk'
-    $link = $ws.CreateShortcut($path)
-    $link.TargetPath = $env:HALCYON_TARGET
+    # WScript.Shell writes paths in the system's code page: on an English Windows the links of a
+    # user called Işıl opened nothing (measured with a letter outside this one's). So it only
+    # makes the file, and Shell.Application, which keeps every letter, fills it in.
+    $ws.CreateShortcut($path).Save()
+    $link = $shell.NameSpace($dir).ParseName('Halcyon.lnk').GetLink
+    $link.Path = $env:HALCYON_TARGET
     $link.Arguments = '-m ui'
     $link.WorkingDirectory = $env:HALCYON_DIR
-    $link.IconLocation = $env:HALCYON_ICON
+    $link.SetIconLocation($env:HALCYON_ICON, 0)
     $link.Description = 'Halcyon'
-    $link.Save()
+    $link.Save($path)
     # Without the id the shortcut still opens Halcyon; a pinned one may then show a second icon.
     if ($withId) {
         try { [HalcyonAppId]::Set($path, $env:HALCYON_APP_ID) }
@@ -110,12 +117,14 @@ foreach ($dir in @([Environment]::GetFolderPath('Programs'), [Environment]::GetF
 """
 # Only the links that open this copy's environment: another copy of Halcyon may have made its own.
 REMOVE_SHORTCUTS_PS = r"""
-$ws = New-Object -ComObject WScript.Shell
+$shell = New-Object -ComObject Shell.Application
 $failed = 0
-foreach ($dir in @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop'))) {
+$places = @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop'))
+if ($env:HALCYON_PLACES) { $places = @($env:HALCYON_PLACES) }
+foreach ($dir in $places) {
     $path = Join-Path $dir 'Halcyon.lnk'
     if (-not (Test-Path -LiteralPath $path)) { continue }
-    if ($ws.CreateShortcut($path).TargetPath -ne $env:HALCYON_TARGET) { continue }
+    if ($shell.NameSpace($dir).ParseName('Halcyon.lnk').GetLink.Path -ne $env:HALCYON_TARGET) { continue }
     try { Remove-Item -LiteralPath $path -ErrorAction Stop } catch { $failed = 1 }
 }
 exit $failed
@@ -158,7 +167,7 @@ class Installer:
                 return self._tee([str(c) for c in cmd], env)
             sink = subprocess.DEVNULL if quiet else None
             code = subprocess.call([str(c) for c in cmd], cwd=self.root, stdout=sink, stderr=sink,
-                                   env={**os.environ, **env} if env else None)
+                                   env={**os.environ, "PYTHONIOENCODING": "utf-8", **(env or {})})
         except OSError as exc:
             self.log(f"  could not start: {exc}")
             return 127

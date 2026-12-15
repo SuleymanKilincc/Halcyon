@@ -1,8 +1,31 @@
 # Installing Halcyon
 
-Double-click **`install.bat`** in the Halcyon folder. It needs Windows 10 or 11 and an internet connection; an NVIDIA graphics card is used when there is one. Nothing needs administrator rights.
+Download **`HalcyonSetup.exe`** from [Releases](https://github.com/SuleymanKilincc/Halcyon/releases) (from v0.3.0-beta.1 on) and double-click it, or clone the repository and double-click **`install.bat`** in it. Either way setup is the same. It needs Windows 10 or 11 and an internet connection; an NVIDIA graphics card is used when there is one. Nothing needs administrator rights.
 
-What it does, in order:
+## HalcyonSetup.exe
+
+One file, 0.4 MB. It holds Halcyon's own files and nothing else: the Python packages and the models are downloaded by setup, after you agree to the plan.
+
+- **It shows where the files go**, `%LOCALAPPDATA%\Programs\Halcyon`, and waits for a click. Then it puts them there and starts `install.bat`, which asks again before it downloads.
+- **Run again, it updates or repairs.** Its own files are replaced, files a newer version no longer has are removed, and everything else in the folder stays. The new files are unpacked completely first, so a full disk leaves the old version as it was.
+- **Settings > Apps > Halcyon > Uninstall** removes the files, the Python environment, the voices and the shortcuts. Your chats, the Ollama and Whisper models, and any file you put in the folder are kept, and it says where they are. A copy of the uninstaller (0.4 MB) stays in the temporary folder, because a running program cannot delete itself.
+- **It refuses** a folder that has something else in it, and to update or remove a Halcyon that is open.
+
+It uses no network and no administrator rights. `--dir FOLDER` puts it somewhere else, `--quiet` asks nothing, `--files-only` stops after the files.
+
+### Windows says the publisher is unknown
+
+The file is not signed: a certificate costs money every year. Windows SmartScreen therefore shows "Windows protected your PC" for a new download; *More info* > *Run anyway* opens it. Do that only for a file from this project's Releases page. To check it, compare the output of this with `HalcyonSetup.exe.sha256` on the same page:
+
+```powershell
+Get-FileHash HalcyonSetup.exe
+```
+
+Or read it and build it yourself: `python -m scripts.build_setup` makes it from this repository with the C# compiler that is part of Windows (`packaging/Setup.cs`), and downloads nothing.
+
+## What setup does
+
+In order:
 
 1. **Finds Python 3.12, 3.11 or 3.10.** If there is none, it offers to install Python 3.12 with winget (27 MB, for this user only).
 2. **Reads the machine** and shows the plan before downloading anything: the graphics card, the setup the window will choose, each download with its size, the total, and the disk space it needs. Nothing happens until you say yes.
@@ -59,7 +82,11 @@ What is already on the computer (an Ollama model, a Whisper model in the Hugging
 
 **Python 3.10 to 3.12.** `requirements.txt` resolves on all three (checked with `uv pip compile` for Windows, wheels required for every compiled package). It does not resolve on 3.13: `numpy<2` has no wheels there, and `langchain-community` 0.4 needs numpy 2. Python 3.10 reached its end of life in October 2026, so setup prefers 3.12 and installs 3.12 when there is none.
 
-**Not a single .exe yet.** A PyInstaller bundle with torch is reported at 3-4 GB (docs/PRODUCT.md), and it would still have to download the models. A script that builds its own environment downloads the same packages, can be repaired by running it again, and needs no code-signing certificate to be trusted by Windows, because it is a batch file you can read.
+**A small .exe around the script, not a bundle.** A PyInstaller bundle with torch is reported at 3-4 GB (docs/PRODUCT.md), and it would still have to download the models. `HalcyonSetup.exe` carries only Halcyon's own files and starts the same script, so there is one setup to test, and it can be repaired by running it again. It is written in C# for the .NET Framework because both the compiler and the runtime are part of Windows 10 and 11: building it needs no download, and running it needs nothing installed.
+
+**Turkish letters in the user's name.** Halcyon is installed under the user's folder, so "C:\Users\Süleyman" is part of every path. On 15 December 2026, from such a folder, espeak-ng (inside Piper) did not find its data and ended the whole program, and torch could not open Silero's voice detector. `voice/paths.py` gives espeak the folder's 8.3 name, or a copy under ProgramData where the disk keeps none, and the detector is read in Python. The shortcuts had the same trouble one step further: `WScript.Shell` writes paths in the system's code page, so on a Windows set to English the link of a user called Işıl opened nothing. They are now filled in through `Shell.Application`, which keeps every letter. Afterwards both voices and the detector loaded, and Turkish was spoken, from a folder named "Süleyman Kılınç ğşç". Whisper (the tiny model, on the processor) and ONNX Runtime had opened their files there without help.
+
+**A release is a tag.** Pushing a tag such as `v0.3.0-beta.1` builds the file on GitHub's Windows machine and puts it on a draft release with its SHA-256 (`.github/workflows/release.yml`). The build stops if the tag is not the version in `ui/app.py`. Publishing the draft is done by hand.
 
 ## Checked
 
@@ -85,6 +112,8 @@ What is already on the computer (an Ollama model, a Whisper model in the Hugging
 - the shortcut and the window use the same icon file and the same taskbar id, so a pinned shortcut is the window's own icon;
 - the last check's lines reach the log as well as the screen.
 
+`tests/test_setup_exe.py`, 15 tests, builds `HalcyonSetup.exe` and runs it on Windows, always in a folder of the test's own with a Turkish name: a first install, one cut short, an update that keeps the user's files, an open Halcyon, a folder that is not Halcyon's, a file list that points outside the folder, an uninstall with a path longer than 260 characters or a link to another folder, and shortcuts for a user name with letters from three alphabets. `tests/test_paths.py`, 7 tests, covers the Turkish user name, with the real Piper where it is installed.
+
 Thirty-three deliberate breaks of the code (each decision above undone in turn, the pip step, the last check, the fixes from review and the text-only copy among them) each turned a test red.
 
 **Real installations**, each on a clean copy of the repository on the development laptop (RTX 4060 Laptop, 8 GB):
@@ -96,5 +125,6 @@ Thirty-three deliberate breaks of the code (each decision above undone in turn, 
 
 - It has not been run on a computer that never had Python, Ollama or the models: Windows 11 Home has no Windows Sandbox to make one.
 - The deep-mode model packs are not downloaded by setup; the window names the `ollama pull` command when a pack is missing.
-- No single signed installer file, no automatic updates.
+- `HalcyonSetup.exe` has not been taken from its window to a finished installation in one go. Its files were put in place and the plan was shown from there (15 December 2026); the steps after that are the `install.bat` installations above. Its Settings > Apps entry has not been tried either.
+- It is not signed, and Halcyon does not update itself: Settings in the window links to the new versions.
 - Setup downloads only the model the plan chose. When something else holds graphics memory, the window cannot step down to a smaller model, because none is there, and part of the model runs on the processor. `ollama pull qwen3.5:4b` gives it one to step down to.

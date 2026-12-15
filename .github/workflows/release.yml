@@ -1,0 +1,37 @@
+# Builds HalcyonSetup.exe when a version tag is pushed and puts it on a DRAFT release: nobody sees it
+# until it is read through and published by hand on GitHub.
+#
+#   git tag v0.3.0-beta.1 && git push origin v0.3.0-beta.1
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: windows-latest
+    permissions:
+      contents: write         # to create the draft release, in this job only
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"
+
+      # Fails when the tag is not the version in ui/app.py. Standard library and Windows' own compiler
+      # only, so no package from the internet ends up in what people download.
+      - name: Build HalcyonSetup.exe
+        run: python -m scripts.build_setup --tag "$env:GITHUB_REF_NAME"
+
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$env:GITHUB_REF_NAME" dist/HalcyonSetup.exe dist/HalcyonSetup.exe.sha256
+          --draft --prerelease --verify-tag --generate-notes --title "Halcyon $env:GITHUB_REF_NAME"
