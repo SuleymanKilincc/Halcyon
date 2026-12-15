@@ -460,7 +460,7 @@ def test_uninstall_says_when_something_is_left(tmp_path, monkeypatch):
 def test_uninstall_removes_only_the_links_that_open_this_copy():
     from installer.main import REMOVE_SHORTCUTS_PS
 
-    assert "TargetPath -ne $env:HALCYON_TARGET" in REMOVE_SHORTCUTS_PS
+    assert "GetLink.Path -ne $env:HALCYON_TARGET" in REMOVE_SHORTCUTS_PS
 
 
 # ------------------------------------------------------------ the launcher, the words, the icon

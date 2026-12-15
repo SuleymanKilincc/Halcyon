@@ -183,3 +183,57 @@ def test_an_open_halcyon_is_neither_updated_nor_removed(exe, installed):
             assert contents(installed) == before
         finally:
             running.kill()
+
+
+@windows
+def test_a_link_into_another_folder_is_removed_without_touching_that_folder(exe, installed, tmp_path):
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "tez.txt").write_text("mine")
+    (other / "tez.txt").chmod(0o444)
+    (installed / "venv").mkdir()
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(installed / "venv" / "link"), str(other)], check=True,
+                   capture_output=True)
+    assert run(exe, installed, "--uninstall")[0] == 0 and not installed.exists()
+    assert (other / "tez.txt").read_text() == "mine" and not os.access(other / "tez.txt", os.W_OK)
+
+
+@windows
+def test_the_root_of_a_disk_is_refused(exe):
+    code, said = run(exe, Path("C:/"), "--files-only")
+    assert code == 1 and "root of a disk" in said
+
+
+@windows
+def test_shortcuts_keep_letters_outside_the_systems_code_page(exe, tmp_path, monkeypatch):
+    """No code page has all of these letters, so some Windows lost them wherever this runs."""
+    from installer.main import REMOVE_SHORTCUTS_PS, SHORTCUT_PS
+
+    folder, places = tmp_path / "Işıl Łucja Ωμέγα" / "Halcyon", tmp_path / "places"
+    places.mkdir()
+    monkeypatch.setenv("HALCYON_PLACES", str(places))
+    assert run(exe, folder, "--files-only")[0] == 0
+    target = folder / "venv" / "Scripts" / "pythonw.exe"
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b"")
+    made = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", SHORTCUT_PS],
+                          env={**os.environ, "HALCYON_TARGET": str(target), "HALCYON_DIR": str(folder),
+                               "HALCYON_ICON": str(folder / "ui" / "halcyon.ico"), "HALCYON_APP_ID": "Halcyon.Test"},
+                          capture_output=True, text=True, errors="replace")
+    link = places / "Halcyon.lnk"
+    assert made.returncode == 0 and link.is_file(), made.stderr
+    data = link.read_bytes()
+    assert str(folder).encode("utf-16-le") in data and "-m ui".encode("utf-16-le") in data
+    assert "Halcyon.Test".encode("utf-16-le") in data                  # the taskbar id is still set
+    # Another copy's uninstall leaves it alone; its own removes it.
+    elsewhere = tmp_path / "other copy"
+    assert run(exe, elsewhere, "--files-only")[0] == 0 and run(exe, elsewhere, "--uninstall")[0] == 0
+    assert link.is_file()
+    remove = ["powershell", "-NoProfile", "-NonInteractive", "-Command", REMOVE_SHORTCUTS_PS]
+    subprocess.run(remove, env={**os.environ, "HALCYON_TARGET": str(elsewhere / "pythonw.exe")}, check=True)
+    assert link.is_file()
+    kept = link.read_bytes()
+    subprocess.run(remove, env={**os.environ, "HALCYON_TARGET": str(target)}, check=True)     # install.bat --uninstall
+    assert not link.exists()
+    link.write_bytes(kept)
+    assert run(exe, folder, "--uninstall")[0] == 0 and not link.exists()
