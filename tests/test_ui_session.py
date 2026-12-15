@@ -6,8 +6,12 @@ the voice loop is a fake that plays a scripted turn. What is checked is what the
 the events, in order - and the rules that keep one conversation at a time.
 """
 
+import os
+import pathlib
 import threading
 import time
+
+import pytest
 
 from ui.app import Bridge
 from ui.session import Assistant, Session
@@ -470,3 +474,115 @@ def test_the_chats_folder_opens_in_the_file_manager_of_each_system():
         raise FileNotFoundError(command[0])
 
     assert show_folder("/srv/halcyon", "linux", missing) is False     # no file manager installed
+
+
+def drop(*paths):
+    """A drop event as pywebview hands it over: the names, and the full paths it found."""
+    return {"type": "drop", "dataTransfer": {"files": [
+        {"name": pathlib.Path(path).name, **({"pywebviewFullPath": str(path)} if path else {})} for path in paths]}}
+
+
+def test_a_dropped_file_comes_with_its_full_path_size_and_kind(tmp_path):
+    from ui.app import dropped_files
+
+    (tmp_path / "rapor.pdf").write_bytes(b"x" * 2048)
+    (tmp_path / "proje").mkdir()
+    files = dropped_files(drop(tmp_path / "rapor.pdf", tmp_path / "proje", tmp_path / "rapor.pdf"))
+    assert files == [
+        {"path": str(tmp_path / "rapor.pdf"), "name": "rapor.pdf", "folder": False, "size": 2048},
+        {"path": str(tmp_path / "proje"), "name": "proje", "folder": True, "size": 0},
+    ]                                                      # the same file twice is attached once
+
+
+def test_what_cannot_be_found_is_left_out_and_the_page_gets_the_rest(tmp_path):
+    from ui.app import dropped_files
+
+    for i in range(12):
+        (tmp_path / f"{i}.txt").write_text("x")
+    assert dropped_files(drop(tmp_path / "gone.txt", "")) == []           # no path, or not there
+    # All twelve: only the page knows which are attached already, so it applies the limit.
+    twelve = drop(*(tmp_path / f"{i}.txt" for i in range(12)))
+    assert len(dropped_files(twelve)) == 12
+    assert len(dropped_files(twelve, checked=5)) == 5                     # but never without end
+    assert dropped_files({}) == [] and dropped_files({"dataTransfer": None}) == []
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Windows has no named pipes in folders")
+def test_a_named_pipe_is_neither_attached_nor_read(tmp_path):
+    from core.files import read_window, search
+    from ui.app import dropped_files
+
+    os.mkfifo(tmp_path / "pipe.txt")
+    assert dropped_files(drop(tmp_path / "pipe.txt")) == []
+    assert "not a regular file" in read_window(tmp_path / "pipe.txt")     # returns at all
+    search("anything", tmp_path)
+
+
+def test_a_message_can_be_only_files_but_not_nothing():
+    seen = []
+
+    def remember(transcript):
+        seen.append((transcript.text, transcript.files, transcript.language))
+        yield "ok"
+
+    session, events, _ = make(remember)
+    assert not session.send_text("  ", [])
+    assert not session.send_text("", "C:/not a list.txt")
+    assert session.send_text("", ["C:/a.txt", "C:/a.txt", 5, ""] + [f"C:/{i}.txt" for i in range(20)], "tr")
+    wait_for(events, "assistant_done")
+    text, files, language = seen[0]
+    assert (text, language, len(files)) == ("", "tr", 10)
+    assert files[:2] == ("C:/a.txt", "C:/0.txt")
+
+
+def test_drops_are_watched_once_and_become_attach_events(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    from ui.app import watch_drops
+
+    class Handler:
+        def __init__(self, callback, prevent_default=False):
+            self.callback, self.prevent_default = callback, prevent_default
+
+    class Events:
+        def __init__(self):
+            self.handlers = {}
+
+        def __getattr__(self, name):
+            return Slot(self.handlers, name)
+
+        def __setattr__(self, name, value):
+            if name == "handlers":
+                object.__setattr__(self, name, value)
+
+    class Slot:
+        def __init__(self, handlers, name):
+            self.handlers, self.name = handlers, name
+
+        def __iadd__(self, handler):
+            self.handlers.setdefault(self.name, []).append(handler)
+            return self
+
+    dom = types.ModuleType("webview.dom")
+    dom.DOMEventHandler = Handler
+    monkeypatch.setitem(sys.modules, "webview", types.ModuleType("webview"))
+    monkeypatch.setitem(sys.modules, "webview.dom", dom)
+    events = Events()
+    window = types.SimpleNamespace(dom=types.SimpleNamespace(document=types.SimpleNamespace(events=events)))
+    emitted = []
+    watch_drops(window, emitted.append)
+    watch_drops(window, emitted.append)                    # a second "loaded" adds nothing
+    # One listener, which prevents nothing: the page stops the web view from opening a file, and
+    # dragged text must still land in the message box.
+    assert list(events.handlers) == ["drop"] and len(events.handlers["drop"]) == 1
+    assert not events.handlers["drop"][0].prevent_default
+    events.handlers["drop"][0].callback(drop())                        # dragged text: no files
+    assert emitted == []
+    events.handlers["drop"][0].callback(drop(tmp_path / "gone.txt"))   # a file, but not there: said
+    assert emitted == [{"type": "attach", "files": []}]
+    emitted.clear()
+    (tmp_path / "a.txt").write_text("hi")
+    events.handlers["drop"][0].callback(drop(tmp_path / "a.txt"))
+    assert emitted == [{"type": "attach", "files": [
+        {"path": str(tmp_path / "a.txt"), "name": "a.txt", "folder": False, "size": 2}]}]

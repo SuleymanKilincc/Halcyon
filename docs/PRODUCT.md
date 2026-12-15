@@ -52,7 +52,7 @@ The price sits next to the one-time local tools above, and well under a year of 
 - [x] Saved chats, search, settings, stop button, tool activity, Markdown with tables and links.
 - [x] A launcher that finds a Python with the requirements (the machine now has three).
 - [x] **Measured free memory with a model still loaded.** Ollama leaves the runner's own memory out of what it lists: 0.66-0.98 GB per model, measured. The planner now counts it, so a restart with the 9B still loaded plans like a cold start (docs/UI.md).
-- [ ] **Attach a file to a message.** Dropping a file on the window puts its path in the message, so the file tools read it. pywebview reports the full path of dropped files.
+- [x] **Attach a file to a message.** Dropping files on the window puts their paths in the message, and the file tools read them: 20 of 20 turns, measured ([docs/UI.md](UI.md#attaching-files)).
 - [ ] **A mode switch in the header.** Clicking the mode badge chooses general, deep or research mode, using the same consent and wait message as asking aloud.
 - [ ] **Export a chat as Markdown.**
 

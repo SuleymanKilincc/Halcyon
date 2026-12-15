@@ -7,7 +7,8 @@ come back. Every event is a small dict that becomes JSON for the page:
 
     {"type": "state", "state": "loading" | "ready" | "listening" | "transcribing" | "thinking"
                                 | "speaking" | "error", "detail": "..."}
-    {"type": "user", "text": "...", "via": "text" | "voice"}
+    {"type": "user", "text": "...", "via": "text" | "voice", "files": ["C:/full/path.pdf"]}
+                                              (files only when some were attached)
     {"type": "assistant_start"}
     {"type": "delta", "text": "..."}          (the reply as it is generated)
     {"type": "assistant_done", "status": "mode: general | ..."}
@@ -31,6 +32,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
+from core import attachments
 from core.approval import ANSWER_SECONDS
 
 Emit = Callable[[dict], None]
@@ -149,10 +151,11 @@ class Session:
         kind = event["type"]
         if kind == "user":
             if self.chat_id is None or not self.history.exists(self.chat_id):
-                self.chat_id = self.history.create(event["text"])
+                # Named after what was typed, or the first file: never after the generated request.
+                self.chat_id = self.history.create(event["text"] or attachments.name_of(event["files"][0]))
                 self._out({"type": "chat", "id": self.chat_id})
             self._reply, self._reply_via, self._reply_failed = [], event.get("via", "text"), False
-            self.history.add(self.chat_id, "user", event["text"], self._reply_via)
+            self.history.add(self.chat_id, "user", event["text"], self._reply_via, files=event.get("files"))
             self._send_chats()
         elif kind == "assistant_start":
             self._reply, self._reply_failed = [], False
@@ -219,13 +222,15 @@ class Session:
 
     # ------------------------------------------------------------------ text
 
-    def send_text(self, text: str) -> bool:
+    def send_text(self, text: str, files: list | None = None, language: str = "") -> bool:
         """
-        Answer a typed message on a background thread. False (and nothing happens) when the text
-        is empty, the model is not loaded yet, or a reply is still being written.
+        Answer a typed message, with the files attached to it, on a background thread. False (and
+        nothing happens) when there is neither text nor a file, the model is not loaded yet, or a
+        reply is still being written.
         """
         text = (text or "").strip()
-        if not text or self.assistant is None:
+        files = attachments.clean(files)
+        if not (text or files) or self.assistant is None:
             return False
         with self._lock:
             # While the microphone is on, the voice loop owns the model: one conversation at a time.
@@ -235,20 +240,21 @@ class Session:
             # Reset here, with the turn claimed: reset on the worker it erased a stop pressed
             # while the turn was starting (found in review).
             self._stopping = False
-        threading.Thread(target=self._answer_text, args=(text,), name="halcyon-ui-text", daemon=True).start()
+        threading.Thread(target=self._answer_text, args=(text, files, language), name="halcyon-ui-text", daemon=True).start()
         return True
 
-    def _answer_text(self, text: str) -> None:
+    def _answer_text(self, text: str, files: list[str], language: str) -> None:
         from voice.language import guess_language
         from voice.stt import Transcript
 
         try:
             self._typed(True)
-            self.emit({"type": "user", "text": text, "via": "text"})
+            self.emit({"type": "user", "text": text, "via": "text", **({"files": files} if files else {})})
             self.emit({"type": "state", "state": "thinking"})
             self.emit({"type": "assistant_start"})
-            transcript = Transcript(text=text, language=guess_language(text), language_probability=1.0,
-                                    duration_ms=0, latency_ms=0)
+            spoken_in = guess_language(text) if text else ("tr" if language == "tr" else "en")
+            transcript = Transcript(text=text, language=spoken_in, language_probability=1.0,
+                                    duration_ms=0, latency_ms=0, files=tuple(files))
             for delta in self.assistant.handler(transcript):
                 # Read to its end even after a stop: the model ends the reply itself within a
                 # moment, and records what was shown (breaking out could lose it, found in review).
@@ -585,7 +591,7 @@ class Session:
         messages, self._restore = self._restore, None
         llm = self.assistant.llm
         if messages and hasattr(llm, "load_history"):
-            llm.load_history(messages)
+            llm.load_history([{**m, "text": attachments.request(m["text"], m.get("files"))} for m in messages])
         elif hasattr(llm, "reset"):
             llm.reset()
         forget = getattr(self.assistant.controller, "forget", None)

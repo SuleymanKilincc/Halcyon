@@ -74,6 +74,14 @@ def test_a_folder_given_where_a_file_is_wanted_says_so(project):
     assert path is None and "is a folder" in message
 
 
+def test_a_name_that_ends_in_an_apostrophe_is_not_its_neighbour(tmp_path):
+    """Found in review of #14: the quote a model may add was stripped before looking."""
+    (tmp_path / "notlar").write_text("wrong one")
+    (tmp_path / "notlar'").write_text("right one")
+    assert resolve(str(tmp_path / "notlar'"), tmp_path) == (tmp_path / "notlar'", "")
+    assert resolve(f"'{tmp_path / 'notlar'}'", tmp_path) == (tmp_path / "notlar", "")     # quotes around it still go
+
+
 def test_a_relative_path_is_taken_from_the_base(project):
     path, _ = resolve("README.md", project)
     assert path == project / "README.md"

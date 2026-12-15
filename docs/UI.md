@@ -47,6 +47,28 @@ The direction is a workspace in the spirit of Claude Code and Cursor, with Halcy
   - Spoken: two sentences, no symbols, the profile's short budget, and 4 tool rounds.
   - The switch happens when the microphone goes on or off; the model stays loaded (docs/MODES.md, "Typing and speaking").
 
+## Attaching files
+
+Drag files or folders from Explorer onto the window and drop them. A dashed frame says where they go while they are dragged. They wait above the message box as chips, with their names and sizes and a button to remove each one, and go with the next typed message. Up to 10 files can go with one message. Files waiting for a message belong to the chat they were dropped on: opening another chat or starting a new one puts them away.
+
+- **The paths come from Python.** A web page is told only the names of dropped files, never where they are. `ui/app.py` asks pywebview for the full paths when the drop happens and sends them to the page as an `attach` event (`dropped_files`, `watch_drops`). What cannot be found is left out, and so is anything that is neither a file nor a folder. The page keeps the web view from opening a dropped file in its place; dragged text still lands in the message box.
+- **They travel beside the text, not in it.** The page sends the text and the paths apart, the chat is saved with both, and the message shows the files as chips. They are joined only for the model, in `core/attachments.py`: the text, then a list headed "Ekli dosyalar:" (or "Attached files:"), with each path in code. Sent with no text, the request is "Ekli dosyalara bak." ("Look at the attached files."). Joined earlier, as in the first version, the list turned a typed "yes" to a mode offer into a new request, gave every chat started with a file the same title, and let backticks in a file name redraw the message (found in review).
+- **A "yes" with a file is still a yes.** The mode is switched, and the file goes with the request that was waiting.
+- **The model reads them with the file tools it already has.** Nothing new is opened or allowed. Reading a file still only reads it, and changing one still asks first.
+
+**What the 9B model did.** Measured on 12 December 2026 through the window's session, 5 turns each, with the request worded exactly as `core/attachments.py` words it:
+
+| Message | Read the attached path, then answered from it |
+|---|---|
+| "Bu dosyayı özetle." + a note | 5 of 5 |
+| No text ("Ekli dosyalara bak.") + the note | 5 of 5 |
+| "When is the balloon tour?" + the note | 5 of 5 |
+| "Bu klasörde ne var?" + a folder | 5 of 5 (it listed the folder) |
+
+A sentence about attached files was tried in the system prompt as well. With it the result was 19 of 20: one folder turn announced the listing without calling the tool. Without it the result was 20 of 20, so the prompt was left as it was.
+
+**Not yet:** a drop from Explorer onto the real window has not been tried by hand. The page was checked in the browser preview with the `attach` event sent by hand. In a hidden pywebview window, the drop handler was checked to register with WebView2. Pasting files and picking them from a dialog are not there either.
+
 ## Asking before a change
 
 The window can create, change and delete files. Each change waits for a yes first, given on the screen or, in a spoken turn, out loud. Commands and downloads are asked the same way, by click only; extracting an archive is asked like a file change (the next two sections). Driving a browser stays off: what it would do on a page cannot be shown on a card beforehand.
