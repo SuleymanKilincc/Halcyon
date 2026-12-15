@@ -55,7 +55,10 @@ static class Setup
         try
         {
             Read(args);
-            folder = Path.GetFullPath(folder).TrimEnd('\\');
+            folder = Path.GetFullPath(folder);
+            if (Path.GetPathRoot(folder) == folder)
+                throw new Refused(T("Bir diskin kendisine kurulamaz: ", "Not into the root of a disk: ") + folder);
+            folder = folder.TrimEnd('\\');
             return uninstall ? Uninstall() : Install();
         }
         catch (Refused refused) { Say(refused.Message, true); return 1; }
@@ -248,15 +251,21 @@ static class Setup
     // Only the links that open this copy's Python: another Halcyon may have made its own.
     static void RemoveShortcuts()
     {
-        Type type = Type.GetTypeFromProgID("WScript.Shell");
+        Type type = Type.GetTypeFromProgID("Shell.Application");       // WScript.Shell loses letters (installer/main.py)
         if (type == null) return;
         object shell = Activator.CreateInstance(type);
-        foreach (Environment.SpecialFolder place in new[] { Environment.SpecialFolder.Programs, Environment.SpecialFolder.DesktopDirectory })
+        string own = Environment.GetEnvironmentVariable("HALCYON_PLACES");        // the tests' own folder
+        string[] places = !string.IsNullOrEmpty(own) ? new[] { own } : new[] {
+            Environment.GetFolderPath(Environment.SpecialFolder.Programs),
+            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory) };
+        foreach (string place in places)
         {
-            string path = Path.Combine(Environment.GetFolderPath(place), "Halcyon.lnk");
+            string path = Path.Combine(place, "Halcyon.lnk");
             if (!File.Exists(path)) continue;
-            object link = type.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { path });
-            string target = (string)link.GetType().InvokeMember("TargetPath", BindingFlags.GetProperty, null, link, null);
+            object inside = type.InvokeMember("NameSpace", BindingFlags.InvokeMethod, null, shell, new object[] { place });
+            object item = inside.GetType().InvokeMember("ParseName", BindingFlags.InvokeMethod, null, inside, new object[] { "Halcyon.lnk" });
+            object link = item.GetType().InvokeMember("GetLink", BindingFlags.GetProperty, null, item, null);
+            string target = (string)link.GetType().InvokeMember("Path", BindingFlags.GetProperty, null, link, null);
             if (target.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase)) Remove(path);
         }
         Marshal.ReleaseComObject(shell);
@@ -301,11 +310,23 @@ static class Setup
 
     static void DeleteTree(string path)
     {
-        if (!Directory.Exists(path)) return;
-        string full = @"\\?\" + path;                      // a Python environment goes past 260 characters
-        foreach (string file in Directory.EnumerateFiles(full, "*", SearchOption.AllDirectories))
-            if ((File.GetAttributes(file) & FileAttributes.ReadOnly) != 0) File.SetAttributes(file, FileAttributes.Normal);
-        Directory.Delete(full, true);
+        if (Directory.Exists(path)) Empty(@"\\?\" + path);      // a Python environment goes past 260 characters
+    }
+
+    // Directory.Delete(path, true) stops at a read-only file and at a link to another folder. Here
+    // the first is deleted, and of the second only the link: what it points to is not ours.
+    static void Empty(string path)
+    {
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
+        {
+            foreach (string file in Directory.GetFiles(path))
+            {
+                if ((File.GetAttributes(file) & FileAttributes.ReadOnly) != 0) File.SetAttributes(file, FileAttributes.Normal);
+                File.Delete(file);
+            }
+            foreach (string inner in Directory.GetDirectories(path)) Empty(inner);
+        }
+        Directory.Delete(path);
     }
 
     static void RemoveEmpty(string path)
