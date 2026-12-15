@@ -115,6 +115,16 @@ body.side-hidden .sidebar { margin-left: calc(-1 * var(--side-width) - 1px); }
 .settings-actions button:hover { border-color: var(--accent); }
 .settings-actions button.danger { color: #f3c3bd; }
 .settings-actions button.danger:hover { border-color: var(--danger); }
+.facts { list-style: none; margin: 0 0 8px; padding: 0; max-height: 190px; overflow-y: auto; }
+.facts li { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 13px; border-bottom: 1px solid var(--line); }
+.facts li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.fact-add { display: flex; gap: 8px; }
+.fact-add input { flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 6px 10px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+.fact-add input:focus { outline: none; border-color: var(--accent); }
+.fact-add button { font: inherit; font-size: 13px; padding: 6px 12px; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.fact-add button:hover { border-color: var(--accent); }
+.fact-problem { margin: 6px 0; font-size: 12px; color: var(--danger); }
+.fact-problem:empty { margin: 4px 0; }
 .keys { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; font-size: 13px; }
 .keys dd { margin: 0; color: #c9d8de; }
 .keys kbd {

@@ -67,6 +67,8 @@ ABILITY = {
     "download_file": "download files",
     "extract_archive": "extract archives",
     "browse_website_interactive": "control a web browser",
+    "remember": "remember facts about the user between conversations",
+    "forget": "forget them again",
 }
 
 
@@ -131,6 +133,11 @@ def capability_statement(tools: list[Any]) -> str:
         lines.append("To open a ZIP, TAR or 7z archive, call extract_archive. It unpacks into a new folder in the "
                      "workspace, and the user allows it first after seeing the list of files, so call it directly. "
                      "Report the folder and the files the tool names, nothing else.")
+    if "remember" in enabled:
+        lines.append("When the user asks you to remember something, call remember with that fact; when they ask you to "
+                     "forget one, call forget with its number. The user is asked before either, so call it "
+                     "directly. Do not remember anything the user did not ask you to. Nothing is remembered "
+                     "for later unless the tool reports it.")
     if cannot:
         lines.append("What you cannot do yet: " + "; ".join(cannot) + ". These are switched off: nothing here can ask the user before them. "
                      "When asked for one, say in one "
