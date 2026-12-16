@@ -13,6 +13,17 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5Z"/></svg>
         <span data-i18n="chat.new">New chat</span>
       </button>
+      <div class="project-box" id="project-box">
+        <button class="project" id="project" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="project-menu">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h6l2 2h8a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"/></svg>
+          <span id="project-label">No project</span>
+          <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5z"/></svg>
+        </button>
+        <button class="icon-sm" id="project-edit" type="button" data-i18n-title="project.edit" title="Project settings" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17.2V20h2.8l8.3-8.3-2.8-2.8L4 17.2Zm13.7-7.6a1 1 0 0 0 0-1.4l-1.9-1.9a1 1 0 0 0-1.4 0l-1.4 1.4 2.8 2.8 1.9-1.9Z"/></svg>
+        </button>
+        <div class="mode-menu project-menu" id="project-menu" role="menu" data-i18n-aria="project.choose" aria-label="Choose a project" hidden></div>
+      </div>
       <input class="chat-search" id="chat-search" type="search" autocomplete="off" spellcheck="false"
              data-i18n-placeholder="chats.search" placeholder="Search chats">
     </div>
@@ -55,8 +66,8 @@
 
     <main class="conversation" id="conversation" aria-live="polite">
       <div class="welcome" id="welcome">
-        <p class="welcome-title" data-i18n="welcome.title">Your assistant, on your own computer.</p>
-        <p class="welcome-hint" data-i18n="welcome.hint">Type below, or turn on the microphone and talk.</p>
+        <p class="welcome-title" id="welcome-title">Your assistant, on your own computer.</p>
+        <p class="welcome-hint" id="welcome-hint">Type below, or turn on the microphone and talk.</p>
       </div>
     </main>
 
@@ -110,6 +121,33 @@
       <dl class="keys" id="settings-keys"></dl>
     </section>
     <p class="settings-foot"><span id="settings-version"></span> · <a class="link" href="https://github.com/SuleymanKilincc/Halcyon/releases" data-i18n="settings.releases">New versions</a></p>
+  </dialog>
+
+  <dialog class="settings" id="project-dialog" aria-labelledby="project-title">
+    <form id="project-form">
+      <div class="settings-head">
+        <h2 id="project-title">New project</h2>
+        <button class="icon-button" id="close-project" type="button" data-i18n-title="settings.close" title="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5Z"/></svg>
+        </button>
+      </div>
+      <label class="field"><span data-i18n="project.name">Name</span>
+        <input id="project-name" type="text" maxlength="60" autocomplete="off" data-i18n-placeholder="project.name.hint" placeholder="For example: My thesis"></label>
+      <div class="field"><span id="project-folder-label" data-i18n="project.folder">Folder</span>
+        <div class="folder-row">
+          <code id="project-folder" aria-labelledby="project-folder-label"></code>
+          <button type="button" id="project-pick" data-i18n="project.pick">Choose</button>
+          <button type="button" id="project-unpick" data-i18n="project.unpick">Remove</button>
+        </div>
+        <small data-i18n="project.folder.note">Halcyon reads files here by name, runs commands here and saves downloads here. It still asks before it changes anything.</small></div>
+      <label class="field"><span data-i18n="project.instructions">Instructions</span>
+        <textarea id="project-instructions" rows="5" maxlength="2000" data-i18n-placeholder="project.instructions.hint" placeholder="For example: Answer briefly. The code is Python 3.10."></textarea></label>
+      <p class="fact-problem" id="project-problem" role="status"></p>
+      <div class="settings-actions">
+        <button type="submit" class="primary" data-i18n="project.save">Save</button>
+        <button type="button" class="danger" id="project-delete" data-i18n="project.delete">Delete the project</button>
+      </div>
+    </form>
   </dialog>
 
   <script src="app.js"></script>

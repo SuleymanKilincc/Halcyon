@@ -146,7 +146,7 @@ def exchange(session, events, text="hi"):
 
 def test_a_typed_exchange_is_saved_and_the_list_follows(store):
     session, events, _ = make(store)
-    assert events[1] == {"type": "chats", "chats": []}      # the list is there before the model is
+    assert [e["type"] for e in events[1:3]] == ["projects", "chats"]      # the lists are there before the model is
     exchange(session, events, "What is a dict?")
     chat = session.chat_id
     assert {"type": "chat", "id": chat} in events
@@ -199,7 +199,7 @@ def test_a_new_chat_starts_the_model_afresh(store):
     assert session.new_chat()
     assert assistant.llm.resets == 1 and session.chat_id is None
     assert [e for e in events if e["type"] == "conversation"][-1] == {"type": "conversation", "id": None,
-                                                                       "messages": []}
+                                                                       "messages": [], "project": None}
 
 
 def test_no_switching_while_a_reply_is_written_or_the_microphone_is_on(store):
@@ -222,7 +222,7 @@ def test_the_chat_on_screen_can_be_deleted_and_the_screen_is_cleared(store):
     chat = session.chat_id
     assert session.delete_chat(chat)
     assert store.chats() == [] and session.chat_id is None and assistant.llm.resets == 1
-    assert events[-2] == {"type": "conversation", "id": None, "messages": []}
+    assert events[-2] == {"type": "conversation", "id": None, "messages": [], "project": None}
     assert events[-1] == {"type": "chats", "chats": []}
 
 
@@ -247,7 +247,8 @@ def test_rename_and_pin_reach_the_list(store):
     assert session.rename_chat(chat, "Selamlaşma")
     assert session.pin_chat(chat, True)
     assert events[-1] == {"type": "chats", "chats": [
-        {"id": chat, "title": "Selamlaşma", "pinned": True, "updated": store.chats()[0]["updated"]}]}
+        {"id": chat, "title": "Selamlaşma", "pinned": True, "updated": store.chats()[0]["updated"],
+         "project": None}]}
 
 
 def test_a_chat_opened_while_the_model_loads_is_given_to_it_once_loaded(store):

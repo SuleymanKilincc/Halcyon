@@ -594,6 +594,8 @@ class SpeechLLM:
         # What the user asked to be remembered (core/memory.py), read for every turn: a fact added
         # or deleted counts from the next message on, in every mode.
         self.facts: Callable[[], str] | None = None
+        # The same for the project the chat belongs to (core/project.py).
+        self.project: Callable[[], str] | None = None
 
         self._prewarm_lock = threading.Lock()
         self._prewarming = False
@@ -838,6 +840,9 @@ class SpeechLLM:
         facts = self.facts() if self.facts is not None else ""
         if facts:
             turn_system += "\n" + facts
+        project = self.project() if self.project is not None else ""
+        if project:
+            turn_system += "\n" + project
         language_name = LANGUAGE_NAMES.get(language or "")
         if language_name:
             turn_system += f"\nThe user is speaking {language_name} right now: reply in {language_name}."

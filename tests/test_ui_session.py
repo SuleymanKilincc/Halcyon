@@ -313,7 +313,8 @@ def test_the_page_sees_only_the_calls_it_needs():
                       "pin_chat", "delete_chat", "settings", "stop", "answer",
                       "open_link", "search_chats", "delete_all_chats", "open_data_folder",
                       "retry", "open_setup", "modes", "set_mode", "export_chat",
-                      "facts", "add_fact", "delete_fact", "delete_all_facts"}
+                      "facts", "add_fact", "delete_fact", "delete_all_facts",
+                      "open_project", "save_project", "delete_project", "pick_folder"}
 
 
 def test_the_window_opens_the_page_by_a_plain_file_address():

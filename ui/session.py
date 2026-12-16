@@ -19,6 +19,8 @@ come back. Every event is a small dict that becomes JSON for the page:
     {"type": "error", "message": "..."}
     {"type": "start_failed", "reason": "ollama_missing" | "ollama_silent" | "model_missing" | "other",
                              "detail": "...", "model": "..."}   (nothing works until retry() does)
+    {"type": "projects", "projects": [{"id", "name", "folder", "instructions"}], "current": 3}
+                                              (current: the project new chats go into, or null)
     {"type": "activity", "tool": "read_file", "detail": "report.pdf"}   (a tool the reply is using)
 
 The work happens on background threads, so the window never freezes while a model loads or a
@@ -158,6 +160,7 @@ class Session:
 
         self.history = history
         self.chat_id: int | None = None     # the saved chat on screen; None until its first message
+        self.project: dict | None = None    # the project of the chat on screen, or of the next one
         self._reply: list[str] = []         # the reply being written, to be saved when it is done
         self._reply_via = "text"
         self._reply_failed = False          # an error arrived while the reply was being written
@@ -182,7 +185,8 @@ class Session:
         if kind == "user":
             if self.chat_id is None or not self.history.exists(self.chat_id):
                 # Named after what was typed, or the first file: never after the generated request.
-                self.chat_id = self.history.create(event["text"] or attachments.name_of(event["files"][0]))
+                self.chat_id = self.history.create(event["text"] or attachments.name_of(event["files"][0]),
+                                                   self._project_id())
                 self._out({"type": "chat", "id": self.chat_id})
             self._reply, self._reply_via, self._reply_failed = [], event.get("via", "text"), False
             self.history.add(self.chat_id, "user", event["text"], self._reply_via, files=event.get("files"))
@@ -228,6 +232,7 @@ class Session:
 
     def _load(self) -> None:
         self.emit({"type": "state", "state": "loading", "detail": "Loading the model"})
+        self._send_projects()
         self._send_chats()             # the saved chats can be read while the model loads
         try:
             assistant = self._build()
@@ -246,6 +251,10 @@ class Session:
             if assistant.close is not None:
                 assistant.close()
             return
+        if self.history is not None:
+            from core import project
+
+            assistant.llm.project = lambda: project.statement(self.project)
         if hasattr(assistant.llm, "on_tool"):
             assistant.llm.on_tool = self._on_tool
         if self.audit is not None:
@@ -625,7 +634,7 @@ class Session:
         with self._lock:
             if not self._idle():
                 return False
-            self._switch(None, [])
+            self._switch(None, [], self.project)
         return True
 
     def open_chat(self, chat_id: int) -> bool:
@@ -635,7 +644,8 @@ class Session:
         with self._lock:
             if not self._idle() or not self.history.exists(chat_id):
                 return False
-            self._switch(chat_id, self.history.messages(chat_id))
+            project = self.history.project((self.history.chat(chat_id) or {}).get("project"))
+            self._switch(chat_id, self.history.messages(chat_id), project)
         return True
 
     def search_chats(self, query: str) -> list[dict]:
@@ -649,7 +659,7 @@ class Session:
             if not self._idle():
                 return False
             self.history.delete_all()
-            self._switch(None, [])
+            self._switch(None, [], self.project)
         self._send_chats()
         return True
 
@@ -685,17 +695,18 @@ class Session:
             if not self.history.delete(chat_id):
                 return False
             if current:
-                self._switch(None, [])
+                self._switch(None, [], self.project)
         self._send_chats()
         return True
 
-    def _switch(self, chat_id: int | None, messages: list[dict]) -> None:
+    def _switch(self, chat_id: int | None, messages: list[dict], project: dict | None) -> None:
         """(Under the lock.) Put another conversation on screen and in the model's history."""
         self.chat_id = chat_id
+        self._use_project(project)
         self._reply = []
         self._restore = messages
         self._apply_restore()
-        self._out({"type": "conversation", "id": chat_id, "messages": messages})
+        self._out({"type": "conversation", "id": chat_id, "messages": messages, "project": self._project_id()})
 
     def _apply_restore(self) -> None:
         """(Under the lock.) Give the model the conversation that was switched to, once it exists."""
@@ -710,6 +721,72 @@ class Session:
         forget = getattr(self.assistant.controller, "forget", None)
         if forget is not None:
             forget()
+
+    # -------------------------------------------------------------- projects
+
+    def _project_id(self) -> int | None:
+        return self.project["id"] if self.project else None
+
+    def _use_project(self, project: dict | None) -> None:
+        """(Under the lock.) Where the tools work, and what the model is told, from the next message on."""
+        import config
+
+        self.project = project
+        config.set_project_folder(project["folder"] if project else None)
+
+    def _send_projects(self) -> None:
+        if self.history is not None:
+            self._out({"type": "projects", "projects": self.history.projects(), "current": self._project_id()})
+
+    def open_project(self, number: int | None) -> bool:
+        """An empty chat in a project, or in none. False while busy, or if it no longer exists."""
+        if self.history is None:
+            return False
+        with self._lock:
+            project = self.history.project(number)
+            if not self._idle() or (number is not None and project is None):
+                return False
+            self._switch(None, [], project)
+        return True
+
+    def save_project(self, number: int | None, name: str, folder: str, instructions: str) -> dict:
+        """Make a project and open it, or change one: {"ok": True, "id": n}, or why not (core/project.py)."""
+        from core.project import GONE, ProjectProblem, check
+
+        if self.history is None:
+            return {"ok": False, "reason": "failed"}
+        with self._lock:
+            # A change to the open project moves where its tools work: not in the middle of a reply.
+            if (number is None or number == self._project_id()) and not self._idle():
+                return {"ok": False, "reason": "busy"}
+            try:
+                saved = self.history.save_project(number, *check(name, folder, instructions))
+            except ProjectProblem as problem:
+                return {"ok": False, "reason": problem.reason}
+            except Exception:  # noqa: BLE001 - a full disk is said in the dialog, not a crash
+                return {"ok": False, "reason": "failed"}
+            if saved is None:
+                return {"ok": False, "reason": GONE}
+            if number is None:
+                self._switch(None, [], self.history.project(saved))
+            elif number == self._project_id():
+                self._use_project(self.history.project(saved))
+        self._send_projects()
+        return {"ok": True, "id": saved}
+
+    def delete_project(self, number: int) -> bool:
+        """Delete a project: its chats stay, in no project, and its folder is not touched."""
+        if self.history is None:
+            return False
+        with self._lock:
+            current = number == self._project_id()
+            if (current and not self._idle()) or not self.history.delete_project(number):
+                return False
+            if current:
+                self._use_project(None)
+        self._send_projects()
+        self._send_chats()
+        return True
 
     # ---------------------------------------------------------------- memory
 

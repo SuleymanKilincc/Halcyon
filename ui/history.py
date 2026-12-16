@@ -49,6 +49,13 @@ CREATE TABLE IF NOT EXISTS messages (
     folded   TEXT    NOT NULL DEFAULT '',
     files    TEXT    NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS projects (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    name         TEXT NOT NULL,
+    folder       TEXT NOT NULL DEFAULT '',
+    instructions TEXT NOT NULL DEFAULT '',
+    created      REAL NOT NULL
+);
 CREATE INDEX IF NOT EXISTS messages_by_chat ON messages(chat_id, id);
 """
 
@@ -127,14 +134,16 @@ class History:
             self._db.execute("UPDATE messages SET folded = fold(text)")
         if "files" not in columns:      # from before files could be attached
             self._db.execute("ALTER TABLE messages ADD COLUMN files TEXT NOT NULL DEFAULT ''")
+        if "project_id" not in {row[1] for row in self._db.execute("PRAGMA table_info(chats)")}:
+            self._db.execute("ALTER TABLE chats ADD COLUMN project_id INTEGER")     # NULL: in no project
 
     # ------------------------------------------------------------------ writing
 
-    def create(self, title: str) -> int:
+    def create(self, title: str, project: int | None = None) -> int:
         now = self._clock()
         with self._lock, self._db:
-            cursor = self._db.execute("INSERT INTO chats (title, created, updated) VALUES (?, ?, ?)",
-                                      (title_from(title), now, now))
+            cursor = self._db.execute("INSERT INTO chats (title, created, updated, project_id) VALUES (?, ?, ?, ?)",
+                                      (title_from(title), now, now, project))
             return int(cursor.lastrowid)
 
     def add(self, chat_id: int, role: str, text: str, via: str = "text", status: str = "",
@@ -172,14 +181,39 @@ class History:
         with self._lock, self._db:
             return self._db.execute("DELETE FROM chats").rowcount
 
+    def save_project(self, number: int | None, name: str, folder: str, instructions: str) -> int | None:
+        """A new project (number None) or a change to one. Its number, or None when it is gone."""
+        with self._lock, self._db:
+            if number is None:
+                return int(self._db.execute("INSERT INTO projects (name, folder, instructions, created) VALUES (?, ?, ?, ?)",
+                                            (name, folder, instructions, self._clock())).lastrowid)
+            changed = self._db.execute("UPDATE projects SET name = ?, folder = ?, instructions = ? WHERE id = ?",
+                                       (name, folder, instructions, number)).rowcount
+            return number if changed else None
+
+    def delete_project(self, number: int) -> bool:
+        """Delete a project. Its chats stay, in no project, and nothing in its folder is touched."""
+        with self._lock, self._db:
+            self._db.execute("UPDATE chats SET project_id = NULL WHERE project_id = ?", (number,))
+            return self._db.execute("DELETE FROM projects WHERE id = ?", (number,)).rowcount > 0
+
     # ------------------------------------------------------------------ reading
+
+    def projects(self) -> list[dict]:
+        with self._lock:
+            rows = self._db.execute("SELECT id, name, folder, instructions FROM projects").fetchall()
+        return sorted((dict(row) for row in rows), key=lambda p: (_fold(p["name"]), p["id"]))
+
+    def project(self, number: int | None) -> dict | None:
+        return next((p for p in self.projects() if p["id"] == number), None)
 
     def chats(self) -> list[dict]:
         """Pinned first, then the most recently used."""
         with self._lock:
-            rows = self._db.execute("SELECT id, title, pinned, updated FROM chats "
+            rows = self._db.execute("SELECT id, title, pinned, updated, project_id FROM chats "
                                     "ORDER BY pinned DESC, updated DESC, id DESC").fetchall()
-        return [{"id": r["id"], "title": r["title"], "pinned": bool(r["pinned"]), "updated": r["updated"]}
+        return [{"id": r["id"], "title": r["title"], "pinned": bool(r["pinned"]), "updated": r["updated"],
+                 "project": r["project_id"]}
                 for r in rows]
 
     def search(self, query: str, limit: int = 50) -> list[dict]:
@@ -193,13 +227,14 @@ class History:
             return self.chats()
         has_word = ("(instr(fold(c.title), ?) > 0 OR EXISTS (SELECT 1 FROM messages m "
                     "WHERE m.chat_id = c.id AND instr(m.folded, ?) > 0))")
-        sql = ("SELECT c.id, c.title, c.pinned, c.updated FROM chats c WHERE "
+        sql = ("SELECT c.id, c.title, c.pinned, c.updated, c.project_id FROM chats c WHERE "
                + " AND ".join([has_word] * len(words))
                + " ORDER BY c.pinned DESC, c.updated DESC, c.id DESC LIMIT ?")
         params = [w for word in words for w in (word, word)] + [max(1, int(limit))]
         with self._lock:
             rows = self._db.execute(sql, params).fetchall()
-        return [{"id": r["id"], "title": r["title"], "pinned": bool(r["pinned"]), "updated": r["updated"]}
+        return [{"id": r["id"], "title": r["title"], "pinned": bool(r["pinned"]), "updated": r["updated"],
+                 "project": r["project_id"]}
                 for r in rows]
 
     def exists(self, chat_id: int) -> bool:
@@ -209,7 +244,7 @@ class History:
     def chat(self, chat_id: int) -> dict | None:
         """A chat's title and when it began, or None when it no longer exists."""
         with self._lock:
-            row = self._db.execute("SELECT title, created FROM chats WHERE id = ?", (chat_id,)).fetchone()
+            row = self._db.execute("SELECT title, created, project_id AS project FROM chats WHERE id = ?", (chat_id,)).fetchone()
         return dict(row) if row is not None else None
 
     def messages(self, chat_id: int) -> list[dict]:

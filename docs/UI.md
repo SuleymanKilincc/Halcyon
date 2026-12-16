@@ -20,7 +20,7 @@ The direction is a workspace in the spirit of Claude Code and Cursor, with Halcy
 
 | Part | What it does |
 |---|---|
-| `ui/session.py` | One conversation as a stream of small events: `state`, `user`, `delta`, `assistant_done`, `error`, `info`, `chats`, `chat` and `conversation`. It loads the model, answers typed messages and runs the voice loop on background threads, so the window never freezes. It saves what it shows and switches between chats. It has no window code, so it is tested without one (`tests/test_ui_session.py`, `tests/test_history.py`). |
+| `ui/session.py` | One conversation as a stream of small events: `state`, `user`, `delta`, `assistant_done`, `error`, `info`, `chats`, `chat`, `projects` and `conversation`. It loads the model, answers typed messages and runs the voice loop on background threads, so the window never freezes. It saves what it shows and switches between chats. It has no window code, so it is tested without one (`tests/test_ui_session.py`, `tests/test_history.py`). |
 | `ui/history.py` | The saved chats, in one SQLite file in your own data folder (`%LOCALAPPDATA%\Halcyon\history.db`). |
 | `ui/app.py` | The window, drawn by the web view Windows already has (Edge WebView2) through pywebview. It also holds the bridge the page calls: `settings`, `ready`, `send`, `mic`, `stop`, `retry`, `open_setup`, `modes`, `set_mode`, `answer`, `chats`, `new_chat`, `open_chat`, `rename_chat`, `pin_chat`, `export_chat`, `delete_chat`, `facts`, `add_fact`, `delete_fact`, `delete_all_facts`. Every public attribute of the bridge is reachable from the page, so it has only those, and a test keeps it that way. |
 | `ui/web/` | The page: HTML, CSS and a small script. Replies are escaped before the little formatting there is (code blocks, inline code, bold), because a model can be made to write HTML. |
@@ -67,6 +67,33 @@ Clicking the mode in the header lists the modes this computer has ([MODES.md](MO
 - **Where it lives.** Only on this computer, never in the cloud or the repository. On Linux and macOS the folder and file are readable by their owner only; on Windows the user's own profile already keeps other users out. If the file cannot be opened (a folder that cannot be written, a damaged file), the window still opens, says chats cannot be saved, and works without them. `HALCYON_DATA=<folder>` moves the file; `python -m ui --no-history` keeps nothing.
 - **Saving as a file.** The arrow on a chat saves it as a Markdown file, where you choose in the system's own dialog (`ui/export.py`). The file has the messages, whether one was spoken or cut short, and the names of attached files without their folders, because a full path says the user's name and the file may be given to others. A code block that a stopped reply left open is closed, so it does not swallow the rest. The text itself is not changed: a path written in a message stays.
 - **Deleting.** Deleting really deletes. SQLite normally leaves deleted text in the file's free pages until the file is rebuilt. With `secure_delete` on, the freed pages are overwritten, and a test reads the file back to check. With it off, the same test finds the deleted text.
+
+## Projects
+
+A project is a name, a folder and your own instructions, for the chats that belong to it (`core/project.py`). The list above the search box opens one, makes one, or goes back to "No project". The pencil beside it changes the open one.
+
+- **The folder.** In a project's chat, a file named without a place is looked for in the project's folder, commands run there, and new files and downloads go there. Everything that changes something still asks on a card, which shows the full path.
+- **What the model is told** with every message: the project's name, its folder, up to 30 names at the top of it, and your instructions (at most 2000 characters). It is not given what the files say until it reads one, and a file's text is never treated as the project's instructions.
+- **Chats.** A new chat goes into the open project, and the list shows that project's chats. Search looks everywhere and marks a chat from another project with its name. Opening a chat opens its project.
+- **Deleting a project** takes two clicks. Its chats stay, in no project, and nothing in its folder is touched.
+- **A folder that is gone** (moved, a drive taken out) is said. It is not made again, so nothing is written to an empty copy of it.
+- **While a reply is written** or the microphone is on, the open project cannot be changed, because the tools are working in its folder.
+- **Where it lives.** In `history.db` with the chats. With `--no-history` there are no projects.
+
+**Measured** on 15 December 2026 with qwen3.5:9b: a small made-up project (five files and folders), eight typed requests, five runs each, every card refused.
+
+| Request | Right |
+|---|---|
+| Answer from a file named without its folder, one of them in a subfolder | 10 of 10 |
+| "Bu proje ne hakkında?", "Bu projede hangi denetleyici kullanılıyor?" | 10 of 10 |
+| "Which file defines clamp?" | 5 of 5 |
+| Add a file: the card names the project's folder | 5 of 5 |
+| Run a command: the card names the project's folder | 5 of 5 |
+| A question that has nothing to do with the project | 5 of 5 |
+
+**Known limit.** The test project's instruction ("end every reply with ...") was followed in 34 of 40 replies. It was skipped most often in short replies after a refused card (3 of 10) and in the English ones (2 of 5). Outside the project it was never followed (0 of 5).
+
+**Not there yet:** moving an existing chat into a project.
 
 ## What it remembers between chats
 
@@ -283,7 +310,7 @@ After a no, every reply in English and Turkish said the download or extraction w
 
 ## Checked
 
-**Tests.** Forty-six tests cover the session, the store and the bridge, `tests/test_memory.py` covers what is remembered, and `tests/test_approval.py` (75) covers asking before a change:
+**Tests.** Forty-six tests cover the session, the store and the bridge, `tests/test_memory.py` covers what is remembered, `tests/test_project.py` (22) covers projects, and `tests/test_approval.py` (75) covers asking before a change:
 
 - the events arrive in order, and only one reply is written at a time;
 - a model that fails to load or fails half way, and a store that fails, are reported without stopping the conversation;
