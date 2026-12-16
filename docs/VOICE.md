@@ -22,6 +22,7 @@ python -m voice.cli                 # echo mode: repeats what it heard, no LLM
 python -m voice.cli --llm           # full assistant
 python -m voice.cli --llm --profile battery
 python -m voice.cli --text                # type instead of speaking (no microphone, nothing played)
+python -m voice.cli --llm --wake          # answer only after "Hey Halcyon"
 python -m voice.cli --devices       # list audio devices; then --input N --output M
 ```
 
@@ -230,6 +231,29 @@ Without the hint the name came out as "calcium", "Hal John", "Falcan" or "PayPal
 
 This is small (six sentences, one synthetic voice, so treat the totals as indicative) but it settles a design question: **a wake word cannot rely on finding the name in the recogniser's text.** Even with the hint it is missed about one time in six, and a wake word that the owner has to repeat is worse than none. The planned wake word will use a dedicated detector for the audio pattern, and the hint stays for the name inside normal requests.
 
+*Later (16 December 2026):* the misses above were the bare "Halcyon,", not "Hey Halcyon", which the next section measures.
+
+## Answering only after "Hey Halcyon"
+
+A setting, off by default (`voice/wake.py`; Settings > Microphone, or `--wake`). While Halcyon sleeps, the first 3 seconds of each utterance are transcribed and the call is looked for in the text, by likeness, because Whisper has no fixed spelling for the name. Without the call, the speech is dropped: not shown, not saved, not given to the language model, which is not woken either. For 8 seconds after a reply no call is needed. "Hey Halcyon" by itself is answered with "Efendim?" or "Yes?", and the next sentence is the request.
+
+**Why not a wake-word model.** openWakeWord's ready models do not include the name and are non-commercial ([LICENSES.md](LICENSES.md)). Training one takes hours and many gigabytes of audio, and its result would carry the terms of that audio. This needs no download.
+
+**Measured** on GitHub's runner with `python -m bench.wake_eval`: 14 calls and 14 other sentences, half Turkish, one synthetic voice per language, in the conditions of the table further up (far: reverberation and noise at 10 dB; noisy: 3 dB).
+
+| Calls heard | Clean | Far | Noisy |
+|---|---|---|---|
+| Whisper small, Turkish | 6 / 7 | 1 / 7 | 0 / 7 |
+| Whisper small, English | 7 / 7 | 7 / 7 | 5 / 7 |
+| Whisper large-v3-turbo, Turkish | 7 / 7 | 3 / 7 | 1 / 7 |
+| Whisper large-v3-turbo, English | 7 / 7 | 6 / 7 | 6 / 7 |
+
+Other speech woke it 0 times in 84, including "Hey Hasan", "Hey Alison" and "Halcyon diye bir program yapıyorum".
+
+So it works close to the microphone, and **in Turkish it does not work from across a room**. In most of those misses the rest of the sentence was not understood either, so a better detector alone would wake Halcyon for a request it cannot follow. The likeness threshold was not tuned on these few sentences.
+
+**Not measured yet:** a real voice, the delay on the graphics card, and what transcribing a talkative room costs in heat and battery.
+
 ## Choosing models for the GPU
 
 ### Measured memory use
@@ -347,6 +371,7 @@ This also explains an early benchmark that reported a near-identical ~3.7 s on e
 | `voice/stt.py` | faster-whisper wrapper, device and model resolution |
 | `voice/tts.py` | Piper wrapper, sentence splitter, speech text cleaning |
 | `voice/pipeline.py` | Turn state machine: listen → transcribe → generate → speak |
+| `voice/wake.py` | Finds "Hey Halcyon" in a transcript |
 | `voice/models.py` | Downloads and validates Piper voices |
 | `voice/cli.py` | Terminal front end |
 | `core/hardware.py` | GPU, VRAM, battery and CPU detection |
@@ -361,7 +386,7 @@ This also explains an early benchmark that reported a near-identical ~3.7 s on e
 ## Not done yet
 
 - Saying "I didn't catch that" — speech that cannot be understood is currently dropped silently
-- Wake word ("Hey Halcyon")
+- "Hey Halcyon" from across a room, in Turkish above all
 - Echo cancellation (headphones are required for now)
 - The desktop UI (`gui.py`) still uses the original pipeline
 - Speaker identification

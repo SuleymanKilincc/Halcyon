@@ -152,7 +152,7 @@ pip install -r requirements-test.txt
 pytest
 ```
 
-1031 tests, about a minute, and **no microphone, GPU or Ollama server required**: the hardware and the model server are replaced by fakes, so what gets tested is the project's own logic — sentence splitting, profile selection, the VRAM planner (including what it would choose for cards from 4 to 32 GB), the spill-and-step-down loop, the end-of-speech state machine, the tool-calling loop and conversation memory, and the mode rules and switching conversation. They run on every push on Ubuntu and Windows via GitHub Actions.
+1061 tests, about a minute, and **no microphone, GPU or Ollama server required**: the hardware and the model server are replaced by fakes, so what gets tested is the project's own logic — sentence splitting, profile selection, the VRAM planner (including what it would choose for cards from 4 to 32 GB), the spill-and-step-down loop, the end-of-speech state machine, the tool-calling loop and conversation memory, and the mode rules and switching conversation. They run on every push on Ubuntu and Windows via GitHub Actions.
 
 The tests were checked by deliberately breaking the code: a one-character change to a threshold, and reverting a past bug fix, each turned exactly the right test red.
 
@@ -192,7 +192,7 @@ Stated plainly, because they matter if you try it:
 Ordered by what unlocks the most next. Nothing here is promised for a date; items move up when the one before them is measured and tested. Where this is going as a product (the market, who would pay, licences to sort out first) is in [docs/PRODUCT.md](docs/PRODUCT.md).
 
 **Next**
-- [ ] **Wake word** ("Hey Halcyon") so it only listens when addressed. Removes the accidental replies to side conversations and to speech-model phantoms. Needs a dedicated audio detector: the recogniser writes the name correctly only 10 times in 12, even with a hint ([measured](docs/VOICE.md#can-the-recogniser-write-the-name)).
+- [ ] **Wake word** ("Hey Halcyon") so it only listens when addressed. A setting does this close to the microphone; hearing the call from across a room, in Turkish above all, is still to do ([measured](docs/VOICE.md#answering-only-after-hey-halcyon)).
 - [ ] **Spoken confirmation layer + audit log.** Done in the window for the file tools: a card asks before a file is written or deleted, and `audit.jsonl` records each question, answer and result ([docs/UI.md](docs/UI.md#asking-before-a-change)). A spoken turn reads the question out and takes a spoken yes. Commands and downloads run after a click, never on a spoken yes; archives are extracted after a yes like a file change. Still to come: driving a browser.
 - [ ] **Long scenarios and more machines.** Deep mode and its two packs exist and are measured on one machine ([docs/MODES.md](docs/MODES.md)); a story that runs for hours needs a persistent world file kept outside the chat context, the packs for smaller and larger machines are estimates until someone runs them, and spoken code needs a screen channel so it can be shown while the voice describes it.
 - [ ] **Faster tool turns.** Tool-using replies currently take 3-4.5 s to first audio; speaking a short acknowledgement while the tool runs hides most of it.

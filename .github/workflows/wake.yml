@@ -1,5 +1,5 @@
 # Measures how well "Hey Halcyon" is heard (bench/wake_eval.py), when the code that listens for it
-# changes or by hand. Not a test: it reports numbers, with Whisper and the voices downloaded (2.5 GB).
+# changes or by hand. Not a test: it reports numbers, with Whisper and the voices downloaded (0.6 GB).
 name: wake word
 
 on:
@@ -25,4 +25,4 @@ jobs:
         run: pip install "faster-whisper>=1.2.0" "piper-tts>=1.8.0" "numpy>=1.26,<2"
 
       - name: Measure
-        run: python -m bench.wake_eval --model small --model large-v3-turbo
+        run: python -m bench.wake_eval --model small      # large-v3-turbo takes half an hour here
