@@ -68,6 +68,8 @@
       "settings.folder": "Show the folder", "settings.deleteAll": "Delete all chats",
       "settings.deleteSure": "Delete them all? Click again", "settings.deleted": "All chats were deleted.",
       "settings.count": "{n} chats, kept only on this computer.", "settings.model": "Model",
+      "settings.mic": "Microphone", "wake.label": "Answer only after “Hey Halcyon”", "status.asleep": "Say “Hey Halcyon”",
+      "wake.note": "The microphone can then stay on while you talk to others. Speech is still written down on this computer to look for the call; whatever does not start with it is dropped, not shown or saved. Speak close to the microphone: from across the room the call is often missed.",
       "settings.keys": "Keyboard", "settings.version": "Halcyon {v} · MIT license · runs fully on this computer", "settings.releases": "New versions",
       "key.send": "Send", "key.newline": "New line", "key.new": "New chat", "key.search": "Search chats",
       "key.stop": "Stop the reply", "key.rename": "Rename the chat (in the list)", "key.settings": "Settings",
@@ -154,6 +156,8 @@
       "settings.folder": "Klasörü göster", "settings.deleteAll": "Tüm sohbetleri sil",
       "settings.deleteSure": "Hepsi silinsin mi? Tekrar tıkla", "settings.deleted": "Tüm sohbetler silindi.",
       "settings.count": "{n} sohbet, yalnızca bu bilgisayarda saklanıyor.", "settings.model": "Model",
+      "settings.mic": "Mikrofon", "wake.label": "Yalnızca “Hey Halcyon” deyince cevap ver", "status.asleep": "“Hey Halcyon” de",
+      "wake.note": "Böylece başkalarıyla konuşurken mikrofon açık kalabilir. Seslenmeyi bulmak için konuşmalar bu bilgisayarda yine yazıya çevrilir; seslenmeyle başlamayanlar atılır, gösterilmez ve kaydedilmez. Mikrofona yakın konuş: uzaktan seslenmeyi çoğu zaman duymaz.",
       "settings.keys": "Klavye", "settings.version": "Halcyon {v} · MIT lisansı · tamamen bu bilgisayarda çalışır", "settings.releases": "Yeni sürümler",
       "key.send": "Gönder", "key.newline": "Yeni satır", "key.new": "Yeni sohbet", "key.search": "Sohbetlerde ara",
       "key.stop": "Cevabı durdur", "key.rename": "Sohbeti yeniden adlandır (listede)", "key.settings": "Ayarlar",
@@ -219,6 +223,8 @@
   let modeKey = "general";
   let modeTo = "";          // the mode being entered, while its model loads
   let micOn = false;        // what the session says, not what was last clicked
+  let wakeWord = storedGet("halcyon.wake") === "on";    // answer only after "Hey Halcyon"
+  let awake = true;         // with it on: false while only the call is listened for
   let micPending = false;   // a microphone request is on its way
   let sending = false;      // a message is on its way
   let typing = false;       // a typed reply is being written (the send button is the stop button)
@@ -257,6 +263,7 @@
     lang = b.dataset.lang;
     storedSet("halcyon.lang", lang);
     applyLanguage();
+    call("set_wake_word", wakeWord, lang);
   }));
 
   // ------------------------------------------------- text: safe, lightly formatted
@@ -483,8 +490,9 @@
   function setState(next, detail) {
     state = next;
     stateDetail = detail || "";
-    status.dataset.state = next;
-    statusLabel.textContent = detail && next === "loading" ? `${t("status.loading")}…` : t(`status.${next}`);
+    const asleep = next === "listening" && micOn && !awake;
+    status.dataset.state = asleep ? "asleep" : next;
+    statusLabel.textContent = asleep ? t("status.asleep") : detail && next === "loading" ? `${t("status.loading")}…` : t(`status.${next}`);
     status.title = detail || "";
     updateControls();
   }
@@ -1089,7 +1097,12 @@
       case "mic":
         micOn = !!event.on;
         micPending = false;
+        awake = true;
         updateControls();
+        break;
+      case "awake":
+        awake = !!event.awake;
+        setState(state, stateDetail);
         break;
       case "assistant_done":
         if (frame) { cancelAnimationFrame(frame); flush(); }
@@ -1318,6 +1331,7 @@
     const want = !micOn;
     if (!live()) {
       receive({ type: "mic", on: want });
+      if (want && wakeWord) receive({ type: "awake", awake: false });
       receive({ type: "state", state: want ? "listening" : "ready" });
       return;
     }
@@ -1377,6 +1391,7 @@
       note.append(document.createElement("br"), path);
     }
     $("open-folder").hidden = !folder || !live();
+    $("wake-word").checked = wakeWord;
     deleteAll.hidden = !historyOn || !chats.length;
     deleteArmed = false;
     deleteAll.textContent = t("settings.deleteAll");
@@ -1398,6 +1413,12 @@
   }
 
   // What is remembered. Asked for each time: the assistant can add to it during a chat.
+  $("wake-word").addEventListener("change", () => {
+    wakeWord = $("wake-word").checked;
+    storedSet("halcyon.wake", wakeWord ? "on" : "off");
+    call("set_wake_word", wakeWord, lang);
+  });
+
   const forgetAll = $("forget-all");
   let forgetArmed = false;
 
@@ -1517,6 +1538,7 @@
       return true;
     },
     open_data_folder: () => false,
+    set_wake_word: (on) => { if (micOn) receive({ type: "awake", awake: !on }); return true; },
     facts: () => demoStore.facts,
     add_fact: (text) => {
       if (demoStore.facts.some((f) => f.text === text)) return { ok: false, reason: "known" };
@@ -1662,7 +1684,7 @@
     }
     if (settings.demo) demoMode = true;
     windowSettings = settings;
-    if (live()) api().ready(); else demo();
+    if (live()) { call("set_wake_word", wakeWord, lang); api().ready(); } else demo();
   }
   window.addEventListener("pywebviewready", begin);
   // The window is Edge WebView2, which gives every page window.chrome.webview; a browser does not,

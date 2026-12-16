@@ -1,0 +1,28 @@
+# Measures how well "Hey Halcyon" is heard (bench/wake_eval.py), when the code that listens for it
+# changes or by hand. Not a test: it reports numbers, with Whisper and the voices downloaded (0.6 GB).
+name: wake word
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["voice/wake.py", "bench/wake_eval.py", ".github/workflows/wake.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"
+
+      - name: Install the speech packages
+        run: pip install "faster-whisper>=1.2.0" "piper-tts>=1.8.0" "numpy>=1.26,<2"
+
+      - name: Measure
+        run: python -m bench.wake_eval --model small      # large-v3-turbo takes half an hour here

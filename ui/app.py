@@ -88,6 +88,10 @@ class Bridge:
             return False
         return self._session.mic_on() if on else self._session.mic_off()
 
+    def set_wake_word(self, on: bool, language: str = "") -> bool:
+        """Answer speech only after "Hey Halcyon". Never turns the microphone on."""
+        return self._session.set_wake_word(on is True, str(language)) if self._session else False
+
     def answer(self, number: int, yes: bool) -> bool:
         """The user's answer to a question about a change (core/approval.py)."""
         return bool(self._session and self._session.answer(number, yes is True))

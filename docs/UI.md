@@ -130,6 +130,7 @@ Halcyon keeps the facts you ask it to keep, and knows them in every chat (`core/
 ## Rules it keeps
 
 - **The microphone opens only when you press its button.** Nothing else in the window or the session opens it.
+- **It can wait to be called.** With "Answer only after 'Hey Halcyon'" in the settings, speech that does not begin with the call is dropped: not shown, saved or answered. It needs you close to the microphone ([VOICE.md](VOICE.md#answering-only-after-hey-halcyon)).
 - **One conversation at a time.** While a reply is being written, or while the microphone is on, the message box is off. Otherwise the voice loop and a typed message would use the model at once.
 - **The model is chosen for typing first.** With about 6.7 GB free, the window runs the 9B model and, when the microphone is pressed, the small Whisper (or the large one when it fits at that moment); the meta line under the message box names it. The measurements behind this are in docs/VOICE.md, "The window plans for typing first".
 - **Typed messages get the typed setup and spoken ones the spoken setup.**

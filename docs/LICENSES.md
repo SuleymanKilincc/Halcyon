@@ -27,8 +27,8 @@ All direct dependencies in `requirements.txt` are MIT, BSD or Apache-2.0 except 
 | `bge-m3` | MIT | Planned memory search (alternative) | See [MEMORY.md](MEMORY.md) |
 | Piper voice `tr_TR-dfki-medium` | **CC BY-NC-SA 4.0** | Turkish voice | Non-commercial; adaptations must be shared alike. |
 | Piper voice `en_US-ryan-medium` | **CC BY-NC-SA 4.0** | English voice | Non-commercial; adaptations must be shared alike. |
-| openWakeWord (code) | Apache-2.0 | Planned wake word | |
-| openWakeWord pre-trained models | **CC BY-NC-SA 4.0** | Planned wake word | Its authors say this is because some training data has restrictive licenses. The license of a model *you* train is not stated by the project. |
+| openWakeWord (code) | Apache-2.0 | Not used (considered for the wake word) | |
+| openWakeWord pre-trained models | **CC BY-NC-SA 4.0** | Not used (considered for the wake word) | Its authors say this is because some training data has restrictive licenses. The license of a model *you* train is not stated by the project. |
 
 ## What this means in practice
 
@@ -36,7 +36,6 @@ All direct dependencies in `requirements.txt` are MIT, BSD or Apache-2.0 except 
 - **A commercial product would need these replaced or relicensed:**
   - *Voices.* Piper's catalogue has exactly one Turkish voice, and it is non-commercial, so there is currently no permissively licensed Turkish voice in Piper. For English, `en_US-libritts_r-medium` lists CC BY 4.0 (whether the voice it was fine-tuned from adds terms was not checked). Another engine would be needed for Turkish: Chatterbox Multilingual (MIT, lists Turkish) is the candidate to evaluate, but it is much heavier than Piper.
   - *Piper's engine,* because of the GPL, or a decision to keep Halcyon's distributed form GPL-compatible.
-  - *The wake word,* by training a model on data whose terms are clear.
 - **Not used because of its license:** XTTS-v2 (a more natural voice) is under the Coqui Public Model License, which allows non-commercial use only, covers its outputs, and has no commercial license on offer because the company has closed.
 
 ## Sources

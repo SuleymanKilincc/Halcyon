@@ -20,7 +20,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum, auto
 from typing import TYPE_CHECKING
 
@@ -31,6 +31,7 @@ from voice.settings import DEFAULT, VoiceSettings
 from voice.stt import Transcriber, Transcript
 from voice.tts import SentenceStreamer, Synthesizer, is_closing_offer
 from voice.vad import BargeInDetector, SpeechDetector, VADEvent
+from voice.wake import after_call
 
 if TYPE_CHECKING:
     # Only for type annotations. The audio module loads PortAudio at import
@@ -97,6 +98,7 @@ class VoiceEvents:
     on_response_delta: Callable[[str], None] | None = None
     on_response_done: Callable[[str], None] | None = None
     on_barge_in: Callable[[], None] | None = None
+    on_awake: Callable[[bool], None] | None = None     # with wake_word: listening for the call, or for anything
     on_timings: Callable[[TurnTimings], None] | None = None
     on_error: Callable[[Exception], None] | None = None
 
@@ -108,6 +110,13 @@ class VoiceEvents:
             callback(*args)
         except Exception:  # noqa: BLE001 - a broken UI callback must not kill the loop
             pass
+
+
+# With wake_word on: how much of an utterance is transcribed to look for the call, and how long
+# after a reply (or a bare "Hey Halcyon") the next sentence needs no call.
+CALL_SECONDS = 3.0
+FOLLOW_UP_SECONDS = 8.0
+CALLED = {"tr": "Efendim?", "en": "Yes?"}      # said when it is called and nothing else
 
 
 class VoiceLoop:
@@ -135,6 +144,14 @@ class VoiceLoop:
         self.last_timings: TurnTimings | None = None
         self._mic: MicStream | None = None
         self._language = self.settings.tts.default_language
+
+        # Answer only after "Hey Halcyon" (voice/wake.py). May be changed while the loop runs.
+        self.wake_word = False
+        self.called_in: str | None = None     # the language of "Efendim?"; None: that of the last turn
+        self._awake_until = 0.0
+        self._told_awake: bool | None = None
+        self._heard_awake = True              # the utterance being spoken began while awake
+        self._in_speech = False
 
     # ------------------------------------------------------------------ setup
 
@@ -175,12 +192,64 @@ class VoiceLoop:
                 if self.state is not State.LISTENING:
                     continue
 
-                event, utterance = self.detector.push(frame)
-                if event is VADEvent.SPEECH_START:
-                    self.events.emit("on_speech_start")
-                elif event is VADEvent.SPEECH_END and utterance is not None:
-                    self._handle_turn(utterance.audio, mic)
-                    self._set_state(State.LISTENING)
+                self._hear(frame, mic)
+
+    def _awake(self) -> bool:
+        return not self.wake_word or time.monotonic() < self._awake_until
+
+    def _stay_awake(self) -> None:
+        self._awake_until = time.monotonic() + FOLLOW_UP_SECONDS
+
+    def _hear(self, frame: np.ndarray, mic: MicStream) -> None:
+        """One frame while listening: a whole utterance becomes a turn, or is let go while asleep."""
+        awake = self._awake()
+        if awake != self._told_awake and not self._in_speech:      # not "asleep" under a sentence that counts
+            self._told_awake = awake
+            self.events.emit("on_awake", awake)
+        event, utterance = self.detector.push(frame)
+        if event is VADEvent.SPEECH_START:
+            # Decided where the sentence began: one that outlasts the follow-up time still counts.
+            self._heard_awake, self._in_speech = awake, True
+            if awake:
+                self.events.emit("on_speech_start")
+        elif event is VADEvent.SPEECH_END:
+            self._in_speech = False
+            if utterance is None:
+                return
+            if self._heard_awake or not self.wake_word:
+                self._handle_turn(utterance.audio, mic)
+            else:
+                self._listen_for_call(utterance.audio, mic)
+            self._set_state(State.LISTENING)
+
+    def _listen_for_call(self, audio: np.ndarray, mic: MicStream) -> None:
+        """
+        Asleep: answer only if this began with "Hey Halcyon". Anything else goes no further than
+        here: it is not shown, saved, or given to the language model, which is not woken either.
+        """
+        from voice.settings import SAMPLE_RATE
+
+        head = audio[:int(CALL_SECONDS * SAMPLE_RATE)]
+        try:
+            heard = self.transcriber.transcribe(head)
+            request = after_call(heard.text)
+            if request is None:
+                return
+            self.events.emit("on_speech_start")       # the model can wake while the rest is written down
+            if len(audio) > len(head):
+                heard = self.transcriber.transcribe(audio)
+                again = after_call(heard.text)
+                request = heard.text if again is None else again
+        except Exception as exc:  # noqa: BLE001
+            self.events.emit("on_error", exc)
+            return
+        if request:
+            self._handle_turn(audio, mic, replace(heard, text=request))
+            return
+        self._interrupted.clear()
+        self.say(CALLED.get(self.called_in or self._language, CALLED["en"]))
+        self.detector.reset()
+        self._stay_awake()
 
     def stop(self) -> None:
         self._stop.set()
@@ -196,13 +265,15 @@ class VoiceLoop:
 
     # ------------------------------------------------------------------- turn
 
-    def _handle_turn(self, audio: np.ndarray, mic: MicStream) -> None:
+    def _handle_turn(self, audio: np.ndarray, mic: MicStream, transcript: Transcript | None = None) -> None:
+        """Answer one utterance. `transcript` when it has been written down already (a call)."""
         timings = TurnTimings(speech_end=time.perf_counter())
         self._interrupted.clear()
 
         self._set_state(State.TRANSCRIBING)
         try:
-            transcript = self.transcriber.transcribe(audio)
+            if transcript is None:
+                transcript = self.transcriber.transcribe(audio)
         except Exception as exc:  # noqa: BLE001
             self.events.emit("on_error", exc)
             return
@@ -269,6 +340,7 @@ class VoiceLoop:
         self._set_state(State.LISTENING)
         self.barge_in.reset()
         self.detector.reset()
+        self._stay_awake()
         # Anything the microphone captured while Halcyon was talking is either
         # Halcyon itself or barge-in audio that has already been handled. Either
         # way it must not be transcribed as the next user turn.

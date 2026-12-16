@@ -167,6 +167,7 @@ def main() -> int:
     parser.add_argument("--input", default=None, help="input device index or name")
     parser.add_argument("--output", default=None, help="output device index or name")
     parser.add_argument("--no-barge-in", action="store_true", help="disable interruption")
+    parser.add_argument("--wake", action="store_true", help="answer only after 'Hey Halcyon'")
     parser.add_argument("--no-tools", action="store_true", help="disable tool calling")
     parser.add_argument("--no-modes", action="store_true",
                         help="never offer to switch to deep or research mode (see docs/MODES.md)")
@@ -287,6 +288,7 @@ def main() -> int:
     )
 
     loop = VoiceLoop(handler, settings, events)
+    loop.wake_word = args.wake
     print("Loading models...")
     loop.prepare()
     print(f"STT : {loop.transcriber.describe()}")
