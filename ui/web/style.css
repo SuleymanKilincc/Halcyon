@@ -158,6 +158,8 @@ body.side-hidden .sidebar { margin-left: calc(-1 * var(--side-width) - 1px); }
 .settings-actions button:hover { border-color: var(--accent); }
 .settings-actions button.danger { color: #f3c3bd; }
 .settings-actions button.danger:hover { border-color: var(--danger); }
+.switch { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 13px; cursor: pointer; }
+.switch input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .facts { list-style: none; margin: 0 0 8px; padding: 0; max-height: 190px; overflow-y: auto; }
 .facts li { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 13px; border-bottom: 1px solid var(--line); }
 .facts li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }

@@ -16,6 +16,7 @@ come back. Every event is a small dict that becomes JSON for the page:
     {"type": "info", "model": "...", "hardware": "...", "mode": "general"}   (also after either changes)
     {"type": "mode_failed", "mode": "deep"}   (it could not be entered; the mode before it stays)
     {"type": "mic", "on": true | false}       (the microphone really is on or off now)
+    {"type": "awake", "awake": true | false}  (false: only "Hey Halcyon" is listened for)
     {"type": "error", "message": "..."}
     {"type": "start_failed", "reason": "ollama_missing" | "ollama_silent" | "model_missing" | "other",
                              "detail": "...", "model": "..."}   (nothing works until retry() does)
@@ -155,6 +156,7 @@ class Session:
         self._loading = False          # the assistant is being built
         self._busy = False             # a typed reply owns the model
         self._voice = None             # the running voice loop, which owns the model while it runs
+        self._wake_word = (False, None) # answer only after "Hey Halcyon", and the window's language
         self._mic_starting = False     # a voice loop is being built (owns the model already)
         self._voice_thread: threading.Thread | None = None
 
@@ -422,6 +424,7 @@ class Session:
             on_user=user,
             on_response_delta=lambda delta: self.emit({"type": "delta", "text": delta}),
             on_response_done=done,
+            on_awake=lambda awake: self.emit({"type": "awake", "awake": awake}),
             on_barge_in=lambda: self.emit({"type": "assistant_done", "status": "interrupted"}),
             on_error=lambda exc: self.emit({"type": "error", "message": str(exc)}),
         )
@@ -435,6 +438,7 @@ class Session:
             return False
         with self._lock:
             self._voice, self._mic_starting = loop, False
+            loop.wake_word, loop.called_in = self._wake_word
         self.emit({"type": "mic", "on": True})
         if "speech" in assistant.describe:       # which Whisper the microphone got, for the page
             self._tell_info()
@@ -461,6 +465,14 @@ class Session:
             # in its microphone-on state with the message box off (found in review).
             self.emit({"type": "mic", "on": False})
             self.emit({"type": "state", "state": "ready"})
+
+    def set_wake_word(self, on: bool, language: str = "") -> bool:
+        """Answer speech only after "Hey Halcyon" (voice/wake.py): from now on, and whenever the microphone is on."""
+        with self._lock:
+            self._wake_word = (bool(on), language if language in ("tr", "en") else None)
+            if self._voice is not None:
+                self._voice.wake_word, self._voice.called_in = self._wake_word
+        return True
 
     def mic_off(self) -> bool:
         with self._lock:
