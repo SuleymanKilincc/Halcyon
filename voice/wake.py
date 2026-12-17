@@ -21,8 +21,8 @@ from difflib import SequenceMatcher
 GREETINGS = frozenset({"hey", "hei", "hay", "ey", "hi", "ok", "okay", "okey", "merhaba", "selam"})
 NAMES = ("halcyon", "halsiyon", "helsiyon", "halsion")
 LIKENESS = 0.8
-# What Whisper is told to expect while Halcyon sleeps. With the usual words (voice/settings.py) it
-# wrote a Turkish call as "Hey hot job" or "Hey Hal, John" and missed most of them (docs/VOICE.md).
+# What Whisper is told to expect while Halcyon sleeps in a Turkish window. With the usual words
+# (voice/settings.py) it wrote a Turkish call as "Hey hot job" or "Hey Hal, John" (docs/VOICE.md).
 HINT = "Hey Halcyon"
 
 _WORD = re.compile(r"[^\W\d_]+")

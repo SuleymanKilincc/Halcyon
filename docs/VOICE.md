@@ -239,20 +239,26 @@ A setting, off by default (`voice/wake.py`; Settings > Microphone, or `--wake`).
 
 **Why not a wake-word model.** openWakeWord's ready models do not include the name and are non-commercial ([LICENSES.md](LICENSES.md)). Training one takes hours and many gigabytes of audio, and its result would carry the terms of that audio. This needs no download.
 
-**Measured** on GitHub's runner with `python -m bench.wake_eval`: 14 calls and 14 other sentences, half Turkish, one synthetic voice per language, in the conditions of the table further up (far: reverberation and noise at 10 dB; noisy: 3 dB).
+**The hint decides it in Turkish.** With the usual hint, Whisper wrote many Turkish calls as other words ("Hey hot job", "Hey Hal, John"). In a Turkish window it is now told to expect "Hey Halcyon" while it sleeps. An English window keeps the usual hint, because English calls were mostly heard already.
+
+**Measured** on 17 December 2026 on the RTX 4060 with `python -m bench.wake_eval --rounds 3`, before (`--old-hint`) and after. The sentences are not the ones the hint was chosen on. There is one synthetic voice per language, and the Turkish one says the name both as "Halcyon" and as "Halsiyon". Conditions are those of the table further up (far: reverberation and noise at 10 dB; noisy: 3 dB).
 
 | Calls heard | Clean | Far | Noisy |
 |---|---|---|---|
-| Whisper small, Turkish | 6 / 7 | 1 / 7 | 0 / 7 |
-| Whisper small, English | 7 / 7 | 7 / 7 | 5 / 7 |
-| Whisper large-v3-turbo, Turkish | 7 / 7 | 3 / 7 | 1 / 7 |
-| Whisper large-v3-turbo, English | 7 / 7 | 6 / 7 | 6 / 7 |
+| Whisper small, Turkish, before | 25 / 36 | 6 / 36 | 0 / 36 |
+| Whisper small, Turkish | 33 / 36 | 28 / 36 | 11 / 36 |
+| Whisper large-v3-turbo, Turkish, before | 31 / 36 | 7 / 36 | 1 / 36 |
+| Whisper large-v3-turbo, Turkish | 34 / 36 | 23 / 36 | 20 / 36 |
+| Whisper small, English | 18 / 18 | 17 / 18 | 15 / 18 |
+| Whisper large-v3-turbo, English | 18 / 18 | 13 / 18 | 7 / 18 |
 
-Other speech woke it 0 times in 84, including "Hey Hasan", "Hey Alison" and "Halcyon diye bir program yapıyorum".
+**The price is a call to somebody else.** With the hint, a Turkish call to a similar name ("Hey Halime", "Hey Hakan") woke it 2 times in 36 with small and 3 in 36 with large-v3-turbo; before, never. "Hey Allison" said in a Turkish window wakes large-v3-turbo about every second time. Ordinary speech never woke it, 0 times in 144 for each model.
 
-So it works close to the microphone, and **in Turkish it does not work from across a room**. In most of those misses the rest of the sentence was not understood either, so a better detector alone would wake Halcyon for a request it cannot follow. The likeness threshold was not tuned on these few sentences.
+One look takes 0.35 s with small and 0.48 s with large-v3-turbo on that card.
 
-**Not measured yet:** a real voice, the delay on the graphics card, and what transcribing a talkative room costs in heat and battery.
+So it works close to the microphone, often from across a quiet room, and not reliably in noise.
+
+**Not measured yet:** a real voice, and what transcribing a talkative room costs in heat and battery.
 
 ## Choosing models for the GPU
 
@@ -386,7 +392,7 @@ This also explains an early benchmark that reported a near-identical ~3.7 s on e
 ## Not done yet
 
 - Saying "I didn't catch that" — speech that cannot be understood is currently dropped silently
-- "Hey Halcyon" from across a room, in Turkish above all
+- "Hey Halcyon" in a noisy room
 - Echo cancellation (headphones are required for now)
 - The desktop UI (`gui.py`) still uses the original pipeline
 - Speaker identification

@@ -81,10 +81,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", action="append", help="Whisper model; may be given more than once")
     parser.add_argument("--rounds", type=int, default=1, help="how often each sentence is synthesised")
-    parser.add_argument("--old-hint", action="store_true", help="expect the usual words instead of the call")
+    parser.add_argument("--old-hint", action="store_true", help="expect the usual words in Turkish too")
     options = parser.parse_args()
     models = options.model or ["small"]
-    hint = None if options.old_hint else HINT
     synth = Synthesizer()
     clips = []
     for group, sentences in GROUPS:
@@ -103,6 +102,7 @@ def main() -> int:
         right, total, spent = {}, {}, 0.0
         for group, condition, text, audio in clips:
             called = group.startswith("called")
+            hint = HINT if group.endswith("tr") and not options.old_hint else None      # as voice/pipeline.py does
             started = time.perf_counter()
             heard = transcriber.transcribe(audio, hint=hint).text
             spent += time.perf_counter() - started

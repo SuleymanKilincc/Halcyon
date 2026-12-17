@@ -117,6 +117,12 @@ def test_a_call_is_answered_without_the_call_in_it(loop):
     assert loop.hints == [HINT, None]                 # told to expect the call only while asleep
 
 
+def test_in_an_english_window_the_usual_words_are_expected(loop):
+    loop.wake_word, loop.called_in = True, "en"
+    loop.hear("Hey Halcyon, what time is it?")
+    assert loop.hints == [None] and users(loop) == ["what time is it?"]
+
+
 def test_after_a_reply_the_next_sentence_needs_no_call_for_a_while(loop):
     loop.wake_word = True
     loop.hear("Hey Halcyon, saat kaç?")
