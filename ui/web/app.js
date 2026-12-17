@@ -49,6 +49,7 @@
       "project.pick": "Choose", "project.unpick": "Remove", "project.nofolder": "No folder",
       "project.folder.note": "Halcyon reads files here by name, runs commands here and saves downloads here. It still asks before it changes anything.",
       "project.instructions": "Instructions", "project.instructions.hint": "For example: Answer briefly. The code is Python 3.10.",
+      "project.move": "Move to a project", "project.moveTo": "Move to",
       "project.save": "Save", "project.delete": "Delete the project", "project.deleteSure": "Delete it? Its chats and files stay. Click again",
       "project.hint": "Ask about a file by its name, or type below to start.", "project.hint.plain": "Your instructions apply to every chat here.",
       "project.bad.name": "Give the project a name.", "project.bad.folder": "That folder is not there any more. Choose another.",
@@ -69,7 +70,7 @@
       "settings.deleteSure": "Delete them all? Click again", "settings.deleted": "All chats were deleted.",
       "settings.count": "{n} chats, kept only on this computer.", "settings.model": "Model",
       "settings.mic": "Microphone", "wake.label": "Answer only after “Hey Halcyon”", "status.asleep": "Say “Hey Halcyon”",
-      "wake.note": "The microphone can then stay on while you talk to others. Speech is still written down on this computer to look for the call; whatever does not start with it is dropped, not shown or saved. Speak close to the microphone: from across the room the call is often missed.",
+      "wake.note": "The microphone can then stay on while you talk to others. Speech is still written down on this computer to look for the call; whatever does not start with it is dropped, not shown or saved. Speak close to the microphone: from across the room or in noise the call can be missed.",
       "settings.keys": "Keyboard", "settings.version": "Halcyon {v} · MIT license · runs fully on this computer", "settings.releases": "New versions",
       "key.send": "Send", "key.newline": "New line", "key.new": "New chat", "key.search": "Search chats",
       "key.stop": "Stop the reply", "key.rename": "Rename the chat (in the list)", "key.settings": "Settings",
@@ -137,6 +138,7 @@
       "project.pick": "Seç", "project.unpick": "Kaldır", "project.nofolder": "Klasör yok",
       "project.folder.note": "Halcyon buradaki dosyaları adıyla okur, komutları burada çalıştırır, indirdiklerini buraya kaydeder. Bir şeyi değiştirmeden önce yine sorar.",
       "project.instructions": "Talimatlar", "project.instructions.hint": "Örneğin: Kısa cevap ver. Kod Python 3.10.",
+      "project.move": "Projeye taşı", "project.moveTo": "Şuraya taşı",
       "project.save": "Kaydet", "project.delete": "Projeyi sil", "project.deleteSure": "Silinsin mi? Sohbetler ve dosyalar kalır. Tekrar tıkla",
       "project.hint": "Bir dosyayı adıyla sor ya da aşağıya yazarak başla.", "project.hint.plain": "Talimatların buradaki her sohbette geçerli.",
       "project.bad.name": "Projeye bir ad ver.", "project.bad.folder": "O klasör artık yerinde değil. Başka bir klasör seç.",
@@ -157,7 +159,7 @@
       "settings.deleteSure": "Hepsi silinsin mi? Tekrar tıkla", "settings.deleted": "Tüm sohbetler silindi.",
       "settings.count": "{n} sohbet, yalnızca bu bilgisayarda saklanıyor.", "settings.model": "Model",
       "settings.mic": "Mikrofon", "wake.label": "Yalnızca “Hey Halcyon” deyince cevap ver", "status.asleep": "“Hey Halcyon” de",
-      "wake.note": "Böylece başkalarıyla konuşurken mikrofon açık kalabilir. Seslenmeyi bulmak için konuşmalar bu bilgisayarda yine yazıya çevrilir; seslenmeyle başlamayanlar atılır, gösterilmez ve kaydedilmez. Mikrofona yakın konuş: uzaktan seslenmeyi çoğu zaman duymaz.",
+      "wake.note": "Böylece başkalarıyla konuşurken mikrofon açık kalabilir. Seslenmeyi bulmak için konuşmalar bu bilgisayarda yine yazıya çevrilir; seslenmeyle başlamayanlar atılır, gösterilmez ve kaydedilmez. Mikrofona yakın konuş: uzaktan ya da gürültüde seslenmeyi kaçırabilir.",
       "settings.keys": "Klavye", "settings.version": "Halcyon {v} · MIT lisansı · tamamen bu bilgisayarda çalışır", "settings.releases": "Yeni sürümler",
       "key.send": "Gönder", "key.newline": "Yeni satır", "key.new": "Yeni sohbet", "key.search": "Sohbetlerde ara",
       "key.stop": "Cevabı durdur", "key.rename": "Sohbeti yeniden adlandır (listede)", "key.settings": "Ayarlar",
@@ -236,6 +238,7 @@
   let projectId = null;     // the one on screen, which new chats go into; null for none
   let editing = null;       // the chat being renamed
   let draft = null;         // what has been typed into its name so far
+  let moving = null;        // the chat asking "which project?"
   let confirming = null;    // the chat asking "delete?"
   let historyOn = true;
   let found = null;         // search results, or null when not searching
@@ -685,6 +688,7 @@
     pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3l6 6-2 1-3 3 1 5-2 2-4-4-5 5-1-1 5-5-4-4 2-2 5 1 3-3 1-2Z"/></svg>',
     rename: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17.2V20h2.8l8.3-8.3-2.8-2.8L4 17.2Zm13.7-7.6a1 1 0 0 0 0-1.4l-1.9-1.9a1 1 0 0 0-1.4 0l-1.4 1.4 2.8 2.8 1.9-1.9Z"/></svg>',
     export: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4h2v8.2l3.3-3.3 1.4 1.4L12 16l-5.7-5.7 1.4-1.4 3.3 3.3V4ZM5 18h14v2H5v-2Z"/></svg>',
+    move: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h6l2 2h8a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm8 4v3H8v2h4v3l4-4-4-4Z"/></svg>',
     delete: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 2h4v2H4V5h4l1-2Zm-3 6h12l-1 12H7L6 9Zm4 2v8h2v-8h-2Zm4 0v8h2v-8h-2Z"/></svg>',
   };
 
@@ -814,6 +818,30 @@
       return item;
     }
 
+    if (moving === chat.id) {
+      item.classList.add("moving");
+      const list = element("span", "move-list");
+      list.setAttribute("role", "group");
+      list.setAttribute("aria-label", t("project.moveTo"));
+      const done = () => { moving = null; renderChats(); };
+      [{ id: null, name: t("project.none") }, ...projects].filter((p) => p.id !== (chat.project || null)).forEach((p) => {
+        const to = element("button", "", p.name);
+        to.type = "button";
+        to.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          if (!(await call("move_chat", chat.id, p.id))) addNote(t("busy.switch"));
+          done();
+          if (found) runSearch();
+        });
+        list.append(to);
+      });
+      item.addEventListener("click", (e) => { e.stopPropagation(); done(); });
+      item.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(); } });
+      item.append(list);
+      setTimeout(() => { if (list.firstElementChild) list.firstElementChild.focus(); }, 0);
+      return item;
+    }
+
     if (chat.pinned) {
       const mark = document.createElement("span");
       mark.innerHTML = ICONS.pin;
@@ -824,9 +852,10 @@
     actions.className = "chat-actions";
     actions.append(
       iconButton("pin", chat.pinned ? t("action.unpin") : t("action.pin"), () => call("pin_chat", chat.id, !chat.pinned)),
-      iconButton("rename", t("action.rename"), () => { editing = chat.id; draft = null; confirming = null; renderChats(); }),
+      iconButton("rename", t("action.rename"), () => { editing = chat.id; draft = null; confirming = moving = null; renderChats(); }),
       iconButton("export", t("action.export"), () => exportChat(chat.id)),
-      iconButton("delete", t("action.delete"), () => { confirming = chat.id; editing = null; renderChats(); }, "danger"),
+      ...(projects.length ? [iconButton("move", t("project.move"), () => { moving = chat.id; editing = confirming = null; renderChats(); })] : []),
+      iconButton("delete", t("action.delete"), () => { confirming = chat.id; editing = moving = null; renderChats(); }, "danger"),
     );
     item.appendChild(actions);
 
@@ -1515,6 +1544,12 @@
       } else Object.assign(demoStore.projects.find((p) => p.id === id), fields);
       receive({ type: "projects", projects: demoStore.projects, current: projectId });
       return { ok: true, id };
+    },
+    move_chat: (id, project) => {
+      demoStore.chats.find((c) => c.id === id).project = project;
+      receive({ type: "projects", projects: demoStore.projects, current: id === activeId ? project : projectId });
+      demoChats();
+      return true;
     },
     delete_project: (id) => {
       demoStore.projects = demoStore.projects.filter((p) => p.id !== id);

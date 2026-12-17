@@ -74,7 +74,7 @@ A project is a name, a folder and your own instructions, for the chats that belo
 
 - **The folder.** In a project's chat, a file named without a place is looked for in the project's folder, commands run there, and new files and downloads go there. Everything that changes something still asks on a card, which shows the full path.
 - **What the model is told** with every message: the project's name, its folder, up to 30 names at the top of it, and your instructions (at most 2000 characters). It is not given what the files say until it reads one, and a file's text is never treated as the project's instructions.
-- **Chats.** A new chat goes into the open project, and the list shows that project's chats. Search looks everywhere and marks a chat from another project with its name. Opening a chat opens its project.
+- **Chats.** A new chat goes into the open project, and the list shows that project's chats. Search looks everywhere and marks a chat from another project with its name. Opening a chat opens its project. The folder button on a chat moves it to another project or to none; if it is the chat on screen, the tools and the model follow it at once.
 - **Deleting a project** takes two clicks. Its chats stay, in no project, and nothing in its folder is touched.
 - **A folder that is gone** (moved, a drive taken out) is said. It is not made again, so nothing is written to an empty copy of it.
 - **While a reply is written** or the microphone is on, the open project cannot be changed, because the tools are working in its folder.
@@ -92,8 +92,6 @@ A project is a name, a folder and your own instructions, for the chats that belo
 | A question that has nothing to do with the project | 5 of 5 |
 
 **Known limit.** The test project's instruction ("end every reply with ...") was followed in 34 of 40 replies. It was skipped most often in short replies after a refused card (3 of 10) and in the English ones (2 of 5). Outside the project it was never followed (0 of 5).
-
-**Not there yet:** moving an existing chat into a project.
 
 ## What it remembers between chats
 
@@ -311,7 +309,7 @@ After a no, every reply in English and Turkish said the download or extraction w
 
 ## Checked
 
-**Tests.** Forty-six tests cover the session, the store and the bridge, `tests/test_memory.py` covers what is remembered, `tests/test_project.py` (22) covers projects, and `tests/test_approval.py` (75) covers asking before a change:
+**Tests.** Forty-six tests cover the session, the store and the bridge, `tests/test_memory.py` covers what is remembered, `tests/test_project.py` (24) covers projects, and `tests/test_approval.py` (75) covers asking before a change:
 
 - the events arrive in order, and only one reply is written at a time;
 - a model that fails to load or fails half way, and a store that fails, are reported without stopping the conversation;

@@ -99,6 +99,12 @@ body.side-hidden .sidebar { margin-left: calc(-1 * var(--side-width) - 1px); }
 .project-menu .new-project { color: var(--accent); }
 .chat-project { flex: none; max-width: 40%; padding: 0 7px; font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+.chat-item.moving { flex-wrap: wrap; cursor: default; background: var(--panel); }
+.chat-item.moving .chat-title { flex-basis: 100%; }
+.move-list { display: flex; flex-direction: column; gap: 2px; width: 100%; max-height: 180px; overflow-y: auto; }
+.move-list button { font: inherit; font-size: 12px; padding: 4px 8px; text-align: left; color: var(--accent); background: transparent; border: 0; border-radius: 6px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.move-list button:hover, .move-list button:focus-visible { background: var(--panel-2); outline: none; }
+
 .field { display: block; margin: 12px 0; font-size: 13px; }
 .field > span { display: block; margin-bottom: 5px; color: var(--muted); }
 .field small { display: block; margin-top: 5px; font-size: 12px; color: var(--muted); }

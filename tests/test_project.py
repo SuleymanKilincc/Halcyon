@@ -246,6 +246,34 @@ def test_the_project_stays_while_a_reply_is_written(store):
     assert not session.open_project(99)
 
 
+def test_a_chat_is_moved_and_the_one_on_screen_takes_the_tools_along(store, folder):
+    session, events, assistant = make(store)
+    number = session.save_project(None, "Robot", str(folder), "Be brief.")["id"]
+    session.open_project(None)
+    exchange(session, events)
+    here = session.chat_id
+    other = store.create("other")
+    assert session.move_chat(other, number) and session.project is None       # not the one on screen
+    assert {c["id"]: c["project"] for c in last(events, "chats")["chats"]} == {here: None, other: number}
+    assert session.move_chat(here, number) and session.chat_id == here
+    assert config.workspace_dir() == folder and "Be brief." in assistant.llm.project()
+    assert last(events, "projects")["current"] == number
+    assert session.move_chat(here, None) and config.workspace_dir() == config.WORKSPACE_DIR
+    assert not session.move_chat(here, 99) and not session.move_chat(99, number)
+    assert store.chat(here)["project"] is None
+
+
+def test_the_chat_being_answered_is_not_moved(store):
+    session, events, _ = make(store, handler=slow_answer)
+    number = store.save_project(None, "Robot", "", "")
+    other = store.create("other")
+    assert session.send_text("busy now")
+    wait_for(events, "chat")
+    assert not session.move_chat(session.chat_id, number) and session.move_chat(other, number)
+    wait_for(events, "assistant_done")
+    settle(session)
+
+
 def test_without_saved_chats_there_are_no_projects():
     bridge = Bridge()
     assert bridge.open_project(1) is False and bridge.delete_project(1) is False and bridge.pick_folder() == ""

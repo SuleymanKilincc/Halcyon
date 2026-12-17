@@ -786,6 +786,23 @@ class Session:
         self._send_projects()
         return {"ok": True, "id": saved}
 
+    def move_chat(self, chat_id: int, project: int | None) -> bool:
+        """
+        Put a chat in a project, or in none. The chat on screen takes the window along, so it cannot
+        be moved while a reply is written: the tools would change folder under it.
+        """
+        if self.history is None:
+            return False
+        with self._lock:
+            current = chat_id == self.chat_id
+            if (current and not self._idle()) or not self.history.move(chat_id, project):
+                return False
+            if current:
+                self._use_project(self.history.project(project))
+        self._send_projects()
+        self._send_chats()
+        return True
+
     def delete_project(self, number: int) -> bool:
         """Delete a project: its chats stay, in no project, and its folder is not touched."""
         if self.history is None:
