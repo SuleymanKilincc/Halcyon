@@ -918,6 +918,7 @@ class SpeechLLM:
         change_nudged = False
         changed = False            # a change tool reported success in this turn
         declined: set[tuple[str, str]] = set()   # actions the user said no to in this turn
+        program_changes = False    # a connected program's tool that may change things was called
         programs: dict[tuple[str, str], bool] = {}   # calls of connected programs, and whether each succeeded
         outcomes: list[tuple[str, str, bool]] = []  # each change tool's file and whether it was made
         self.last_rounds = 0
@@ -971,7 +972,7 @@ class SpeechLLM:
                 # until a file tool has run: thinking about its result used up the reply's tokens
                 # and left the answer empty, in both languages.
                 # Remembering is called without it nearly always, so it thinks only once sent back.
-                deciding = (wants_change and not final and not needed & set(self.last_tool_calls)
+                deciding = (wants_change and not final and not needed & set(self.last_tool_calls) and not program_changes
                             and (change_nudged or not wants_memory))
                 response = self._raw_stream(messages, system=round_system, use_tools=not final,
                                             think=True if deciding else None)
@@ -1012,6 +1013,8 @@ class SpeechLLM:
                     acts_on_something = bool(self.last_tool_calls) or mentions_place(prompt)
                     can_nudge = not final and self._tools_enabled and self._all_specs()
                     unchanged = (wants_change and held and not needed & set(self.last_tool_calls)
+                                 # A folder made by a connected program is made (found with a real one).
+                                 and not program_changes
                                  # "Which folder?" is fair. What to remember is in the request, and
                                  # "Do you want me to forget it?" is what the card asks.
                                  and (wants_memory or not reply.rstrip().endswith("?")))
@@ -1057,7 +1060,10 @@ class SpeechLLM:
                         yield notice
                         return
                     if can_nudge and nudges < MAX_NUDGES and (
-                            kind == "announce" or (kind == "offer" and acts_on_something)):
+                            kind == "announce" or (
+                                # An answer from a connected program that offers more is an answer: sent
+                                # back, the model said all of it twice.
+                                kind == "offer" and acts_on_something and not programs)):
                         # "Let me check the other files." and then nothing, nothing at all, or
                         # "shall I read it?" about a file the user named: send it back to do it.
                         # The announcement is not stored: two assistant messages in a row made
@@ -1129,6 +1135,9 @@ class SpeechLLM:
                             declined.add(action_key(call))
                         if connected is not None:
                             programs[action_key(call)] = outcome == "done"
+                            if wants_change and not wants_memory and not connected.reads:
+                                program_changes = True
+                                changed = changed or outcome == "done"
                         if name in needed:
                             target = str(call_arguments(call).get("file_path") or "")
                             target = target.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]

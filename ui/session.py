@@ -22,7 +22,7 @@ come back. Every event is a small dict that becomes JSON for the page:
                              "detail": "...", "model": "..."}   (nothing works until retry() does)
     {"type": "projects", "projects": [{"id", "name", "folder", "instructions"}], "current": 3}
                                               (current: the project new chats go into, or null)
-    {"type": "connections", "servers": [{"name", "state", "problem", "tools", "left_out"}]}   (core/mcp.py)
+    {"type": "connections", "servers": [{"name", "state", "problem", "tools", "left_out", "shortened"}]}   (core/mcp.py)
     {"type": "activity", "tool": "read_file", "detail": "report.pdf"}   (a tool the reply is using)
 
 The work happens on background threads, so the window never freezes while a model loads or a
