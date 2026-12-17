@@ -175,6 +175,10 @@ body.side-hidden .sidebar { margin-left: calc(-1 * var(--side-width) - 1px); }
 .fact-add button { font: inherit; font-size: 13px; padding: 6px 12px; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 .fact-add button:hover { border-color: var(--accent); }
 .fact-problem { margin: 6px 0; font-size: 12px; color: var(--danger); }
+.facts .failed { color: var(--danger); }
+#connections summary { cursor: pointer; font-size: 13px; color: var(--accent); }
+#connections textarea { width: 100%; box-sizing: border-box; resize: vertical; font: 12px/1.5 ui-monospace, Consolas, monospace; padding: 8px 10px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+#connections textarea:focus { outline: none; border-color: var(--accent); }
 .fact-problem:empty { margin: 4px 0; }
 .keys { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; font-size: 13px; }
 .keys dd { margin: 0; color: #c9d8de; }

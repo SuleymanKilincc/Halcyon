@@ -62,7 +62,7 @@ The price sits next to the one-time local tools above, and well under a year of 
 - [x] **Persistent memory.** Facts the user chooses to keep ("my thesis is about...", "I use Python 3.10"), stored locally, visible and deletable in settings. Search by meaning was left out: the whole list fits in every request (docs/UI.md).
 - [x] **Projects.** A folder per project: its chats, its files as context, its own instructions ([docs/UI.md](UI.md#projects)). This is the Claude Code and Cursor idea, kept local and spoken.
 - [ ] **Wake word** ("Hey Halcyon"), so the microphone can stay on without replying to the room. A first version is a setting: it works close to the microphone, but not reliably in noise ([docs/VOICE.md](VOICE.md#answering-only-after-hey-halcyon)).
-- [ ] **MCP client**, so the tools that already exist for other apps work here too.
+- [x] **MCP client**, so the tools that already exist for other apps work here too: programs on this computer, each call allowed on a card ([docs/UI.md](UI.md#connected-programs-mcp)).
 
 ### Before anything is sold: the licences
 

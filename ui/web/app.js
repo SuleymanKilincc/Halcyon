@@ -62,6 +62,13 @@
       "memory.forgetAll": "Forget everything", "memory.forgetSure": "Forget it all? Click again",
       "memory.known": "That is remembered already.", "memory.full": "The memory is full: delete something first.",
       "memory.long": "That is too long: one sentence of at most 200 characters.", "memory.failed": "It could not be saved.",
+      "mcp.title": "Connected programs", "mcp.edit": "Add or change", "mcp.save": "Save and connect",
+      "mcp.note": "Other programs can lend Halcyon their tools (MCP). Every use is shown first and waits for your click.",
+      "mcp.off": "Programs cannot be connected in this window.",
+      "mcp.how": "Paste what the program's page gives for mcp.json. Its command is started on this computer, so add only programs you trust; some download themselves at the first start.",
+      "mcp.starting": "starting…", "mcp.failed": "not connected", "mcp.disabled": "switched off",
+      "mcp.tools": "{n} tools", "mcp.left": "{n} more do not fit: name the ones you want in \"tools\"",
+      "op.tool": "Use a connected program", "ask.title.tool": "Halcyon wants to use a connected program",
       "op.remember": "Remember this in every chat", "op.forget": "Forget this",
       "ask.title.remember": "Halcyon wants to remember something. Allow it?", "ask.title.forget": "Halcyon wants to forget something. Allow it?",
       "tool.remember": "Remembering", "tool.forget": "Forgetting",
@@ -151,6 +158,13 @@
       "memory.forgetAll": "Hepsini unut", "memory.forgetSure": "Hepsi unutulsun mu? Bir daha tıkla",
       "memory.known": "Bunu zaten hatırlıyor.", "memory.full": "Hafıza dolu: önce bir şey sil.",
       "memory.long": "Bu çok uzun: en fazla 200 karakterlik tek bir cümle yaz.", "memory.failed": "Kaydedilemedi.",
+      "mcp.title": "Bağlı programlar", "mcp.edit": "Ekle ya da değiştir", "mcp.save": "Kaydet ve bağlan",
+      "mcp.note": "Başka programlar araçlarını Halcyon'a açabilir (MCP). Her kullanım önce gösterilir ve tıklamanı bekler.",
+      "mcp.off": "Bu pencerede program bağlanamaz.",
+      "mcp.how": "Programın sayfasında mcp.json için verilen metni yapıştır. Komutu bu bilgisayarda çalıştırılır, bu yüzden yalnızca güvendiğin programları ekle; bazıları ilk açılışta kendini indirir.",
+      "mcp.starting": "başlatılıyor…", "mcp.failed": "bağlanamadı", "mcp.disabled": "kapalı",
+      "mcp.tools": "{n} araç", "mcp.left": "{n} araç daha sığmadı: istediklerini \"tools\" içinde yaz",
+      "op.tool": "Bağlı bir programı kullan", "ask.title.tool": "Halcyon bağlı bir programı kullanmak istiyor",
       "op.remember": "Bunu her sohbette hatırla", "op.forget": "Bunu unut",
       "ask.title.remember": "Halcyon bir şeyi hatırlamak istiyor. İzin veriyor musun?", "ask.title.forget": "Halcyon bir şeyi unutmak istiyor. İzin veriyor musun?",
       "tool.remember": "Hatırlanıyor", "tool.forget": "Unutuluyor",
@@ -556,7 +570,7 @@
     "Delete File": "op.delete", "Write Sensitive File": "op.sensitive",
     "Append to Sensitive File": "op.append.sensitive", "Run Command": "op.command",
     "Download File": "op.download", "Extract Archive": "op.extract",
-    "Remember": "op.remember", "Forget": "op.forget",
+    "Remember": "op.remember", "Forget": "op.forget", "Use Tool": "op.tool",
   };
   const SETTLED = { yes: "ask.yes.done", no: "ask.no.done", "no answer": "ask.none.done", stopped: "ask.stopped.done",
                     error: "ask.failed.done" };
@@ -574,7 +588,8 @@
     card.setAttribute("role", "group");
     const title = q.refused ? "ask.refused.title"
       : ({ "Run Command": "ask.title.command", "Download File": "ask.title.download",
-             "Remember": "ask.title.remember", "Forget": "ask.title.forget" }[q.operation] || "ask.title");
+             "Remember": "ask.title.remember", "Forget": "ask.title.forget",
+             "Use Tool": "ask.title.tool" }[q.operation] || "ask.title");
     card.setAttribute("aria-label", t(title));
     card.append(element("div", "question-title", t(title)),
                 element("div", "question-what", OPERATIONS[q.operation] ? t(OPERATIONS[q.operation]) : q.operation));
@@ -1154,6 +1169,9 @@
           if (match) { modeKey = match[1]; drawMode(); }
         }
         break;
+      case "connections":
+        showServers(event.servers);
+        break;
       case "activity":
         showActivity(event.tool, event.detail);
         break;
@@ -1483,7 +1501,35 @@
     fillFacts();
   });
 
-  function openSettings() { fillSettings(); $("fact-problem").textContent = ""; fillFacts(); if (!dialog.open) dialog.showModal(); }
+  // Programs that lend their tools (core/mcp.py). Names and problems come from them: set as text.
+  function showServers(servers) {
+    $("mcp-servers").replaceChildren(...servers.map((s) => {
+      const item = element("li", "", "");
+      const state = s.state === "on" ? t("mcp.tools").replace("{n}", s.tools.length)
+        : s.state === "starting" ? t("mcp.starting") : s.state === "off" ? t("mcp.disabled")
+        : `${t("mcp.failed")}: ${s.problem}`;
+      const more = s.left_out ? ` · ${t("mcp.left").replace("{n}", s.left_out)}` : "";
+      const line = element("span", s.state === "failed" ? "failed" : "", `${s.name}: ${state}${more}`);
+      line.title = s.tools.join(", ");
+      item.append(line);
+      return item;
+    }));
+  }
+  async function fillConnections() {
+    const found = (await call("connections")) || { on: false, text: "", problem: "", servers: [] };
+    $("mcp-note").textContent = t(found.on ? "mcp.note" : "mcp.off");
+    $("mcp-edit").hidden = !found.on;
+    $("mcp-text").value = found.text || '{\n  "mcpServers": {\n  }\n}';
+    $("mcp-problem").textContent = found.problem;
+    showServers(found.servers);
+  }
+  $("mcp-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const done = (await call("save_connections", $("mcp-text").value)) || { ok: false, problem: "" };
+    $("mcp-problem").textContent = done.ok ? "" : done.problem;
+  });
+
+  function openSettings() { fillConnections(); fillSettings(); $("fact-problem").textContent = ""; fillFacts(); if (!dialog.open) dialog.showModal(); }
 
   $("open-settings").addEventListener("click", openSettings);
   $("close-settings").addEventListener("click", () => dialog.close());
@@ -1575,6 +1621,15 @@
     open_data_folder: () => false,
     set_wake_word: (on) => { if (micOn) receive({ type: "awake", awake: !on }); return true; },
     facts: () => demoStore.facts,
+    connections: () => ({ on: true, text: demoStore.mcp || "", problem: "", servers: demoStore.servers || [] }),
+    save_connections: (text) => {
+      let found;
+      try { found = JSON.parse(text).mcpServers || {}; } catch (e) { return { ok: false, problem: String(e.message) }; }
+      demoStore.mcp = text;
+      demoStore.servers = Object.keys(found).map((name) => ({ name, state: "on", problem: "", tools: ["example"], left_out: 0 }));
+      receive({ type: "connections", servers: demoStore.servers });
+      return { ok: true, problem: "" };
+    },
     add_fact: (text) => {
       if (demoStore.facts.some((f) => f.text === text)) return { ok: false, reason: "known" };
       demoStore.facts.push({ id: demoStore.next++, text });

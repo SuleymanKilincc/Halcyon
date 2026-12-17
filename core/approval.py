@@ -43,7 +43,8 @@ CONFIRMED_TOOLS = ("write_file", "append_to_file", "delete_file", "execute_termi
 # Questions only a click answers. A command can do far more than one file change, and a misheard
 # "evet" must not run one; a web address has to be read, not heard. In a spoken turn the voice says
 # to answer on the screen.
-SCREEN_ONLY = ("Run Command", "Download File")
+USE_TOOL = "Use Tool"             # a tool of a connected program (core/mcp.py)
+SCREEN_ONLY = ("Run Command", "Download File", USE_TOOL)
 
 # What is remembered about the user (core/memory.py). The question is the fact itself, and the log
 # never holds it: a fact the user deletes must not live on there.
@@ -116,6 +117,7 @@ _SPOKEN = {
         "Append to Sensitive File": "{name} önemli bir dosya. Ekleyeyim mi?",
         "": "Bu dosyayı değiştireyim mi?",
         "Run Command": "Bir komut çalıştırmak istiyorum. Komutu ekranda okuyup oradan onaylayın.",
+        "Use Tool": "Bağlı bir programın aracını kullanmak istiyorum. Ekranda okuyup oradan onaylayın.",
         "Download File": "Bir dosya indirmek istiyorum. Adresi ekranda okuyup oradan onaylayın.",
         "Extract Archive": "Arşivi {name} klasörüne açayım mı?",
         "Remember": "Şunu aklımda tutayım mı: {name}",
@@ -132,6 +134,7 @@ _SPOKEN = {
         "Append to Sensitive File": "{name} is an important file. Shall I add to it?",
         "": "Shall I change this file?",
         "Run Command": "I would like to run a command. Read it on the screen and answer there.",
+        "Use Tool": "I would like to use a tool of a connected program. Read it on the screen and answer there.",
         "Download File": "I would like to download a file. Read the address on the screen and answer there.",
         "Extract Archive": "Shall I extract the archive into {name}?",
         "Remember": "Shall I remember this: {name}",
@@ -374,7 +377,7 @@ class Approvals:
 
     def __call__(self, operation: str, details: str) -> bool:
         name, arguments = getattr(self._here, "call", ("", {}))
-        target = None if operation in MEMORY else target_of(details)
+        target = None if operation in (*MEMORY, USE_TOOL) else target_of(details)
         if target is not None:
             try:
                 real = target.resolve()
@@ -388,7 +391,7 @@ class Approvals:
             "operation": operation,
             "details": details,
             "tool": name,
-            "preview": str(arguments["content"]) if "content" in arguments else "",
+            "preview": str(arguments["content"]) if "content" in arguments and operation != USE_TOOL else "",
         }
         if operation == "Run Command":
             # Shown in a field of its own, apart from the shell, folder and time limit, so no line
@@ -400,6 +403,10 @@ class Approvals:
         recorded = details
         if operation in MEMORY:
             recorded, logged = f"{len(details)} characters, not recorded here", {}
+        elif operation == USE_TOOL:
+            # Which tool, and the beginning of what was sent to it.
+            recorded = "\n".join(details.splitlines()[:2])
+            logged = {key: short(value, LOGGED_CHARS) for key, value in arguments.items()}
         refused = self._refusal(target, arguments, operation, details)
         if refused:
             self._write({"event": "refused", "id": request["id"], "tool": name, "operation": operation,

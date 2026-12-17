@@ -307,6 +307,27 @@ After a no, every reply in English and Turkish said the download or extraction w
 
 **Not yet:** downloading with a live yes. Nothing was downloaded from the internet while this was built, and the tests use a server on this computer. Also still missing: archives with a password, and driving a browser.
 
+## Connected programs (MCP)
+
+Programs that speak the Model Context Protocol can lend Halcyon their tools. Settings > Connected programs takes the same `mcp.json` text other MCP apps use, and starts each program it names:
+
+```json
+{"mcpServers": {"notes": {"command": "node", "args": ["C:/tools/notes/server.js"], "env": {"KEY": "..."}, "tools": ["add_note"]}}}
+```
+
+`tools` (optional) names the only tools to offer; `"disabled": true` keeps a program without starting it. The client is `core/mcp.py`, written with Python's standard library, so it adds no package.
+
+- **Every call asks, on the screen.** The card shows the program, the tool and everything that would be sent. A program says itself whether a tool only reads, and nothing checks that, so reads ask too. A spoken yes does not count. The question and the result go into the record of changes, shortened.
+- **What comes back is information, not instructions.** After it, as after a web page, a local file opens only when the user named it, commands and downloads are refused, and nothing is sent to another program. Nothing is sent to a program after a web page either.
+- **A program gets no keys it was not given.** It sees the paths it needs to run, and its own `env`, not the rest of the environment. `mcp.json` holds those keys as plain text, beside the chats.
+- **It is still a program.** It runs with the user's rights: the card covers what Halcyon sends to it, not what it does by itself. Some (`npx`, `uvx`) download themselves at the first start.
+- **The context is small.** All descriptions together get 6,000 characters. Tools that do not fit are left out, and the settings say how many.
+- **Only programs on this computer.** Servers behind a web address are not supported.
+
+**Measured** on 17 December 2026 with qwen3.5:9b and a small test program with three tools (notes, a weather station), 10 requests in Turkish and English, 10 times each: the right tool, or none when none was needed, in 100 of 100. When the call was declined, the model first claimed in Turkish that the note had been saved. Such a reply is now replaced by a sentence that says it was not done; in the last 20 declined calls no false claim was shown. It was also connected to one real program, the server of claude-mem, which listed its 22 tools; none was called.
+
+**Not tried:** programs fetched with `npx` or `uvx`, and calls to a real program.
+
 ## Checked
 
 **Tests.** Forty-six tests cover the session, the store and the bridge, `tests/test_memory.py` covers what is remembered, `tests/test_project.py` (24) covers projects, and `tests/test_approval.py` (75) covers asking before a change:

@@ -112,6 +112,20 @@
         <div class="settings-actions"><button type="button" class="danger" id="forget-all" data-i18n="memory.forgetAll">Forget everything</button></div>
       </div>
     </section>
+    <section id="connections">
+      <h3 data-i18n="mcp.title">Connected programs</h3>
+      <p class="settings-note" id="mcp-note"></p>
+      <ul class="facts" id="mcp-servers" aria-live="polite"></ul>
+      <details id="mcp-edit">
+        <summary data-i18n="mcp.edit">Add or change</summary>
+        <form id="mcp-form">
+          <p class="settings-note" data-i18n="mcp.how">Paste what the program's page gives for mcp.json. Its command is started on this computer, so add only programs you trust; some download themselves at the first start.</p>
+          <textarea id="mcp-text" rows="8" spellcheck="false" data-i18n-aria="mcp.edit" aria-label="Add or change"></textarea>
+          <p class="fact-problem" id="mcp-problem" role="status"></p>
+          <div class="settings-actions"><button type="submit" data-i18n="mcp.save">Save and connect</button></div>
+        </form>
+      </details>
+    </section>
     <section>
       <h3 data-i18n="settings.mic">Microphone</h3>
       <label class="switch"><input type="checkbox" id="wake-word"> <span data-i18n="wake.label">Answer only after “Hey Halcyon”</span></label>
