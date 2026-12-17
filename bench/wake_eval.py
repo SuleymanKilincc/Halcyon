@@ -5,7 +5,7 @@ Is "Hey Halcyon" heard when it is said, and only then?
 
 Synthesised sentences (no microphone), clean, far from the microphone and in noise, go through what
 the voice loop does while it sleeps: the first seconds of each are transcribed and voice/wake.py
-looks for the call. Half begin with the call, half are ordinary speech, some of it close to it.
+looks for the call. Some begin with the call, some are ordinary speech, some call another name.
 
 It needs no graphics card, so .github/workflows/wake.yml runs it too. There is one synthetic voice
 per language, so this compares settings and finds misspellings; it does not say how often a real
@@ -23,40 +23,55 @@ from bench.stt_eval import CONDITIONS, rng_for, speech_clip
 from voice.settings import SAMPLE_RATE, STTSettings
 from voice.stt import Transcriber
 from voice.tts import Synthesizer
-from voice.wake import after_call
+from voice.wake import HINT, after_call
 
+# The sentences the hint was chosen on (16 December 2026) were replaced by these before measuring it.
 CALLS = [
     ("tr", "Hey Halcyon."),
-    ("tr", "Hey Halcyon, saat kaç?"),
-    ("tr", "Hey Halcyon, masaüstümde neler var?"),
-    ("tr", "Hey Halcyon, ekran kartımın sıcaklığı kaç derece?"),
-    ("tr", "Hey Halcyon, bana kısa bir hikaye anlat."),
-    ("tr", "Hey Halcyon, indirilenler klasöründeki en yeni dosyayı bul."),
-    ("tr", "Merhaba Halcyon, bugün hava nasıl olacak?"),
+    ("tr", "Hey Halcyon, yarın alarm kurmam lazım mı?"),
+    ("tr", "Hey Halcyon, notlarımı özetler misin?"),
+    ("tr", "Hey Halcyon, bu klasörde kaç tane resim var?"),
+    ("tr", "Hey Halcyon, İstanbul'un nüfusu ne kadar?"),
+    ("tr", "Selam Halcyon, projemdeki hataları göster."),
     ("en", "Hey Halcyon."),
-    ("en", "Hey Halcyon, what time is it?"),
-    ("en", "Hey Halcyon, what is on my desktop?"),
-    ("en", "Hey Halcyon, how hot is my graphics card?"),
-    ("en", "Hey Halcyon, tell me a short story."),
-    ("en", "Hey Halcyon, search the web for the latest Python release."),
-    ("en", "Okay Halcyon, read the first page of my thesis."),
+    ("en", "Hey Halcyon, summarise my notes, please."),
+    ("en", "Hey Halcyon, how many pictures are in this folder?"),
+    ("en", "Hey Halcyon, what is the population of Istanbul?"),
+    ("en", "Hey Halcyon, remember that I use Python."),
+    ("en", "Hi Halcyon, show me the errors in my project."),
 ]
+# The Turkish voice reads the c of the name as in "cam"; many people will say it the English way.
+SAID_ALSO = {"tr": ("Halcyon", "Halsiyon")}
 OTHERS = [
-    ("tr", "Akşama ne yemek yapsak acaba?"),
-    ("tr", "Hey Hasan, kapıyı açar mısın?"),
-    ("tr", "Hey Halil, yarın geliyor musun?"),
-    ("tr", "Dün akşam maçı izledin mi, son dakikada gol oldu."),
-    ("tr", "Halcyon diye bir program yapıyorum."),
-    ("tr", "Tamam, ben birazdan çıkıyorum."),
-    ("tr", "Merhaba, nasılsın, çoktandır görüşemedik."),
-    ("en", "What should we have for dinner tonight?"),
-    ("en", "Hey Alison, can you open the door?"),
-    ("en", "Hey Helen, are you coming tomorrow?"),
-    ("en", "Did you see the game last night?"),
-    ("en", "I am writing a program called Halcyon."),
-    ("en", "Okay, hold on, I will be there in a minute."),
-    ("en", "Hi, how have you been?"),
+    ("tr", "Otobüs yine on dakika gecikti, çok üşüdüm."),
+    ("tr", "Annem akşam bize gelecekmiş."),
+    ("tr", "Hey, dur bir dakika, telefonum çalıyor."),
+    ("tr", "Selam, kahve içer misin?"),
+    ("tr", "Bilgisayarın fanı çok ses çıkarıyor."),
+    ("tr", "Halcyon dün bana hava durumunu söyledi."),
+    ("tr", "Okey oynayalım mı bu akşam?"),
+    ("tr", "Haberlere göre yarın kar yağacakmış."),
+    ("en", "The bus was ten minutes late again."),
+    ("en", "My mother is coming over tonight."),
+    ("en", "Hey, wait a minute, my phone is ringing."),
+    ("en", "Hi, would you like some coffee?"),
+    ("en", "The fan of this computer is very loud."),
+    ("en", "Halcyon told me the weather yesterday."),
+    ("en", "Okay, let us play a game tonight."),
+    ("en", "The news says it will snow tomorrow."),
 ]
+# Calls to somebody else whose name is a little like it: the hardest case.
+NAMES = [
+    ("tr", "Hey Hakan, gelirken ekmek al."),
+    ("tr", "Hey Halime, çay hazır."),
+    ("tr", "Selam Hilal, ne yapıyorsun?"),
+    ("tr", "Hey Can, buraya bak."),
+    ("en", "Hey Harrison, buy some bread on the way."),
+    ("en", "Hey Allison, the tea is ready."),
+    ("en", "Hi Hannah, what are you doing?"),
+    ("en", "Hey Nelson, look at this."),
+]
+GROUPS = (("called", CALLS), ("other speech", OTHERS), ("another name", NAMES))
 
 
 def main() -> int:
@@ -65,33 +80,40 @@ def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", action="append", help="Whisper model; may be given more than once")
-    models = parser.parse_args().model or ["small"]
+    parser.add_argument("--rounds", type=int, default=1, help="how often each sentence is synthesised")
+    parser.add_argument("--old-hint", action="store_true", help="expect the usual words instead of the call")
+    options = parser.parse_args()
+    models = options.model or ["small"]
+    hint = None if options.old_hint else HINT
     synth = Synthesizer()
     clips = []
-    for called, sentences in ((True, CALLS), (False, OTHERS)):
-        for language, text in sentences:
-            audio = speech_clip(synth, text, language)
-            for condition, change in CONDITIONS.items():
-                heard = change(audio, rng_for("wake", text, condition))
-                clips.append((called, condition, text, heard[:int(CALL_SECONDS * SAMPLE_RATE)]))
+    for group, sentences in GROUPS:
+        for language, text in sentences * options.rounds:      # the voices never say it twice the same way
+            spoken = {text, text.replace(*SAID_ALSO[language])} if group == "called" and language in SAID_ALSO else {text}
+            for said in sorted(spoken):
+                audio = speech_clip(synth, said, language)
+                for condition, change in CONDITIONS.items():
+                    heard = change(audio, rng_for("wake", text, condition))
+                    clips.append((f"{group}, {language}", condition, said, heard[:int(CALL_SECONDS * SAMPLE_RATE)]))
     lines = []
     for model in models:
         os.environ["HALCYON_STT_MODEL"] = model      # used as named, also without a graphics card
         transcriber = Transcriber(STTSettings(model=model))
         print(f"\n=== {transcriber.describe()} ===")
         right, total, spent = {}, {}, 0.0
-        for called, condition, text, audio in clips:
+        for group, condition, text, audio in clips:
+            called = group.startswith("called")
             started = time.perf_counter()
-            heard = transcriber.transcribe(audio).text
+            heard = transcriber.transcribe(audio, hint=hint).text
             spent += time.perf_counter() - started
             ok = (after_call(heard) is not None) is called
-            key = (called, condition)
+            key = (group, condition)
             right[key], total[key] = right.get(key, 0) + ok, total.get(key, 0) + 1
-            if called or not ok:
-                print(f"  [{'ok  ' if ok else 'MISS' if called else 'FALSE'}] {condition:5} {text!r} -> {heard!r}")
-        for called, name in ((True, "called and heard"), (False, "not called and left alone")):
-            lines.append(f"{model:15} {name:26} " + "  ".join(
-                f"{c} {right[called, c]}/{total[called, c]}" for c in CONDITIONS))
+            if not ok:
+                print(f"  [{'MISS' if called else 'FALSE'}] {condition:5} {text!r} -> {heard!r}")
+        for group in dict.fromkeys(clip[0] for clip in clips):
+            lines.append(f"{model:15} {group:18} right: " + "  ".join(
+                f"{c} {right[group, c]}/{total[group, c]}" for c in CONDITIONS))
         lines.append(f"{model:15} {spent / len(clips):.2f} s for one look")
     print("\n" + "\n".join(lines))
     return 0
