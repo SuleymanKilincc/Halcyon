@@ -169,6 +169,9 @@ class Bridge:
             return {"ok": False, "reason": "failed"}
         return self._session.save_project(None if number is None else int(number), name, folder, instructions)
 
+    def move_chat(self, chat_id: int, project: int | None) -> bool:
+        return self._session.move_chat(int(chat_id), None if project is None else int(project)) if self._session else False
+
     def delete_project(self, number: int) -> bool:
         return self._session.delete_project(int(number)) if self._session else False
 

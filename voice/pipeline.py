@@ -31,7 +31,7 @@ from voice.settings import DEFAULT, VoiceSettings
 from voice.stt import Transcriber, Transcript
 from voice.tts import SentenceStreamer, Synthesizer, is_closing_offer
 from voice.vad import BargeInDetector, SpeechDetector, VADEvent
-from voice.wake import after_call
+from voice.wake import HINT, after_call
 
 if TYPE_CHECKING:
     # Only for type annotations. The audio module loads PortAudio at import
@@ -230,14 +230,17 @@ class VoiceLoop:
         from voice.settings import SAMPLE_RATE
 
         head = audio[:int(CALL_SECONDS * SAMPLE_RATE)]
+        # Measured: the hint is what makes a Turkish call heard. An English one hardly needs it, and
+        # with it "Hey Allison" is written as the call (docs/VOICE.md).
+        hint = HINT if (self.called_in or self._language) == "tr" else None
         try:
-            heard = self.transcriber.transcribe(head)
+            heard = self.transcriber.transcribe(head, hint=hint)
             request = after_call(heard.text)
             if request is None:
                 return
             self.events.emit("on_speech_start")       # the model can wake while the rest is written down
             if len(audio) > len(head):
-                heard = self.transcriber.transcribe(audio)
+                heard = self.transcriber.transcribe(audio, hint=hint)
                 again = after_call(heard.text)
                 request = heard.text if again is None else again
         except Exception as exc:  # noqa: BLE001

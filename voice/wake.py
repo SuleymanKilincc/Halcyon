@@ -21,6 +21,9 @@ from difflib import SequenceMatcher
 GREETINGS = frozenset({"hey", "hei", "hay", "ey", "hi", "ok", "okay", "okey", "merhaba", "selam"})
 NAMES = ("halcyon", "halsiyon", "helsiyon", "halsion")
 LIKENESS = 0.8
+# What Whisper is told to expect while Halcyon sleeps in a Turkish window. With the usual words
+# (voice/settings.py) it wrote a Turkish call as "Hey hot job" or "Hey Hal, John" (docs/VOICE.md).
+HINT = "Hey Halcyon"
 
 _WORD = re.compile(r"[^\W\d_]+")
 
@@ -33,14 +36,21 @@ def _is_name(word: str) -> bool:
     return any(SequenceMatcher(None, word, name).ratio() >= LIKENESS for name in NAMES)
 
 
+def _rest(text: str, last: re.Match) -> str:
+    return text[last.end():].lstrip(" ,.!?;:-–—…'’\"").strip()
+
+
 def after_call(text: str) -> str | None:
     """What was said after "hey Halcyon" ("" when nothing was), or None when Halcyon was not called."""
     words = list(_WORD.finditer(text or ""))
-    for at, word in enumerate(words[:-1]):
-        if _fold(word.group()) not in GREETINGS:
+    for at, word in enumerate(words):
+        greeting = _fold(word.group())
+        if greeting.startswith("hey") and _is_name(greeting[3:]):          # "Heyhalcyon"
+            return _rest(text, word)
+        if greeting not in GREETINGS or at + 1 == len(words):
             continue
         for length in (1, 2):          # "Hal Sion" is tried only when "Hal" alone is not it
             name = words[at + 1:at + 1 + length]
             if len(name) == length and _is_name("".join(_fold(part.group()) for part in name)):
-                return text[name[-1].end():].lstrip(" ,.!?;:-–—…'’\"").strip()
+                return _rest(text, name[-1])
     return None

@@ -15,7 +15,7 @@ from voice.pipeline import CALL_SECONDS, FOLLOW_UP_SECONDS, State, VoiceEvents, 
 from voice.settings import SAMPLE_RATE
 from voice.stt import Transcript
 from voice.vad import VADEvent
-from voice.wake import after_call
+from voice.wake import HINT, after_call
 
 
 @pytest.mark.parametrize(("said", "request_"), [
@@ -27,13 +27,14 @@ from voice.wake import after_call
     ("Ey Helsiyon, dur.", "dur."),
     ("Tamam. Hey Halcion, not al.", "not al."),
     ("Okay Halcyon - stop", "stop"),
+    ("Heyhalcyon saat kaç?", "saat kaç?"),
 ])
 def test_the_call_is_found_however_the_name_is_spelled(said, request_):
     assert after_call(said) == request_
 
 
 @pytest.mark.parametrize("said", [
-    "", "Hey", "Halcyon", "Python Halcyon masaüstü", "Halcyon diye bir program var", "Hey Hasan, gel buraya",
+    "", "Hey", "Heyhat, gitti", "Halcyon", "Python Halcyon masaüstü", "Halcyon diye bir program var", "Hey Hasan, gel buraya",
     "Hey Halil, nasılsın?", "Hey Hakan", "Hey, how are you?", "Hey Alison, come here", "Hey Harry, son!",
     "Selam Halime", "Merhaba, hal böyle olunca", "Hey Helen, listen", "Okay, hello everyone",
 ])
@@ -73,12 +74,13 @@ def loop(monkeypatch):
     events = VoiceEvents(on_user=lambda t: seen.append(("user", t.text)), on_awake=lambda a: seen.append(("awake", a)),
                          on_speech_start=lambda: seen.append(("prewarm",)))
     made = VoiceLoop(lambda transcript: iter(["ok."]), events=events)
-    made.detector, made.clock, made.seen, made.said, made.lengths = Detector(), clock, seen, [], []
+    made.detector, made.clock, made.seen, made.said, made.lengths, made.hints = Detector(), clock, seen, [], [], []
     made._speak = lambda sentence, language, timings: made.said.append(sentence) or True
     made.state = State.LISTENING
 
     def hear(text, seconds=1.0, head=None):
-        def transcribe(audio):
+        def transcribe(audio, hint=None):
+            made.hints.append(hint)
             made.lengths.append(len(audio) / SAMPLE_RATE)
             short = head is not None and len(audio) < seconds * SAMPLE_RATE
             return Transcript(head if short else text, "tr", 1.0, 0, 0)
@@ -111,6 +113,14 @@ def test_a_call_is_answered_without_the_call_in_it(loop):
     loop.wake_word = True
     loop.hear("Hey Halcyon, saat kaç?")
     assert users(loop) == ["saat kaç?"] and ("prewarm",) in loop.seen and loop.said == ["ok."]
+    loop.hear("peki yarın?")
+    assert loop.hints == [HINT, None]                 # told to expect the call only while asleep
+
+
+def test_in_an_english_window_the_usual_words_are_expected(loop):
+    loop.wake_word, loop.called_in = True, "en"
+    loop.hear("Hey Halcyon, what time is it?")
+    assert loop.hints == [None] and users(loop) == ["what time is it?"]
 
 
 def test_after_a_reply_the_next_sentence_needs_no_call_for_a_while(loop):

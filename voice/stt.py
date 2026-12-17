@@ -190,7 +190,8 @@ class Transcriber:
         """
         self._model.transcribe(np.zeros(SAMPLE_RATE, dtype=np.float32), beam_size=1)
 
-    def transcribe(self, audio: np.ndarray, language: str | None = None) -> Transcript:
+    def transcribe(self, audio: np.ndarray, language: str | None = None, hint: str | None = None) -> Transcript:
+        """`hint`: words to expect, in place of the usual ones (STTSettings.hotwords)."""
         duration_ms = int(len(audio) * 1000 / SAMPLE_RATE)
         if duration_ms < self.settings.min_utterance_ms:
             return Transcript("", language or "", 0.0, duration_ms, 0)
@@ -198,7 +199,7 @@ class Transcriber:
         started = time.perf_counter()
         audio = np.asarray(audio, dtype=np.float32)
         forced = language or self.settings.language
-        text, info = self._decode(audio, forced)
+        text, info = self._decode(audio, forced, hint or self.settings.hotwords)
 
         detected = getattr(info, "language", "") or ""
         final = detected
@@ -227,13 +228,13 @@ class Transcriber:
         return Transcript(text, final, probability, duration_ms, latency_ms,
                           detected_language=detected, dropped=dropped)
 
-    def _decode(self, audio: np.ndarray, language: str | None):  # noqa: ANN202
+    def _decode(self, audio: np.ndarray, language: str | None, hotwords: str | None):  # noqa: ANN202
         segments, info = self._model.transcribe(
             audio,
             language=language,
             beam_size=self.settings.beam_size,
             vad_filter=self.settings.vad_filter,
-            hotwords=self.settings.hotwords,
+            hotwords=hotwords,
             condition_on_previous_text=False,  # stops cross-turn hallucination loops
         )
         return " ".join(segment.text.strip() for segment in segments).strip(), info

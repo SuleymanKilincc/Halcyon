@@ -197,6 +197,13 @@ class History:
             self._db.execute("UPDATE chats SET project_id = NULL WHERE project_id = ?", (number,))
             return self._db.execute("DELETE FROM projects WHERE id = ?", (number,)).rowcount > 0
 
+    def move(self, chat_id: int, project: int | None) -> bool:
+        """Put a chat in a project, or in none. Its place in the list by time does not change."""
+        with self._lock, self._db:
+            if project is not None and self._db.execute("SELECT 1 FROM projects WHERE id = ?", (project,)).fetchone() is None:
+                return False
+            return self._db.execute("UPDATE chats SET project_id = ? WHERE id = ?", (project, chat_id)).rowcount > 0
+
     # ------------------------------------------------------------------ reading
 
     def projects(self) -> list[dict]:

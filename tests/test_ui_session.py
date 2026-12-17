@@ -314,7 +314,7 @@ def test_the_page_sees_only_the_calls_it_needs():
                       "open_link", "search_chats", "delete_all_chats", "open_data_folder",
                       "retry", "open_setup", "modes", "set_mode", "export_chat",
                       "facts", "add_fact", "delete_fact", "delete_all_facts",
-                      "open_project", "save_project", "delete_project", "pick_folder", "set_wake_word"}
+                      "open_project", "save_project", "delete_project", "move_chat", "pick_folder", "set_wake_word"}
 
 
 def test_the_window_opens_the_page_by_a_plain_file_address():
