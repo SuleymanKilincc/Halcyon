@@ -787,3 +787,11 @@ def test_a_reader_that_stops_mid_reply_leaves_what_it_was_shown_in_the_history()
     assert [m["role"] for m in llm._history] == ["user", "assistant"]
     assert llm._history[-1]["content"] == "One. "
     assert "".join(llm.stream("again")) == "Fine."
+
+
+def test_a_turkish_note_is_not_an_english_not():
+    from core.llm import claims_change
+
+    assert claims_change("Not dosyasını sildim.") and claims_change("Not defterinize ekledim efendim.")
+    assert not claims_change("The note was not deleted.") and not claims_change("Hiçbir not silindi değil.")
+    assert not claims_change("Not eklenemedi.") and not claims_change("No file was created.")

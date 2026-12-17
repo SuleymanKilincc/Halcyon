@@ -19,6 +19,7 @@ Halcyon listens continuously, notices when you stop talking, transcribes your sp
 - **Conversation memory** — follow-up questions like *"how many were there?"* resolve against earlier turns.
 - **Remembers what you ask it to** — "remember that I use Python 3.10" is kept for every later chat, after a yes, on this computer only; the settings list every fact and delete it.
 - **Projects** — a folder, its chats and your own instructions: ask about `notes.txt` without saying where it is, and commands run in that folder.
+- **Connected programs (MCP)** — programs that lend their tools to other AI apps can lend them to Halcyon too. Every call is shown first and waits for a click ([docs/UI.md](docs/UI.md#connected-programs-mcp)).
 - **Knows its limits** — told exactly which actions are switched off and why, it declines them plainly and offers what it can do; it answers from tool results instead of filling gaps from memory. Measured before and after on 15 requests.
 - **Adapts to the GPU** — picks the largest models that fit the card's free memory, checks after loading that nothing spilled onto the CPU, and steps down on its own if it did. Lightweight CPU models when no GPU is available.
 - **Modes, with a say in it** — a request is placed by kind and size; when a big coding job or a long story would deserve a larger model, Halcyon says so, names the wait and the reason ("about 30 to 120 seconds, because I have to unload the current model and load the deep one"), and switches only after a yes. Never behind your back. The model behind **deep mode** is chosen from the hardware as a *pack* (Standard or Light), measured on the development card and estimated for others. See [docs/MODES.md](docs/MODES.md).
@@ -152,7 +153,7 @@ pip install -r requirements-test.txt
 pytest
 ```
 
-1066 tests, about a minute, and **no microphone, GPU or Ollama server required**: the hardware and the model server are replaced by fakes, so what gets tested is the project's own logic — sentence splitting, profile selection, the VRAM planner (including what it would choose for cards from 4 to 32 GB), the spill-and-step-down loop, the end-of-speech state machine, the tool-calling loop and conversation memory, and the mode rules and switching conversation. They run on every push on Ubuntu and Windows via GitHub Actions.
+1101 tests, about a minute, and **no microphone, GPU or Ollama server required**: the hardware and the model server are replaced by fakes, so what gets tested is the project's own logic — sentence splitting, profile selection, the VRAM planner (including what it would choose for cards from 4 to 32 GB), the spill-and-step-down loop, the end-of-speech state machine, the tool-calling loop and conversation memory, and the mode rules and switching conversation. They run on every push on Ubuntu and Windows via GitHub Actions.
 
 The tests were checked by deliberately breaking the code: a one-character change to a threshold, and reverting a past bug fix, each turned exactly the right test red.
 

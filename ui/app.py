@@ -192,6 +192,13 @@ class Bridge:
     def delete_all_facts(self) -> bool:
         return self._session.delete_all_facts() if self._session else False
 
+    def connections(self) -> dict:
+        """The connected programs (core/mcp.py), for the settings."""
+        return self._session.connections() if self._session else {"on": False, "text": "", "problem": "", "servers": []}
+
+    def save_connections(self, text: str) -> dict:
+        return self._session.save_connections(str(text or "")) if self._session else {"ok": False, "problem": "off"}
+
     # Called by the session -------------------------------------------------
 
     def emit(self, event: dict) -> None:
@@ -414,7 +421,9 @@ def main() -> int:
 
     from functools import partial
 
+    import config
     from core.approval import AuditLog
+    from core.mcp import Connections
     from ui.history import default_path
     from ui.session import Session, build_assistant
 
@@ -433,7 +442,9 @@ def main() -> int:
     # With --no-history the record is kept in memory only, so nothing about the files is left on disk.
     audit = AuditLog(default_path().parent / "audit.jsonl", keep=not args.no_history)
     session = None if args.demo else Session(bridge.emit, build=partial(build_assistant, confirmed=True, memory=memory),
-                                             history=history, audit=audit, memory=memory)
+                                             history=history, audit=audit, memory=memory,
+                                             connections=Connections(default_path().parent / "mcp.json",
+                                                                     folder=Path(config.WORKSPACE_DIR)))
     bridge._attach(window, session)
     # A file dropped on the window is attached to the next message, by its full path. The demo's
     # page takes drops by itself, and nothing there would ever collect these events.

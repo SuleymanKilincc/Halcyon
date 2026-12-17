@@ -22,6 +22,7 @@ come back. Every event is a small dict that becomes JSON for the page:
                              "detail": "...", "model": "..."}   (nothing works until retry() does)
     {"type": "projects", "projects": [{"id", "name", "folder", "instructions"}], "current": 3}
                                               (current: the project new chats go into, or null)
+    {"type": "connections", "servers": [{"name", "state", "problem", "tools", "left_out"}]}   (core/mcp.py)
     {"type": "activity", "tool": "read_file", "detail": "report.pdf"}   (a tool the reply is using)
 
 The work happens on background threads, so the window never freezes while a model loads or a
@@ -140,8 +141,10 @@ class Session:
 
     def __init__(self, emit: Emit, build: Callable[[], Assistant] = build_assistant,
                  history: Any = None, audit: Any = None,  # noqa: ANN401 - ui.history.History / core.approval.AuditLog
-                 memory: Any = None) -> None:  # noqa: ANN401 - core.memory.Memory, the one `build` was given
+                 memory: Any = None,  # noqa: ANN401 - core.memory.Memory, the one `build` was given
+                 connections: Any = None) -> None:  # noqa: ANN401 - core.mcp.Connections
         self._out = emit
+        self.connected = connections
         self.memory = memory
         # With an audit log the session answers the file tools' questions (core/approval.py):
         # build the assistant with get_voice_tools(confirmed=True) only then.
@@ -275,6 +278,11 @@ class Session:
                 or (self._mic_closing and self._voice is not None)))
             if hasattr(assistant.llm, "on_tool_done"):
                 assistant.llm.on_tool_done = self.approvals.note_result
+            if self.connected is not None:
+                # Only with the cards: every call of a connected program's tool asks (core/mcp.py).
+                self.connected.changed = self._send_connections
+                assistant.llm.connected = self.connected
+                self.connected.start()
         self._tell_info(history=self.history is not None)
         self.emit({"type": "state", "state": "ready"})
 
@@ -495,6 +503,8 @@ class Session:
             assistant = self.assistant
         self.mic_off()
         commands.stop_all()
+        if self.connected is not None:
+            self.connected.close()
         if assistant is not None and assistant.close is not None:
             assistant.close()
 
@@ -530,6 +540,8 @@ class Session:
         if self.approvals is not None:
             self.approvals.note_call(name, arguments)
         detail = ""
+        if self.connected is not None and name.startswith("mcp_"):
+            detail, arguments = name[4:].replace("_", " "), {}       # the program's name and its tool's
         for key in self._TOOL_DETAIL:
             value = str(arguments.get(key) or "").strip()
             if value:
@@ -733,6 +745,31 @@ class Session:
         forget = getattr(self.assistant.controller, "forget", None)
         if forget is not None:
             forget()
+
+    # ---------------------------------------------------- connected programs
+
+    def connections(self) -> dict:
+        """The programs whose tools Halcyon may use, and the text of mcp.json, for the settings."""
+        if self.connected is None:
+            return {"on": False, "text": "", "problem": "", "servers": []}
+        return {"on": True, "text": self.connected.text(), "problem": self.connected.problem,
+                "servers": self.connected.describe()}
+
+    def _send_connections(self) -> None:
+        self._out({"type": "connections", "servers": self.connected.describe()})
+
+    def save_connections(self, text: str) -> dict:
+        """Keep a new mcp.json and start its programs. What was wrong with it, when it was refused."""
+        from core.mcp import ConfigProblem
+
+        # Not before the assistant is there: only then are the cards that ask.
+        if self.connected is None or self.approvals is None:
+            return {"ok": False, "problem": "not ready yet"}
+        try:
+            self.connected.save(text)
+        except (ConfigProblem, OSError) as problem:
+            return {"ok": False, "problem": str(problem)}
+        return {"ok": True, "problem": ""}
 
     # -------------------------------------------------------------- projects
 
