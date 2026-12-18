@@ -93,7 +93,9 @@
       "op.append.sensitive": "Add to a sensitive file", "op.command": "Run a command", "op.download": "Download a file", "op.extract": "Extract an archive", "ask.title.download": "Halcyon wants to download a file. Read the address and the site, then allow it or not.", "ask.refused": "Not asked, not done", "ask.refused.title": "A change Halcyon will not make",
       "ask.result": "Result", "ask.unrecorded": "This result could not be written to the record of changes.",
       "ask.failed.done": "Could not be recorded: nothing was changed",
-      "ask.yes": "Allow", "ask.no": "Don't allow", "ask.yes.done": "Allowed",
+      "ask.yes": "Allow", "ask.no": "Don't allow", "ask.always": "Allow in this chat",
+      "ask.always.title": "Files are then made and added to without asking until you leave this chat. Deleting still asks.",
+      "ask.allowed": "Allowed for this chat", "ask.allowed.title": "Halcyon is changing a file. You allowed this for this chat.", "ask.yes.done": "Allowed",
       "ask.no.done": "Not allowed: nothing was changed", "ask.none.done": "No answer in time: nothing was changed",
       "ask.stopped.done": "Stopped: nothing was changed", "ask.heard": "Heard",
       "ask.say": "You can also answer out loud: yes or no.",
@@ -190,7 +192,9 @@
       "op.append.sensitive": "Hassas bir dosyaya ekle", "op.command": "Komut çalıştır", "op.download": "Dosya indir", "op.extract": "Arşivi aç", "ask.title.download": "Halcyon bir dosya indirmek istiyor. Adresi ve siteyi oku, sonra karar ver.", "ask.refused": "Sorulmadı, yapılmadı", "ask.refused.title": "Halcyon'un yapmayacağı bir değişiklik",
       "ask.result": "Sonuç", "ask.unrecorded": "Bu sonuç değişiklik kaydına yazılamadı.",
       "ask.failed.done": "Kaydedilemedi: hiçbir şey değişmedi",
-      "ask.yes": "İzin ver", "ask.no": "İzin verme", "ask.yes.done": "İzin verildi",
+      "ask.yes": "İzin ver", "ask.no": "İzin verme", "ask.always": "Bu sohbette hep izin ver",
+      "ask.always.title": "Bu sohbetten çıkana kadar dosya oluşturma ve dosyaya ekleme bir daha sorulmaz. Silmek yine sorulur.",
+      "ask.allowed": "Bu sohbet için izin verildi", "ask.allowed.title": "Halcyon bir dosyayı değiştiriyor. Bu sohbette buna izin verdin.", "ask.yes.done": "İzin verildi",
       "ask.no.done": "İzin verilmedi: hiçbir şey değişmedi", "ask.none.done": "Zamanında cevap gelmedi: hiçbir şey değişmedi",
       "ask.stopped.done": "Durduruldu: hiçbir şey değişmedi", "ask.heard": "Duyulan",
       "ask.say": "Sesle de cevap verebilirsin: evet ya da hayır.",
@@ -588,7 +592,7 @@
     if (!current) { currentText = ""; current = addMessage("assistant", ""); current.classList.add("typing"); }
     const card = element("div", "question");
     card.setAttribute("role", "group");
-    const title = q.refused ? "ask.refused.title"
+    const title = q.refused ? "ask.refused.title" : q.allowed ? "ask.allowed.title"
       : ({ "Run Command": "ask.title.command", "Download File": "ask.title.download",
              "Remember": "ask.title.remember", "Forget": "ask.title.forget",
              "Use Tool": "ask.title.tool" }[q.operation] || "ask.title");
@@ -605,6 +609,15 @@
     } else {
       card.append(element("pre", "question-details", q.details || ""));
     }
+    if (q.allowed) {
+      // Allowed for the chat already (core/approval.py CHAT_ALLOWED): shown, not asked. Kept as
+      // a settled card, so what the tool did is still added to it.
+      card.append(element("div", "question-done yes", t("ask.allowed")));
+      current.parentElement.insertBefore(card, current);
+      settled[q.id] = card;
+      scrollDown();
+      return;
+    }
     if (q.refused) {
       // Refused without asking (core/approval.py): no buttons, and the reason.
       card.append(element("div", "question-done no", `${t("ask.refused")}: ${q.refused}`));
@@ -618,16 +631,22 @@
     const buttons = element("div", "question-buttons");
     const yes = element("button", "question-yes", t("ask.yes"));
     const no = element("button", "question-no", t("ask.no"));
-    for (const [button, answer] of [[yes, true], [no, false]]) {
+    const choices = [[yes, true, false], [no, false, false]];
+    if (["Create File", "Overwrite File", "Append to File"].includes(q.operation)) {
+      const always = element("button", "question-always", t("ask.always"));
+      always.title = t("ask.always.title");
+      choices.splice(1, 0, [always, true, true]);
+    }
+    for (const [button, answer, always] of choices) {
       button.type = "button";
       button.addEventListener("click", async () => {
         buttons.querySelectorAll("button").forEach((b) => { b.disabled = true; });
-        if (!(await call("answer", q.id, answer)) && questions[q.id]) {
+        if (!(await call("answer", q.id, answer, always)) && questions[q.id]) {
           buttons.querySelectorAll("button").forEach((b) => { b.disabled = false; });
         }
       });
     }
-    buttons.append(yes, no);
+    buttons.append(...choices.map(([button]) => button));
     card.append(buttons);
     if (q.spoken) card.append(element("div", "question-say", t("ask.say")));
     current.parentElement.insertBefore(card, current);
@@ -1126,6 +1145,10 @@
         // and the button would stay a stop button. Events arrive in order.
         if (event.via !== "voice") { typing = true; updateControls(); }
         addMessage("user", event.text, event.via === "voice" ? t("via.voice") : "", event.files);
+        if (event.via === "voice" && event.files && event.files.length) {
+          attached = attached.filter((file) => !event.files.includes(file.path));
+          renderAttached();
+        }
         break;
       case "assistant_start":
         currentText = "";
@@ -1290,6 +1313,7 @@
       return chip;
     }));
     box.hidden = attached.length === 0;
+    if (live()) call("set_attached", attached.map((file) => file.path));    // a spoken message takes them too
     updateControls();
   }
 

@@ -206,6 +206,15 @@ In the first version the model answered the Turkish requests with "Dosyayı olu�
 - **Answering out loud has not been tried with a live microphone.** It has been tested with a fake voice loop and with the loop's own listening fed fake frames.
 - **The page has no automated tests.** The card, and the rule that it stays when a reply is empty, were checked in the browser preview.
 
+## Fewer questions in one chat
+
+Each file change asks, and in the first live test (18 December 2026) making a file, adding code to it and making a second one asked three times, on top of the model asking in its reply. So:
+
+- **"Allow in this chat"** on a card for making or adding to a file: the next ones are made without a question, and still shown, as "Allowed for this chat", and logged. Deleting, a sensitive file, a command, a download and a connected program still ask every time. Opening another chat ends it.
+- **The model does not ask first.** It is told that reading, listing, searching and checking the system need no permission, and that a change is asked about on the screen. Replaying the questions of the live test (time, date, temperatures, a folder; 5 times each, both languages), 35 of 35 were answered right, and none asked first.
+- **The time and date** go in front of each question sent, not in the system prompt, which would then change every minute and make Ollama read the whole conversation again. Asked "Saat kaç?", the model had said it could not tell.
+- **A file dropped on the window** goes with the next message, said or typed. Asked out loud about it, the model had never seen it.
+
 ## Running commands
 
 The window can also run a command, after a click on its card.

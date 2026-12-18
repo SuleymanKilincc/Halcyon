@@ -163,6 +163,9 @@ class Session:
         self._mic_starting = False     # a voice loop is being built (owns the model already)
         self._voice_thread: threading.Thread | None = None
 
+        self._attached: list[str] = []      # files on the page for the next message: a spoken one too
+        self._turn_files: tuple[str, ...] = ()   # what the spoken turn being answered was given
+
         self.history = history
         self.chat_id: int | None = None     # the saved chat on screen; None until its first message
         self.project: dict | None = None    # the project of the chat on screen, or of the next one
@@ -412,7 +415,12 @@ class Session:
 
         def user(transcript: Any) -> None:  # noqa: ANN401
             self._typed(False)
-            self.emit({"type": "user", "text": transcript.text, "via": "voice"})
+            # Files dropped on the window go with the next message, said or typed (found in a live
+            # test: "the file I gave you" was asked out loud, and the model had never seen it).
+            with self._lock:
+                self._turn_files, self._attached = tuple(self._attached), []
+            files = list(self._turn_files)
+            self.emit({"type": "user", "text": transcript.text, "via": "voice", **({"files": files} if files else {})})
             self.emit({"type": "assistant_start"})
 
         def speech_start() -> None:
@@ -437,7 +445,7 @@ class Session:
             on_error=lambda exc: self.emit({"type": "error", "message": str(exc)}),
         )
         try:
-            loop = assistant.make_voice_loop(assistant.handler, events)
+            loop = assistant.make_voice_loop(self._voice_handler, events)
         except Exception as exc:  # noqa: BLE001
             with self._lock:
                 self._mic_starting = False
@@ -473,6 +481,20 @@ class Session:
             # in its microphone-on state with the message box off (found in review).
             self.emit({"type": "mic", "on": False})
             self.emit({"type": "state", "state": "ready"})
+
+    def _voice_handler(self, transcript: Any) -> Iterator[str]:  # noqa: ANN401 - voice.stt.Transcript
+        from dataclasses import replace
+
+        files, self._turn_files = self._turn_files, ()
+        if files:
+            transcript = replace(transcript, files=files)
+        return self.assistant.handler(transcript)
+
+    def set_attached(self, files: list | None) -> bool:
+        """The files on the page waiting for the next message, so a spoken one gets them too."""
+        with self._lock:
+            self._attached = attachments.clean(files)
+        return True
 
     def set_wake_word(self, on: bool, language: str = "") -> bool:
         """Answer speech only after "Hey Halcyon" (voice/wake.py): from now on, and whenever the microphone is on."""
@@ -559,7 +581,7 @@ class Session:
         the reply's thread, which waits here. The stop button, or the microphone turned off during
         a spoken turn, ends the wait with a no; so does silence for `answer_seconds`.
         """
-        from core.approval import NO, NO_ANSWER, STOPPED, YES
+        from core.approval import ALWAYS, NO, NO_ANSWER, STOPPED, YES
 
         number = request["id"]
         waiter, box = threading.Event(), []
@@ -614,7 +636,7 @@ class Session:
                     continue
             if waiter.wait(0.05):
                 # A stop wins over an Allow that arrives with it (found in review).
-                answer = STOPPED if ended() else (YES if box and box[0] == YES else NO)
+                answer = STOPPED if ended() else (box[0] if box and box[0] in (YES, ALWAYS) else NO)
                 break
             if ended():
                 answer = STOPPED
@@ -629,9 +651,12 @@ class Session:
         flag = getattr(self.assistant.llm, "_cancel", None) if self.assistant else None
         return bool(flag is not None and flag.is_set())
 
-    def answer(self, number: int, yes: bool) -> bool:
-        """The user's answer to a question on the screen. False when it is no longer waiting."""
-        from core.approval import NO, YES
+    def answer(self, number: int, yes: bool, always: bool = False) -> bool:
+        """
+        The user's answer to a question on the screen. False when it is no longer waiting. `always`:
+        the same kind of change is not asked about again in this chat (core/approval.py CHAT_ALLOWED).
+        """
+        from core.approval import ALWAYS, NO, YES
 
         with self._lock:
             waiting = self._questions.get(int(number))
@@ -640,7 +665,7 @@ class Session:
             waiter, box, deadline = waiting
             if box or time.monotonic() >= deadline:
                 return False              # answered already, or too late to count
-            box.append(YES if yes is True else NO)
+            box.append((ALWAYS if always is True else YES) if yes is True else NO)
         waiter.set()
         return True
 
@@ -726,6 +751,8 @@ class Session:
     def _switch(self, chat_id: int | None, messages: list[dict], project: dict | None) -> None:
         """(Under the lock.) Put another conversation on screen and in the model's history."""
         self.chat_id = chat_id
+        if self.approvals is not None:
+            self.approvals.forget_allowed()
         self._use_project(project)
         self._reply = []
         self._restore = messages

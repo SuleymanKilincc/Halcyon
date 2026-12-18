@@ -90,7 +90,10 @@ def capability_statement(tools: list[Any]) -> str:
     lines = []
     if can:
         lines.append("What you can do, using your tools: " + "; ".join(can) + ". "
-                     "Call a tool only when the request needs it.")
+                     "Call a tool only when the request needs it. Reading, listing, searching and checking the "
+                     "system never need permission: when the request needs them, call the tool at once, and never "
+                     "ask \"shall I check?\" (\"kontrol edeyim mi?\"). For a change, do not ask in your reply either: "
+                     "the user is asked before it happens, and asking twice tires them.")
     else:
         lines.append("You have no tools in this conversation.")
     if any(name in enabled for name in ("write_file", "append_to_file", "delete_file")):

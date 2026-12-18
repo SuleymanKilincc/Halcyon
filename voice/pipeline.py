@@ -282,6 +282,17 @@ class VoiceLoop:
             return
         timings.transcribed = time.perf_counter()
 
+        if self.wake_word and not transcript.is_empty:
+            # Awake after a reply, "Hey Halcyon" still calls: by itself it is answered "Efendim?",
+            # and before a request it is not part of it (found in a live test).
+            request = after_call(transcript.text)
+            if request == "":
+                self.say(CALLED.get(self.called_in or self._language, CALLED["en"]))
+                self.detector.reset()
+                self._stay_awake()
+                return
+            if request is not None:
+                transcript = replace(transcript, text=request)
         if transcript.is_empty:
             # Noise that cleared the VAD but carried no words. Say nothing: an
             # assistant that answers coughs is worse than one that occasionally

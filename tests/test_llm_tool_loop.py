@@ -343,7 +343,7 @@ def test_many_large_results_in_one_turn_are_fitted_to_the_context_and_the_newest
     results = [m["content"] for m in messages if m["role"] == "tool"]
     assert results[-1] == "result 4 " + "x" * 3900                    # the newest, whole
     assert all("shortened" in r for r in results[:-1])
-    assert messages[0] == {"role": "user", "content": "go"}           # the question is kept
+    assert messages[0]["role"] == "user" and messages[0]["content"].endswith("\ngo")   # the question is kept
     stored = [m["content"] for m in llm._history if m.get("role") == "tool"]
     assert stored[0] == "result 0 " + "x" * 3900                       # the history itself is untouched
 
@@ -514,18 +514,24 @@ def test_a_nudge_never_leaves_two_replies_in_a_row_in_the_history():
 
 # ------------------------------------------------------------------ found in the third measured round
 
-def test_an_announcement_repeated_after_nudges_is_said_once_and_then_admitted():
-    """Measured: "Dosyayı okuyarak toplantı tarihini bulacağım." three times in one reply."""
+def test_an_announcement_repeated_after_nudges_is_not_said_and_then_admitted():
+    """
+    Measured: "Dosyayı okuyarak toplantı tarihini bulacağım." three times in one reply. A request
+    that names a place now holds the first round too, so it is not said at all (live test,
+    18 December 2026: an offer to look was shown before the answer).
+    """
     same = "Dosyayı okuyarak toplantı tarihini bulacağım."
     llm = make_llm([[text(same)], [text(same)], [text(same)]], tools=[shout])
     reply = "".join(llm.stream("C:/docs/meeting.docx toplantı hangi gün?", language="tr"))
-    assert reply.count(same) == 1
-    assert reply.endswith("Bunu tamamlayamadım efendim.")
+    assert reply.count(same) == 0
+    assert reply.strip() == "Bunu tamamlayamadım efendim."
 
 
 def test_a_nudged_round_that_answers_is_said():
     llm = make_llm([[text("Let me check the file.")], [text("The file says 42.")]], tools=[shout])
-    assert "".join(llm.stream("What is in C:/data/x.txt?")) == "Let me check the file. The file says 42."
+    assert "".join(llm.stream("What is in C:/data/x.txt?")).strip() == "The file says 42."   # the offer is held
+    llm = make_llm([[text("Let me check.")], [text("It says 42.")]], tools=[shout])
+    assert "".join(llm.stream("What does it say?")) == "Let me check. It says 42."            # no place named: said
 
 
 @tool
