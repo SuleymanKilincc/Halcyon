@@ -44,7 +44,7 @@ Rechecked on 2026-12-18 for the roadmap item "the licence of everything the inst
 | `piper-tts` | PyPI | **GPL-3.0-or-later** | As above (Code). |
 | `py7zr`, `pyppmd`, `pybcj`, `inflate64`, `multivolumefile` | PyPI | LGPL-2.1-or-later | Used as libraries, unchanged. |
 | `certifi`, `tqdm`, `orjson` | PyPI | MPL-2.0 (with MIT or Apache for the last two) | File-level copyleft; unchanged, so nothing to do. |
-| `av` (PyAV, needed by `faster-whisper`) | PyPI | BSD-3-Clause for PyAV; **the FFmpeg inside its Windows wheel** | FFmpeg reports `LGPL version 3 or later` and was built without `--enable-gpl`, but the wheel also carries `libx264` and `libx265`, which are GPL. A fork offers LGPL-only wheels ([WyattBlue/pyav](https://github.com/WyattBlue/pyav)). **Open: ask which terms apply before selling.** |
+| `av` (PyAV, needed by `faster-whisper`) | PyPI | BSD-3-Clause for PyAV; **the FFmpeg inside its Windows wheel** | FFmpeg reports `LGPL version 3 or later` and was built without `--enable-gpl`, but the wheel also carries `libx264` and `libx265`, which are GPL. A fork offers LGPL-only wheels ([WyattBlue/pyav](https://github.com/WyattBlue/pyav)). **No longer installed** (from 2026-12-18): setup installs faster-whisper without its requirements (`requirements-no-deps.txt`), and `voice/stt.py` stands in for PyAV, which only decodes audio files Halcyon never gives Whisper. Checked with PyAV blocked: the GPU Whisper still heard the call. An environment set up before keeps it, unused. |
 | `clr-loader` (needed by `pywebview`) | PyPI | not stated in its metadata | **Open.** |
 | `rarfile` | PyPI | not installed on the development machine | **Open.** |
 | Whisper `base`, `small` | [Systran](https://huggingface.co/Systran/faster-whisper-small) | MIT (model card) | Conversions of OpenAI's Whisper, which is MIT. |
@@ -53,7 +53,7 @@ Rechecked on 2026-12-18 for the roadmap item "the licence of everything the inst
 | `qwen3.5:2b`, `4b`, `27b` | Ollama | Apache-2.0 expected | **Not checked:** not installed here, and the check reads the licence Ollama ships with the model. |
 | Piper voices (Turkish, English) | Hugging Face | **CC BY-NC-SA 4.0** | Non-commercial. To be replaced. |
 
-**So, before anything is sold:** the voices and Piper's engine (known), and three open questions above: PyAV's x264 and x265, `clr-loader` and `rarfile`. The 2B, 4B and 27B models need `ollama show --license` once they are here. NVIDIA's terms come with the PyTorch download; a product that installs it for the customer should say so.
+**So, before anything is sold:** the voices and Piper's engine (known), and two open questions above: `clr-loader` and `rarfile`. PyAV, with its x264 and x265, is no longer installed. The 2B, 4B and 27B models need `ollama show --license` once they are here. NVIDIA's terms come with the PyTorch download; a product that installs it for the customer should say so.
 
 ## What this means in practice
 
