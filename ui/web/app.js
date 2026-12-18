@@ -58,7 +58,10 @@
       "chats.search": "Search chats", "chats.none": "No chat contains that.",
       "settings.memory": "Memory", "memory.placeholder": "For example: My cat is called Pamuk.", "memory.add": "Add",
       "memory.note": "Halcyon knows these in every chat. Ask it to remember something, or write it here. They stay on this computer until you delete them, also when a chat is deleted.",
-      "memory.off": "Halcyon is not remembering anything in this window.", "memory.forget": "Forget",
+      "memory.off": "Halcyon is not remembering anything in this window.",
+      "history.title": "Questions asked", "history.note": "The latest changes Halcyon asked about, newest first. The whole record is audit.jsonl in the chats' folder.",
+      "history.none": "Nothing has been asked yet.", "history.open": "Show the record", "history.voice": "said",
+      "history.refused": "Refused without asking", "history.result": "Result", "memory.forget": "Forget",
       "memory.forgetAll": "Forget everything", "memory.forgetSure": "Forget it all? Click again",
       "memory.known": "That is remembered already.", "memory.full": "The memory is full: delete something first.",
       "memory.long": "That is too long: one sentence of at most 200 characters.", "memory.failed": "It could not be saved.",
@@ -157,7 +160,10 @@
       "chats.search": "Sohbetlerde ara", "chats.none": "Bunu içeren bir sohbet yok.",
       "settings.memory": "Hafıza", "memory.placeholder": "Örneğin: Kedimin adı Pamuk.", "memory.add": "Ekle",
       "memory.note": "Halcyon bunları her sohbette bilir. Bir şeyi hatırlamasını ondan iste ya da buraya yaz. Sen silene kadar bu bilgisayarda kalırlar, bir sohbeti silsen de.",
-      "memory.off": "Halcyon bu pencerede hiçbir şeyi aklında tutmuyor.", "memory.forget": "Unut",
+      "memory.off": "Halcyon bu pencerede hiçbir şeyi aklında tutmuyor.",
+      "history.title": "İzin geçmişi", "history.note": "Halcyon'un değiştirmeden önce sorduğu son şeyler, en yenisi üstte. Kaydın tamamı sohbetlerin klasöründeki audit.jsonl dosyasında.",
+      "history.none": "Henüz bir şey sorulmadı.", "history.open": "Kaydı göster", "history.voice": "sesle",
+      "history.refused": "Sorulmadan reddedildi", "history.result": "Sonuç", "memory.forget": "Unut",
       "memory.forgetAll": "Hepsini unut", "memory.forgetSure": "Hepsi unutulsun mu? Bir daha tıkla",
       "memory.known": "Bunu zaten hatırlıyor.", "memory.full": "Hafıza dolu: önce bir şey sil.",
       "memory.long": "Bu çok uzun: en fazla 200 karakterlik tek bir cümle yaz.", "memory.failed": "Kaydedilemedi.",
@@ -1495,6 +1501,35 @@
   const forgetAll = $("forget-all");
   let forgetArmed = false;
 
+  // What was asked before a change, and the answers (core/approval.py AuditLog.recent). Paths and
+  // results come from the computer: set as text.
+  async function fillHistory() {
+    const records = live() ? ((await call("approval_history")) || []) : demoHistory();
+    $("history-note").textContent = records.length ? t("history.note") : t("history.none");
+    $("approvals").replaceChildren(...records.map((r) => {
+      const item = element("li", "approval", "");
+      const when = String(r.time || "").replace("T", " ").slice(0, 16);
+      const answer = r.answer === "refused" ? t("history.refused")
+        : r.via === "allowed for this chat" ? t("ask.allowed")
+        : t(SETTLED[r.answer] || "ask.none.done") + (r.via === "voice" ? ` (${t("history.voice")})` : "");
+      const head = element("div", "approval-head", "");
+      head.append(element("span", "approval-what", OPERATIONS[r.operation] ? t(OPERATIONS[r.operation]) : r.operation),
+                  element("span", `approval-answer ${r.answer === "yes" ? "yes" : "no"}`, answer),
+                  element("span", "approval-time", when));
+      item.append(head, element("div", "approval-details", String(r.details || "")));
+      if (r.result) item.append(element("div", "approval-result", `${t("history.result")}: ${r.result}`));
+      return item;
+    }));
+  }
+  function demoHistory() {
+    return [
+      { time: "2026-12-18T11:03:02", operation: "Run Command", details: "Command: python deneme.py\nShell: PowerShell", answer: "yes", via: "screen", result: "✓ The command finished." },
+      { time: "2026-12-18T11:02:54", operation: "Create File", details: "Path: C:/Users/me/Desktop/deneme.py\nSize: 387 bytes", answer: "yes", via: "voice", result: "✓ File written successfully" },
+      { time: "2026-12-18T10:58:10", operation: "Delete File", details: "Path: C:/Users/me/notes.txt", answer: "no", via: "screen", result: "" },
+    ];
+  }
+  $("open-record").addEventListener("click", () => call("open_data_folder"));
+
   async function fillFacts() {
     const on = !!windowSettings.memory || !live();
     $("memory-box").hidden = !on;
@@ -1555,7 +1590,7 @@
     $("mcp-problem").textContent = done.ok ? "" : done.problem;
   });
 
-  function openSettings() { fillConnections(); fillSettings(); $("fact-problem").textContent = ""; fillFacts(); if (!dialog.open) dialog.showModal(); }
+  function openSettings() { fillHistory(); fillConnections(); fillSettings(); $("fact-problem").textContent = ""; fillFacts(); if (!dialog.open) dialog.showModal(); }
 
   $("open-settings").addEventListener("click", openSettings);
   $("close-settings").addEventListener("click", () => dialog.close());

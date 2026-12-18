@@ -180,6 +180,7 @@ The window can create, change and delete files. Each change waits for a yes firs
   - `answer`: yes, no, no answer, stopped or error, plus how it was given (screen or voice) and the words heard;
   - `result`: written for a no too;
   - `refused`: a change that was not asked.
+- **Reading it in the window.** Settings > Questions asked lists the latest 40, newest first: what was asked, the answer (and whether it was said or allowed for the chat), and the first line of the result. Only the last 4,000 lines of the file are read, so a long record does not slow the settings; a damaged line is skipped. "Show the record" opens the folder that holds `audit.jsonl`.
 
   Every entry carries the run's own id, because question numbers start at 1 in each run. If the log cannot be written, the answer is no: an action that cannot be recorded is not taken. If only the result cannot be written, the card says so. With `--no-history` the log is kept in memory only. On Linux and macOS the file is readable by its owner only, as the chats are.
 - **Where it lives.** `core/approval.py` is the broker that `tools.get_user_approval` calls, and `ui/session.py` asks the page and waits. `python -m voice.cli` registers no broker, so these tools stay off in the terminal.

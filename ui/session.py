@@ -885,6 +885,10 @@ class Session:
 
     # These need no idle moment: the list is read afresh for every message.
 
+    def approval_history(self) -> list[dict]:
+        """The latest questions about changes and how they were answered (core/approval.py)."""
+        return self.audit.recent() if self.audit is not None else []
+
     def facts(self) -> list[dict]:
         return self.memory.facts() if self.memory is not None else []
 

@@ -948,3 +948,47 @@ def test_an_honest_english_no_after_a_decline_is_shown():
                    tools=mixed_tools())
     shown = "".join(llm.stream("Create the file C:/t/b.txt", language="en"))
     assert shown == "No file was created, because you declined. I can try another name."
+
+
+# ------------------------------------------------------------------ the record in the settings
+
+def test_the_settings_show_each_question_once_newest_first(tmp_path):
+    log = AuditLog(tmp_path / "audit.jsonl")
+    answers = iter([YES, NO])
+    approvals = Approvals(lambda request: next(answers), log)
+    approvals.note_call("write_file", {"file_path": "a.txt", "content": "x"})
+    assert approvals("Create File", "Path: C:/w/a.txt\nSize: 1 bytes")
+    approvals.note_result("write_file", "✓ File written successfully: C:/w/a.txt\nmore")
+    assert not approvals("Delete File", "Path: C:/w/b.txt")
+    with open(log.path, "a", encoding="utf-8") as f:
+        f.write("not json\n")                                   # a damaged line is skipped
+    newest, oldest = log.recent()
+    assert newest["operation"] == "Delete File" and newest["answer"] == NO and newest["result"] == ""
+    assert oldest["operation"] == "Create File" and oldest["answer"] == YES
+    assert oldest["details"] == "Path: C:/w/a.txt\nSize: 1 bytes"
+    assert oldest["result"] == "✓ File written successfully: C:/w/a.txt"    # the first line only
+    assert len(log.recent(limit=1)) == 1
+
+
+def test_the_settings_say_what_was_refused_and_what_the_chat_allowed(tmp_path):
+    from core.approval import ALWAYS
+
+    log = AuditLog(tmp_path / "audit.jsonl", keep=False)          # kept in memory: shown all the same
+    approvals = Approvals(lambda request: ALWAYS, log)
+    assert approvals("Append to File", "Path: C:/w/a.txt") and approvals("Append to File", "Path: C:/w/a.txt")
+    log.write({"run": "r", "event": "refused", "id": 9, "operation": "Delete File", "details": "Path: C:/Windows",
+               "reason": "a system folder"})
+    refused, allowed, first = log.recent()
+    assert refused["answer"] == "refused" and refused["result"] == "a system folder"
+    assert allowed["via"] == "allowed for this chat" and first["answer"] == YES
+    assert not (tmp_path / "audit.jsonl").exists()
+
+
+def test_the_window_reads_the_record_through_the_session(tmp_path):
+    session, events = make_session(tmp_path, asking_handler())
+    assert session.approval_history() == []
+    session.send_text("delete a.txt")
+    session.answer(wait_for(events, "confirm")["id"], True)
+    wait_for(events, "assistant_done")
+    (record,) = session.approval_history()
+    assert record["operation"] == "Delete File" and record["answer"] == YES
