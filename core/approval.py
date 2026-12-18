@@ -193,6 +193,9 @@ def short(text: Any, limit: int) -> str:  # noqa: ANN401
     return text if len(text) <= limit else text[:limit] + f"... ({len(text)} characters)"
 
 
+RECENT_LINES = 4000   # how much of the record the settings read: a few hundred questions
+
+
 class AuditLog:
     """
     An append-only record of what Halcyon was asked to change and what happened, as JSON lines.
@@ -229,6 +232,38 @@ class AuditLog:
             lines = list(self._memory) if not self.keep else (
                 self.path.read_text(encoding="utf-8").splitlines() if self.path.is_file() else [])
         return [json.loads(line) for line in lines if line.strip()]
+
+    def recent(self, limit: int = 40) -> list[dict]:
+        """
+        The latest questions, newest first, for the settings: one record per question with what was
+        asked, the answer and the result's first line. Read from the last `RECENT_LINES` lines only,
+        so a long record does not slow the settings down. A line that cannot be read is skipped.
+        """
+        with self._lock:
+            lines = list(self._memory) if not self.keep else (
+                self.path.read_text(encoding="utf-8", errors="replace").splitlines() if self.path.is_file() else [])
+        records: dict[tuple, dict] = {}
+        for line in lines[-RECENT_LINES:]:
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(entry, dict):
+                continue
+            run, event = entry.get("run"), entry.get("event")
+            if event in ("asked", "refused"):
+                records[(run, entry.get("id"))] = {
+                    "time": str(entry.get("time", "")), "operation": str(entry.get("operation", "")),
+                    "details": str(entry.get("details", "")), "answer": "refused" if event == "refused" else "",
+                    "via": "", "result": str(entry.get("reason", "")) if event == "refused" else ""}
+            elif event == "answer" and (run, entry.get("id")) in records:
+                records[(run, entry.get("id"))].update(answer=str(entry.get("answer", "")), via=str(entry.get("via", "")))
+            elif event == "result":
+                first = short(str(entry.get("result", "")).strip().split("\n")[0], 200)
+                for number in entry.get("ids") or [entry.get("id")]:
+                    if (run, number) in records:
+                        records[(run, number)]["result"] = first
+        return list(reversed(list(records.values())))[:max(0, int(limit))]
 
 
 def _owner_only(path: Path, mode: int) -> None:

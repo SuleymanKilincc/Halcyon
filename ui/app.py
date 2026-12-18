@@ -182,6 +182,10 @@ class Bridge:
         """Choose a folder in the system's own dialog. "" when it was cancelled."""
         return choose_folder(self._window, str(start or "")) if self._window is not None else ""
 
+    def approval_history(self) -> list:
+        """What Halcyon asked before changing something, and the answers, for the settings."""
+        return self._session.approval_history() if self._session else []
+
     def facts(self) -> list:
         """What the user asked to be remembered (core/memory.py), for the settings."""
         return self._session.facts() if self._session else []
