@@ -234,13 +234,13 @@ class VoiceLoop:
         # with it "Hey Allison" is written as the call (docs/VOICE.md).
         hint = HINT if (self.called_in or self._language) == "tr" else None
         try:
-            heard = self.transcriber.transcribe(head, hint=hint)
+            heard = self.transcriber.transcribe(head, hint=hint, again=True)
             request = after_call(heard.text)
             if request is None:
                 return
             self.events.emit("on_speech_start")       # the model can wake while the rest is written down
             if len(audio) > len(head):
-                heard = self.transcriber.transcribe(audio, hint=hint)
+                heard = self.transcriber.transcribe(audio, hint=hint, again=True)
                 again = after_call(heard.text)
                 request = heard.text if again is None else again
         except Exception as exc:  # noqa: BLE001

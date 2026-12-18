@@ -79,7 +79,7 @@ def loop(monkeypatch):
     made.state = State.LISTENING
 
     def hear(text, seconds=1.0, head=None):
-        def transcribe(audio, hint=None):
+        def transcribe(audio, hint=None, again=False):
             made.hints.append(hint)
             made.lengths.append(len(audio) / SAMPLE_RATE)
             short = head is not None and len(audio) < seconds * SAMPLE_RATE

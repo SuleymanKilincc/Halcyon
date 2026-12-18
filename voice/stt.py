@@ -190,8 +190,14 @@ class Transcriber:
         """
         self._model.transcribe(np.zeros(SAMPLE_RATE, dtype=np.float32), beam_size=1)
 
-    def transcribe(self, audio: np.ndarray, language: str | None = None, hint: str | None = None) -> Transcript:
-        """`hint`: words to expect, in place of the usual ones (STTSettings.hotwords)."""
+    def transcribe(self, audio: np.ndarray, language: str | None = None, hint: str | None = None,
+                   again: bool = False) -> Transcript:
+        """
+        `hint`: words to expect, in place of the usual ones (STTSettings.hotwords). `again`: audio
+        taken for a third language is written down once more in the likelier of ours, not dropped.
+        Used while listening for "Hey Halcyon": in noise, most Turkish calls were taken for French,
+        Portuguese or Chinese, and the call was lost (docs/VOICE.md).
+        """
         duration_ms = int(len(audio) * 1000 / SAMPLE_RATE)
         if duration_ms < self.settings.min_utterance_ms:
             return Transcript("", language or "", 0.0, duration_ms, 0)
@@ -218,7 +224,9 @@ class Transcriber:
             probs = dict(getattr(info, "all_language_probs", None) or [])
             final = max(candidates, key=lambda code: probs.get(code, 0.0))
             probability = probs.get(final, 0.0)
-            if self.settings.drop_other_languages and text:
+            if again:
+                text, _ = self._decode(audio, final, hint or self.settings.hotwords)
+            elif self.settings.drop_other_languages and text:
                 text, dropped = "", "unintelligible"
 
         if self.settings.phantom_filter and text and is_phantom(text):

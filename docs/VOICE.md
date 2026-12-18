@@ -252,11 +252,24 @@ A setting, off by default (`voice/wake.py`; Settings > Microphone, or `--wake`).
 | Whisper small, English | 18 / 18 | 17 / 18 | 15 / 18 |
 | Whisper large-v3-turbo, English | 18 / 18 | 13 / 18 | 7 / 18 |
 
+**Noise was mostly taken for another language.** Of the Turkish calls lost far away or in noise, every one that came back empty had been detected as French, Portuguese, Japanese, Korean, Russian or Chinese, and was then dropped as not understood (`STTSettings.drop_other_languages`). While Halcyon sleeps, such audio is now written down once more in the likelier of Turkish and English, and only then searched for the call. That costs a second look, about 0.5 s, only for that audio. Ordinary turns still drop it.
+
+Measured on 18 December 2026, the same way (`--rounds 3`):
+
+| Calls heard | Clean | Far | Noisy |
+|---|---|---|---|
+| Whisper small, Turkish | 34 / 36 | 32 / 36 | 27 / 36 |
+| Whisper large-v3-turbo, Turkish | 35 / 36 | 30 / 36 | 28 / 36 |
+| Whisper small, English | 18 / 18 | 18 / 18 | 16 / 18 |
+| Whisper large-v3-turbo, English | 17 / 18 | 12 / 18 | 10 / 18 |
+
+The voice is synthesised afresh each run and never sounds quite the same, so the same setting moves by a few calls between runs: measured side by side on the same clips, writing down again took small from 25 to 32 far away and from 14 to 24 in noise, and large-v3-turbo from 28 to 32 and from 21 to 26. English hardly changed: it was seldom taken for a third language. Ordinary speech still woke it 0 times in 144 for each model.
+
 **The price is a call to somebody else.** With the hint, a Turkish call to a similar name ("Hey Halime", "Hey Hakan") woke it 2 times in 36 with small and 3 in 36 with large-v3-turbo; before, never. "Hey Allison" said in a Turkish window wakes large-v3-turbo about every second time. Ordinary speech never woke it, 0 times in 144 for each model.
 
 One look takes 0.35 s with small and 0.48 s with large-v3-turbo on that card.
 
-So it works close to the microphone, often from across a quiet room, and not reliably in noise.
+So it works close to the microphone and from across a quiet room, and hears about three Turkish calls in four in strong noise (3 dB). Calls to a similar name ("Hey Hakan", "Hey Halime") still wake it now and then, mostly in noise: 2 in 36 with small and 6 in 36 with large-v3-turbo in the last run; second looks did not add to them in the side-by-side run.
 
 **Not measured yet:** a real voice, and what transcribing a talkative room costs in heat and battery.
 
