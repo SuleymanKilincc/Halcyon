@@ -170,3 +170,10 @@ def test_a_missing_model_is_downloaded_once_with_its_size_announced(monkeypatch,
     Transcriber(STTSettings(model="base", device="cpu"))
     assert calls == [True, False]
     assert "145 MB" in capsys.readouterr().out
+
+
+def test_while_listening_for_the_call_another_language_is_written_down_again_in_ours():
+    fake = FakeWhisper({**PORTUGUESE_GUESS, "tr": ("Hey Halcyon, saat kaç?", Info("tr", 1.0))})
+    result = transcriber_with(fake).transcribe(AUDIO, again=True)
+    assert result.text == "Hey Halcyon, saat kaç?" and result.dropped == "" and result.language == "tr"
+    assert fake.requested == [None, "tr"]

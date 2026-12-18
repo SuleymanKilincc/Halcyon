@@ -104,7 +104,7 @@ def main() -> int:
             called = group.startswith("called")
             hint = HINT if group.endswith("tr") and not options.old_hint else None      # as voice/pipeline.py does
             started = time.perf_counter()
-            heard = transcriber.transcribe(audio, hint=hint).text
+            heard = transcriber.transcribe(audio, hint=hint, again=not options.old_hint).text      # as voice/pipeline.py does
             spent += time.perf_counter() - started
             ok = (after_call(heard) is not None) is called
             key = (group, condition)
