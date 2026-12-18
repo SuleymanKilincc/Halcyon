@@ -321,12 +321,21 @@ Programs that speak the Model Context Protocol can lend Halcyon their tools. Set
 - **What comes back is information, not instructions.** After it, as after a web page, a local file opens only when the user named it, commands and downloads are refused, and nothing is sent to another program. Nothing is sent to a program after a web page either.
 - **A program gets no keys it was not given.** It sees the paths it needs to run, and its own `env`, not the rest of the environment. `mcp.json` holds those keys as plain text, beside the chats.
 - **It is still a program.** It runs with the user's rights: the card covers what Halcyon sends to it, not what it does by itself. Some (`npx`, `uvx`) download themselves at the first start.
-- **The context is small.** All descriptions together get 6,000 characters. Tools that do not fit are left out, and the settings say how many.
+- **The context is small.** All descriptions together get 6,000 characters. When they need more they are shortened first, and only then are tools left out; the settings say so. Naming the few tools you need in `tools` keeps their descriptions long.
 - **Only programs on this computer.** Servers behind a web address are not supported.
 
-**Measured** on 17 December 2026 with qwen3.5:9b and a small test program with three tools (notes, a weather station), 10 requests in Turkish and English, 10 times each: the right tool, or none when none was needed, in 100 of 100. When the call was declined, the model first claimed in Turkish that the note had been saved. Such a reply is now replaced by a sentence that says it was not done; in the last 20 declined calls no false claim was shown. It was also connected to one real program, the server of claude-mem, which listed its 22 tools; none was called.
+**Measured** on 17 December 2026 with qwen3.5:9b and a small test program with three tools (notes, a weather station), 10 requests in Turkish and English, 10 times each: the right tool, or none when none was needed, in 100 of 100. When the call was declined, the model first claimed in Turkish that the note had been saved. Such a reply is now replaced by a sentence that says it was not done; in the last 20 declined calls no false claim was shown. 
 
-**Not tried:** programs fetched with `npx` or `uvx`, and calls to a real program.
+**With a real program,** the MCP project's own filesystem server (2.4.3, 16 tools), on a folder made for the test, 5 times each:
+
+| Request | All 16 tools, shortened | Four tools named |
+|---|---|---|
+| List a folder, read a file, make a folder (5 requests) | 25 / 25 | 25 / 25 |
+| Find files by a part of their name | 0 / 5 | 1 / 5 |
+
+The search fails because this server wants a pattern such as `**/*robot*`, and the model sends `robot`; it then says that nothing was found. In an earlier run the folder was called "Deneme klasörü ğş", and the model left a word out of the path in 4 of 5 listings. This trial also found three faults the small test program had not: half the tools were left out, a folder the program had made was reported as "I have not changed any file", and some answers were said twice. All three are fixed.
+
+**Not tried:** programs that `npx` or `uvx` fetch by themselves, and programs that need a key.
 
 ## Checked
 

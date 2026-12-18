@@ -67,7 +67,8 @@
       "mcp.off": "Programs cannot be connected in this window.",
       "mcp.how": "Paste what the program's page gives for mcp.json. Its command is started on this computer, so add only programs you trust; some download themselves at the first start.",
       "mcp.starting": "starting…", "mcp.failed": "not connected", "mcp.disabled": "switched off",
-      "mcp.tools": "{n} tools", "mcp.left": "{n} more do not fit: name the ones you want in \"tools\"",
+      "mcp.tools": "{n} tools", "mcp.short": "their descriptions were shortened to fit: it works better with fewer, named in \"tools\"",
+      "mcp.left": "{n} more do not fit: name the ones you want in \"tools\"",
       "op.tool": "Use a connected program", "ask.title.tool": "Halcyon wants to use a connected program",
       "op.remember": "Remember this in every chat", "op.forget": "Forget this",
       "ask.title.remember": "Halcyon wants to remember something. Allow it?", "ask.title.forget": "Halcyon wants to forget something. Allow it?",
@@ -163,7 +164,8 @@
       "mcp.off": "Bu pencerede program bağlanamaz.",
       "mcp.how": "Programın sayfasında mcp.json için verilen metni yapıştır. Komutu bu bilgisayarda çalıştırılır, bu yüzden yalnızca güvendiğin programları ekle; bazıları ilk açılışta kendini indirir.",
       "mcp.starting": "başlatılıyor…", "mcp.failed": "bağlanamadı", "mcp.disabled": "kapalı",
-      "mcp.tools": "{n} araç", "mcp.left": "{n} araç daha sığmadı: istediklerini \"tools\" içinde yaz",
+      "mcp.tools": "{n} araç", "mcp.short": "sığsın diye açıklamaları kısaltıldı: \"tools\" içinde daha az araç yazarsan daha iyi çalışır",
+      "mcp.left": "{n} araç daha sığmadı: istediklerini \"tools\" içinde yaz",
       "op.tool": "Bağlı bir programı kullan", "ask.title.tool": "Halcyon bağlı bir programı kullanmak istiyor",
       "op.remember": "Bunu her sohbette hatırla", "op.forget": "Bunu unut",
       "ask.title.remember": "Halcyon bir şeyi hatırlamak istiyor. İzin veriyor musun?", "ask.title.forget": "Halcyon bir şeyi unutmak istiyor. İzin veriyor musun?",
@@ -1508,7 +1510,7 @@
       const state = s.state === "on" ? t("mcp.tools").replace("{n}", s.tools.length)
         : s.state === "starting" ? t("mcp.starting") : s.state === "off" ? t("mcp.disabled")
         : `${t("mcp.failed")}: ${s.problem}`;
-      const more = s.left_out ? ` · ${t("mcp.left").replace("{n}", s.left_out)}` : "";
+      const more = s.left_out ? ` · ${t("mcp.left").replace("{n}", s.left_out)}` : s.shortened ? ` · ${t("mcp.short")}` : "";
       const line = element("span", s.state === "failed" ? "failed" : "", `${s.name}: ${state}${more}`);
       line.title = s.tools.join(", ");
       item.append(line);

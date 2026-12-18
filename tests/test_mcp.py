@@ -14,7 +14,7 @@ import pytest
 import config
 from core import mcp
 from core.approval import NO, PREVIEW_CHARS, USE_TOOL, YES, Approvals, AuditLog, spoken_question
-from core.llm import PROGRAM_NOT_DONE
+from core.llm import NOT_CHANGED, PROGRAM_NOT_DONE
 from core.mcp import ConfigProblem, Connections, Server, ServerProblem, read_config
 from test_llm_tool_loop import make_llm, text, tool_call
 from test_ui_session import make, wait_for
@@ -199,6 +199,18 @@ def test_tools_that_do_not_fit_are_left_out_and_counted(connected):
     assert connections.describe()[0]["left_out"] == 60 - len(tools)
 
 
+def test_descriptions_are_shortened_before_a_tool_is_left_out(connected, monkeypatch):
+    connections = connected(json.dumps({"mcpServers": {"Many": entry("many"), "Notes": entry()}}))
+    both = connections.tools()
+    assert {t.server for t in both.values()} == {"Many", "Notes"}                    # taken in turn
+    assert len([t for t in both.values() if t.server == "Notes"]) == 5
+    many = next(s["server"] for s in connections._servers if s["name"] == "Many")
+    monkeypatch.setattr(many, "tools", many.tools[:16])
+    tools = connections.tools()
+    assert len(tools) == 21 and all(s["shortened"] and not s["left_out"] for s in connections.describe())
+    assert len(tools["mcp_Many_tool1"].spec["function"]["description"]) < 160
+
+
 def test_one_broken_program_does_not_matter_to_the_others(connected):
     text = json.dumps({"mcpServers": {"Bad": entry("fails"), "Good": entry(), "Not now": entry(disabled=True)}})
     connections = connected(text)
@@ -264,7 +276,7 @@ class Offered:
 
     class Tool:
         def __init__(self, name, server, result):
-            self.name, self.server, self.result, self.calls = name, server, result, []
+            self.name, self.server, self.result, self.calls, self.reads = name, server, result, [], False
             self.spec = {"type": "function", "function": {"name": name, "parameters": {"type": "object"}}}
 
         def invoke(self, arguments):
@@ -309,6 +321,23 @@ def test_a_reply_cannot_claim_what_a_program_did_not_do(result, reply, shown):
     llm.connected.b.result = result
     assert "".join(llm.stream("Bunu gönder", language="tr")).strip() == shown
     assert llm._history[-1]["content"] == shown
+
+
+@pytest.mark.parametrize(("reads", "shown"), [(False, "Klasörü oluşturdum."), (True, NOT_CHANGED["tr"])])
+def test_a_change_made_by_a_program_is_a_change_but_a_read_is_not(reads, shown):
+    # With the real filesystem server the folder was made, and the reply said no file had been changed.
+    llm = make_llm([[tool_call("mcp_b_send", path="x")], [text("Klasörü oluşturdum.")], [text("Klasörü oluşturdum.")]],
+                   tools=[builtin("write_file", "✓")])
+    llm.connected = Offered()
+    llm.connected.b.reads = reads
+    assert "".join(llm.stream("b programıyla yeni bir klasör oluştur", language="tr")).strip() == shown
+
+
+def test_an_answer_that_offers_more_is_said_once():
+    answer = "There is one file. Would you like me to read it?"
+    llm = make_llm([[tool_call("mcp_a_read", q="x")], [text(answer)]])
+    llm.connected = Offered()
+    assert "".join(llm.stream("List C:/notes with a")).strip() == answer
 
 
 def test_nothing_is_sent_to_a_program_after_a_web_page():

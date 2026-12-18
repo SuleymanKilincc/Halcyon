@@ -41,8 +41,10 @@ VERSIONS = ("2025-06-18", "2025-11-25", "2025-03-26", "2024-11-05")
 START_SECONDS = 60.0         # a server may fetch itself at its first start (npx, uvx)
 CALL_SECONDS = 60.0
 MESSAGE_BYTES = 8_000_000    # one message; more is taken for a broken server
-DESCRIPTION_CHARS = 300
-FIELD_CHARS = 120
+# How long one tool's and one argument's description may be: the first pair with which everything fits
+# is used. The filesystem server's 16 tools need more than twice the room at full length, and half of
+# them were left out, listing a folder among them (measured on 17 December 2026).
+LENGTHS = ((300, 120), (140, 60), (140, 0), (100, 0), (70, 0))
 SPECS_CHARS = 6000           # all descriptions together, of the 8k-token context
 CONFIG_CHARS = 50_000
 
@@ -342,7 +344,7 @@ def _text_of(result: dict) -> str:
 
 # ------------------------------------------------------------------ what the model is told
 
-def _field(schema: Any) -> dict:  # noqa: ANN401
+def _field(schema: Any, chars: int) -> dict:  # noqa: ANN401
     """One argument's description, in the few words Ollama passes on."""
     schema = schema if isinstance(schema, dict) else {}
     kind = schema.get("type")
@@ -353,29 +355,29 @@ def _field(schema: Any) -> dict:  # noqa: ANN401
     if isinstance(kind, list):
         kind = next((k for k in kind if k != "null"), None)
     found: dict = {"type": kind if isinstance(kind, str) else "object" if "$ref" in schema else "string"}
-    said = clean(schema.get("description"))[:FIELD_CHARS]
+    said = clean(schema.get("description"))[:chars]
     inside = schema.get("properties")
-    if isinstance(inside, dict) and inside:
+    if isinstance(inside, dict) and inside:              # kept at every length: nothing else names them
         said = f"{said} Has: {', '.join(clean(k) for k in list(inside)[:12])}".strip()
     if said:
         found["description"] = said
     if isinstance(schema.get("enum"), list):
         found["enum"] = schema["enum"][:20]
     if found["type"] == "array":
-        found["items"] = _field(schema.get("items"))
+        found["items"] = _field(schema.get("items"), chars)
     return found
 
 
-def _spec(name: str, server: str, tool: dict) -> dict:
+def _spec(name: str, server: str, tool: dict, lengths: tuple[int, int] = LENGTHS[0]) -> dict:
     schema = tool.get("inputSchema") if isinstance(tool.get("inputSchema"), dict) else {}
     fields = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
     required = schema.get("required") if isinstance(schema.get("required"), list) else []
     said = clean(tool.get("description"))
-    if len(said) > DESCRIPTION_CHARS:
-        said = said[:DESCRIPTION_CHARS].rsplit(" ", 1)[0] + "..."
+    if len(said) > lengths[0]:
+        said = said[:lengths[0]].rsplit(" ", 1)[0] + "..."
     return {"type": "function", "function": {
         "name": name, "description": f"[{server}] {said or tool['name']}",
-        "parameters": {"type": "object", "properties": {str(k): _field(v) for k, v in fields.items()},
+        "parameters": {"type": "object", "properties": {str(k): _field(v, lengths[1]) for k, v in fields.items()},
                        "required": [k for k in required if k in fields]}}}
 
 
@@ -399,10 +401,14 @@ def card(server: str, tool: str, arguments: dict) -> str:
 class Tool:
     """One tool of one server, as the tool loop calls it."""
 
-    def __init__(self, name: str, server: Server, tool: dict) -> None:
+    def __init__(self, name: str, server: Server, tool: dict, lengths: tuple[int, int] = LENGTHS[0]) -> None:
         self.name = name
         self.server = server.name
-        self.spec = _spec(name, server.name, tool)
+        self.spec = _spec(name, server.name, tool, lengths)
+        # What the program says of its tool, believed for one thing only: a reply may claim a change after
+        # a tool that changes things, not after one that says it only reads (core/llm.py). It asks anyway.
+        hints = tool.get("annotations") if isinstance(tool.get("annotations"), dict) else {}
+        self.reads = hints.get("readOnlyHint") is True
         self._tool = tool["name"]
         self._server = server
 
@@ -506,23 +512,28 @@ class Connections:
         os.replace(draft, self.path)
         self.start()
 
-    def _fitting(self) -> tuple[dict[str, Tool], dict[str, int]]:
-        """The tools the model is offered, and how many of each server did not fit."""
+    def _fitting(self) -> tuple[dict[str, Tool], dict[str, int], bool]:
+        """The tools the model is offered, how many of each server did not fit, and whether they were shortened."""
         with self._lock:
             ready = [item["server"] for item in self._servers if item["state"] == ON and item["server"].running]
+        # One of each program in turn, so a program with many tools does not push out the next one's.
+        turns = itertools.zip_longest(*[[(server, tool) for tool in server.tools] for server in ready])
+        offered = [pair for turn in turns for pair in turn if pair is not None]
         tools: dict[str, Tool] = {}
         left: dict[str, int] = {}
-        room = SPECS_CHARS
-        for server in ready:
-            for listed in server.tools:
-                tool = Tool(_name(server.name, listed["name"], set(tools)), server, listed)
+        for lengths in LENGTHS:
+            tools, left, room = {}, {}, SPECS_CHARS
+            for server, listed in offered:
+                tool = Tool(_name(server.name, listed["name"], set(tools)), server, listed, lengths)
                 size = len(json.dumps(tool.spec, ensure_ascii=False))
                 if size > room:
                     left[server.name] = left.get(server.name, 0) + 1
                     continue
                 room -= size
                 tools[tool.name] = tool
-        return tools, left
+            if not left:
+                break
+        return tools, left, bool(tools) and lengths is not LENGTHS[0]
 
     def tools(self) -> dict[str, Tool]:
         return self._fitting()[0]
@@ -534,7 +545,7 @@ class Connections:
 
     def describe(self) -> list[dict]:
         """For the settings: every server, how it is doing and what it offers."""
-        left = self._fitting()[1]
+        _, left, shortened = self._fitting()
         with self._lock:
             items = list(self._servers)
         shown = []
@@ -543,6 +554,7 @@ class Connections:
             if state == ON and not item["server"].running:
                 state, problem = FAILED, item["server"]._ended
             shown.append({"name": item["name"], "state": state, "problem": problem, "left_out": left.get(item["name"], 0),
+                          "shortened": shortened and state == ON,
                           "tools": [clean(t["name"]) for t in item["server"].tools] if state == ON else []})
         return shown
 
