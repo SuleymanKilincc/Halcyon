@@ -30,6 +30,31 @@ All direct dependencies in `requirements.txt` are MIT, BSD or Apache-2.0 except 
 | openWakeWord (code) | Apache-2.0 | Not used (considered for the wake word) | |
 | openWakeWord pre-trained models | **CC BY-NC-SA 4.0** | Not used (considered for the wake word) | Its authors say this is because some training data has restrictive licenses. The license of a model *you* train is not stated by the project. |
 
+## What the installer fetches
+
+Rechecked on 2026-12-18 for the roadmap item "the licence of everything the installer ships or downloads". `HalcyonSetup.exe` contains none of these: each comes from its own source when the user agrees, so Halcyon redistributes none of them. That matters for a paid product, but it is not a free pass: anything the setup fetches on its own is still part of what the customer gets.
+
+| What | From | Licence | Status |
+|---|---|---|---|
+| Python 3.12 | winget (python.org) | PSF License | Permissive. |
+| Ollama | winget | MIT | Permissive. |
+| Edge WebView2 Runtime | Microsoft (usually already in Windows 11) | Microsoft's runtime licence | Made to be used by any app. |
+| `torch` 2.14 (cu126 or CPU) | download.pytorch.org | BSD-3-Clause and the licences of its parts | **Carries NVIDIA's CUDA and cuDNN libraries** (`cudart64_12.dll`, `cublas64_12.dll`, `cudnn64_9.dll`...) under NVIDIA's own terms, and the wheel holds no NVIDIA licence file. Fetched from PyTorch, not shipped by Halcyon. |
+| The other 120 packages `requirements.txt` pulls in | PyPI | MIT, BSD, Apache-2.0, ISC or PSF, except the rows below | Read from each installed package's metadata (all of them, not only the direct ones). |
+| `piper-tts` | PyPI | **GPL-3.0-or-later** | As above (Code). |
+| `py7zr`, `pyppmd`, `pybcj`, `inflate64`, `multivolumefile` | PyPI | LGPL-2.1-or-later | Used as libraries, unchanged. |
+| `certifi`, `tqdm`, `orjson` | PyPI | MPL-2.0 (with MIT or Apache for the last two) | File-level copyleft; unchanged, so nothing to do. |
+| `av` (PyAV, needed by `faster-whisper`) | PyPI | BSD-3-Clause for PyAV; **the FFmpeg inside its Windows wheel** | FFmpeg reports `LGPL version 3 or later` and was built without `--enable-gpl`, but the wheel also carries `libx264` and `libx265`, which are GPL. A fork offers LGPL-only wheels ([WyattBlue/pyav](https://github.com/WyattBlue/pyav)). **Open: ask which terms apply before selling.** |
+| `clr-loader` (needed by `pywebview`) | PyPI | not stated in its metadata | **Open.** |
+| `rarfile` | PyPI | not installed on the development machine | **Open.** |
+| Whisper `base`, `small` | [Systran](https://huggingface.co/Systran/faster-whisper-small) | MIT (model card) | Conversions of OpenAI's Whisper, which is MIT. |
+| Whisper `large-v3-turbo` | mobiuslabsgmbh | MIT | As above (Models). |
+| `qwen3.5:9b` | Ollama | Apache-2.0 | Read from `ollama show --license` on this machine. |
+| `qwen3.5:2b`, `4b`, `27b` | Ollama | Apache-2.0 expected | **Not checked:** not installed here, and the check reads the licence Ollama ships with the model. |
+| Piper voices (Turkish, English) | Hugging Face | **CC BY-NC-SA 4.0** | Non-commercial. To be replaced. |
+
+**So, before anything is sold:** the voices and Piper's engine (known), and three open questions above: PyAV's x264 and x265, `clr-loader` and `rarfile`. The 2B, 4B and 27B models need `ollama show --license` once they are here. NVIDIA's terms come with the PyTorch download; a product that installs it for the customer should say so.
+
 ## What this means in practice
 
 - **Using Halcyon yourself, or as a portfolio project: no problem.** Everything above allows it.
@@ -46,4 +71,6 @@ All direct dependencies in `requirements.txt` are MIT, BSD or Apache-2.0 except 
 - Whisper conversion: [model card](https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo). `bge-m3`: [model card](https://huggingface.co/BAAI/bge-m3).
 - `qwen3.5`, `gemma4` and `embeddinggemma`: the license text Ollama ships with each model (`ollama show <model> --license`); [Gemma Terms of Use](https://ai.google.dev/gemma/terms).
 - XTTS-v2: [Coqui Public Model License](https://coqui.ai/cpml), as summarised by secondary sources.
-- Python packages: `pip-licenses` run on the development environment.
+- Python packages: `pip-licenses` run on the development environment; on 2026-12-18, the metadata of every package `requirements.txt` installs, walked from the file through each package's requirements.
+- PyAV and FFmpeg: `av._core.library_meta` (the build's configuration and licence) and the files in `av.libs`; [pyav-ffmpeg](https://github.com/pyav-org/pyav-ffmpeg).
+- torch: the files in `torch/lib` and `torch-*.dist-info/licenses` of `2.14.0+cu126`; [NVIDIA CUDA EULA](https://docs.nvidia.com/cuda/eula).
