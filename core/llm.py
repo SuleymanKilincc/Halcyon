@@ -209,6 +209,31 @@ def claims_sent(text: str) -> bool:
     return claims_change(text) or _claims(_CLAIMS_SENT, text)
 
 
+def now_statement(now: Any = None) -> str:  # noqa: ANN401 - datetime
+    """
+    The date and time, for every turn. Without it "Saat kaç?" was answered "I cannot tell the
+    time" (found in a live test on 18 December 2026).
+    """
+    import datetime
+
+    now = now or datetime.datetime.now().astimezone()
+    return f"Now: {now:%A}, {now.day} {now:%B %Y}, {now:%H:%M} local time (UTC{now:%z})"
+
+
+def with_now(messages: list[dict[str, Any]], now: str) -> list[dict[str, Any]]:
+    """
+    The messages to send, with the time in front of the question being answered. Not in the system
+    prompt: that comes first, and a change there every minute would make Ollama read the whole
+    conversation again on every turn rather than only the new part. Not stored either.
+    """
+    last = max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=None)
+    if last is None:
+        return messages
+    sent = list(messages)
+    sent[last] = {**sent[last], "content": f"({now})\n{sent[last].get('content') or ''}"}
+    return sent
+
+
 def asks_for_change(text: str) -> bool:
     """Does the user's message ask to create, change or delete a file?"""
     text = text or ""
@@ -453,11 +478,14 @@ _OFFERS = re.compile(
 # only next to something a tool would work on.
 _WAITS = re.compile(
     r"\b(?:checking (?:now|that|it|the)|one moment|just a (?:moment|second|sec))\b|bir saniye|bir dakika"
-    r"|bekleyin|bakıyorum|okuyorum|açıyorum|kontrol ediyorum|arıyorum|inceliyorum|listeliyorum",
+    r"|bekleyin|bakıyorum|okuyorum|açıyorum|kontrol ediyorum|arıyorum|inceliyorum|listeliyorum"
+    # Measured in the live-test replay: "Sistem istatistiklerini alıyorum." and nothing else.
+    r"|alıyorum|getiriyorum|ölçüyorum",
     re.IGNORECASE)
 _TOOL_OBJECT = re.compile(
     r"\b(?:file|folder|directory|log|page|web|search|project|document|pdf)\b"
-    r"|dosya|klasör|kayıt|sayfa|arama|proje|belge|internet|web",
+    r"|dosya|klasör|kayıt|sayfa|arama|proje|belge|internet|web"
+    r"|\bsystem\b|\bstats\b|temperature|sistem|istatistik|sıcaklı|donanım",
     re.IGNORECASE)
 
 _PATH_IN_TEXT = re.compile(
@@ -886,6 +914,7 @@ class SpeechLLM:
         project = self.project() if self.project is not None else ""
         if project:
             turn_system += "\n" + project
+        now = now_statement()
         self._connected_tools = (self.connected.tools() if self.connected is not None and self._tools_enabled else {})
         if self._connected_tools:
             turn_system += "\n" + self.connected.statement(self._connected_tools)
@@ -957,13 +986,17 @@ class SpeechLLM:
                 # after being nudged, and the voice would have said it three times.
                 held = bool(note in (ACT_NOW_NOTE, SEARCH_FIRST_NOTE, first_note)) or (
                     round_index == 0 and needs_search) or (
+                    # A request about a named place is usually answered after a tool: a first round
+                    # that offers to look ("İçeriklerini listeleyeyim mi?") is sent back, and was
+                    # shown before the answer (found in a live test).
+                    round_index == 0 and mentions_place(prompt) and self._tools_enabled) or (
                     # Every round, until a file tool has run: a round after a read can claim the
                     # change as well as the first one (found in review). Also after one change was
                     # made, while another was not: the reply may claim both (found in review).
                     wants_change and (not changed or any(not done for _, _, done in outcomes))) or (
                     not all(programs.values()))
                 note = ""
-                messages = self._fit_context(self._history, round_system, use_tools=not final)
+                messages = self._fit_context(with_now(self._history, now), round_system, use_tools=not final)
                 self.last_rounds += 1
                 # A file change is thought through first. Measured on 11 December 2026: asked in
                 # Turkish to create a file, the 9B model called write_file in 0 of 5 turns without

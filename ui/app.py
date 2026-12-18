@@ -92,9 +92,12 @@ class Bridge:
         """Answer speech only after "Hey Halcyon". Never turns the microphone on."""
         return self._session.set_wake_word(on is True, str(language)) if self._session else False
 
-    def answer(self, number: int, yes: bool) -> bool:
-        """The user's answer to a question about a change (core/approval.py)."""
-        return bool(self._session and self._session.answer(number, yes is True))
+    def answer(self, number: int, yes: bool, always: bool = False) -> bool:
+        """The user's answer to a question about a change (core/approval.py); `always`: for this chat."""
+        return bool(self._session and self._session.answer(number, yes is True, always is True))
+
+    def set_attached(self, files: list) -> bool:
+        return self._session.set_attached(files if isinstance(files, list) else []) if self._session else False
 
     def modes(self) -> list:
         """The modes this computer has, for the menu in the header."""

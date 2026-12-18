@@ -235,7 +235,7 @@ This is small (six sentences, one synthetic voice, so treat the totals as indica
 
 ## Answering only after "Hey Halcyon"
 
-A setting, off by default (`voice/wake.py`; Settings > Microphone, or `--wake`). While Halcyon sleeps, the first 3 seconds of each utterance are transcribed and the call is looked for in the text, by likeness, because Whisper has no fixed spelling for the name. Without the call, the speech is dropped: not shown, not saved, not given to the language model, which is not woken either. For 8 seconds after a reply no call is needed. "Hey Halcyon" by itself is answered with "Efendim?" or "Yes?", and the next sentence is the request.
+A setting, off by default (`voice/wake.py`; Settings > Microphone, or `--wake`). While Halcyon sleeps, the first 3 seconds of each utterance are transcribed and the call is looked for in the text, by likeness, because Whisper has no fixed spelling for the name. Without the call, the speech is dropped: not shown, not saved, not given to the language model, which is not woken either. For 8 seconds after a reply no call is needed, and every reply starts them again, so a conversation goes on without it. A call in that time is still a call: "Hey Halcyon" alone gets "Efendim?", and before a request it is left out of it. "Hey Halcyon" by itself is answered with "Efendim?" or "Yes?", and the next sentence is the request.
 
 **Why not a wake-word model.** openWakeWord's ready models do not include the name and are non-commercial ([LICENSES.md](LICENSES.md)). Training one takes hours and many gigabytes of audio, and its result would carry the terms of that audio. This needs no download.
 

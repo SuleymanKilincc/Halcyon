@@ -300,7 +300,7 @@ def test_the_model_carries_on_a_reopened_chat():
         {"role": "error", "text": "model went away"},      # not part of the conversation
     ])
     "".join(llm.stream("Can I loop over it?"))
-    sent = [(m["role"], m["content"]) for m in llm._client.requests[0]["messages"][1:]]
+    sent = [(m["role"], m["content"].split("\n")[-1]) for m in llm._client.requests[0]["messages"][1:]]   # the time goes in front of the question
     assert sent == [("user", "What is a dict?"), ("assistant", "A mapping."), ("user", "Can I loop over it?")]
 
 

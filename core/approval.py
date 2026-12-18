@@ -59,6 +59,11 @@ PREVIEW_CHARS = 20_000
 LOGGED_CHARS = 300
 
 YES, NO, NO_ANSWER, STOPPED, FAILED = "yes", "no", "no answer", "stopped", "error"
+# "Allow in this chat": a yes, and the same kind of change is not asked about again in this chat.
+ALWAYS = "always"
+# What a yes for the whole chat may cover: making and adding to ordinary files. Never deleting, never
+# a sensitive file, a command, a download or a connected program: those are asked about every time.
+CHAT_ALLOWED = ("Create File", "Overwrite File", "Append to File")
 
 
 # ------------------------------------------------------------------ spoken answers
@@ -281,6 +286,11 @@ class Approvals:
         self.run = uuid.uuid4().hex[:12]
         self._ids = itertools.count(1)
         self._here = threading.local()
+        self.allowed: set[str] = set()     # operations allowed for the chat on screen (ALWAYS)
+
+    def forget_allowed(self) -> None:
+        """Another chat: everything is asked about again."""
+        self.allowed = set()
 
     def _write(self, entry: dict) -> bool:
         if entry.get("tool") == "download_file" or entry.get("operation") == "Download File":
@@ -417,7 +427,15 @@ class Approvals:
         if not self._write({"event": "asked", "id": request["id"], "tool": name, "operation": operation,
                             "details": recorded, "arguments": logged}):
             return False                  # cannot be recorded: not done, and not asked
-        answer = self._answer(request)
+        if operation in self.allowed and operation in CHAT_ALLOWED:
+            self._tell({"type": "confirm", **request, "allowed": True})
+            answer, request["via"] = YES, "allowed for this chat"
+        else:
+            answer = self._answer(request)
+            if answer == ALWAYS:
+                answer = YES
+                if operation in CHAT_ALLOWED:
+                    self.allowed.add(operation)
         # How it was answered, and what was heard when it was said out loud (set by `ask`).
         if not self._write({"event": "answer", "id": request["id"], "answer": answer,
                             **{key: request[key] for key in ("via", "heard") if key in request}}):
@@ -435,4 +453,4 @@ class Approvals:
             answer = self.ask(request)
         except Exception:  # noqa: BLE001 - a question that cannot be asked is a no
             return FAILED
-        return answer if answer in (YES, NO, NO_ANSWER, STOPPED) else FAILED
+        return answer if answer in (YES, ALWAYS, NO, NO_ANSWER, STOPPED) else FAILED
