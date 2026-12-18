@@ -95,7 +95,7 @@
       "ask.failed.done": "Could not be recorded: nothing was changed",
       "ask.yes": "Allow", "ask.no": "Don't allow", "ask.always": "Allow in this chat",
       "ask.always.title": "Files are then made and added to without asking until you leave this chat. Deleting still asks.",
-      "ask.allowed": "Allowed for this chat", "ask.yes.done": "Allowed",
+      "ask.allowed": "Allowed for this chat", "ask.allowed.title": "Halcyon is changing a file. You allowed this for this chat.", "ask.yes.done": "Allowed",
       "ask.no.done": "Not allowed: nothing was changed", "ask.none.done": "No answer in time: nothing was changed",
       "ask.stopped.done": "Stopped: nothing was changed", "ask.heard": "Heard",
       "ask.say": "You can also answer out loud: yes or no.",
@@ -194,7 +194,7 @@
       "ask.failed.done": "Kaydedilemedi: hiçbir şey değişmedi",
       "ask.yes": "İzin ver", "ask.no": "İzin verme", "ask.always": "Bu sohbette hep izin ver",
       "ask.always.title": "Bu sohbetten çıkana kadar dosya oluşturma ve dosyaya ekleme bir daha sorulmaz. Silmek yine sorulur.",
-      "ask.allowed": "Bu sohbet için izin verildi", "ask.yes.done": "İzin verildi",
+      "ask.allowed": "Bu sohbet için izin verildi", "ask.allowed.title": "Halcyon bir dosyayı değiştiriyor. Bu sohbette buna izin verdin.", "ask.yes.done": "İzin verildi",
       "ask.no.done": "İzin verilmedi: hiçbir şey değişmedi", "ask.none.done": "Zamanında cevap gelmedi: hiçbir şey değişmedi",
       "ask.stopped.done": "Durduruldu: hiçbir şey değişmedi", "ask.heard": "Duyulan",
       "ask.say": "Sesle de cevap verebilirsin: evet ya da hayır.",
@@ -592,7 +592,7 @@
     if (!current) { currentText = ""; current = addMessage("assistant", ""); current.classList.add("typing"); }
     const card = element("div", "question");
     card.setAttribute("role", "group");
-    const title = q.refused ? "ask.refused.title"
+    const title = q.refused ? "ask.refused.title" : q.allowed ? "ask.allowed.title"
       : ({ "Run Command": "ask.title.command", "Download File": "ask.title.download",
              "Remember": "ask.title.remember", "Forget": "ask.title.forget",
              "Use Tool": "ask.title.tool" }[q.operation] || "ask.title");
@@ -610,11 +610,11 @@
       card.append(element("pre", "question-details", q.details || ""));
     }
     if (q.allowed) {
-      // Allowed for the chat already (core/approval.py CHAT_ALLOWED): shown, not asked.
-      const done = element("div", "question-buttons", "");
-      card.append(done);
+      // Allowed for the chat already (core/approval.py CHAT_ALLOWED): shown, not asked. Kept as
+      // a settled card, so what the tool did is still added to it.
+      card.append(element("div", "question-done yes", t("ask.allowed")));
       current.parentElement.insertBefore(card, current);
-      questions[q.id] = card;
+      settled[q.id] = card;
       scrollDown();
       return;
     }
@@ -681,8 +681,7 @@
     if (answer === "yes" && card.dataset.command) running[id] = true;   // until its result arrives
     card.querySelector(".question-say")?.remove();     // answered: no longer an invitation
     updateControls();
-    const said = card.querySelector(".question-buttons:empty") ? "ask.allowed" : SETTLED[answer] || "ask.no.done";
-    const done = element("div", `question-done ${answer === "yes" ? "yes" : "no"}`, t(said));
+    const done = element("div", `question-done ${answer === "yes" ? "yes" : "no"}`, t(SETTLED[answer] || "ask.no.done"));
     card.querySelector(".question-buttons").replaceWith(done);
   }
 
