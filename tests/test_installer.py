@@ -303,6 +303,10 @@ def test_torch_comes_only_from_the_pytorch_index_and_is_pinned_for_the_rest(tmp_
     packages = next(c for c in fake.calls if "requirements.txt" in c)
     pins = Path(packages[packages.index("-c") + 1])
     assert pins.read_text(encoding="utf-8") == "torch==2.14.1+cu126\n"
+    # Then faster-whisper alone, so PyAV and its GPL codecs are not installed (docs/LICENSES.md).
+    alone = next(c for c in fake.calls if "requirements-no-deps.txt" in c)
+    assert "--no-deps" in alone and fake.calls.index(alone) > fake.calls.index(packages)
+    assert Path(alone[alone.index("-c") + 1]) == pins
 
 
 def test_a_cpu_torch_left_from_an_earlier_run_is_replaced_by_the_cuda_one(tmp_path):

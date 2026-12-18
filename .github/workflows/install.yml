@@ -7,7 +7,7 @@ name: install
 on:
   workflow_dispatch:
   pull_request:
-    paths: ["packaging/**", "installer/**", "install.bat", "requirements.txt", "scripts/build_setup.py",
+    paths: ["packaging/**", "installer/**", "install.bat", "requirements.txt", "requirements-no-deps.txt", "scripts/build_setup.py",
             ".github/workflows/install.yml"]
 
 permissions:

@@ -177,3 +177,44 @@ def test_while_listening_for_the_call_another_language_is_written_down_again_in_
     result = transcriber_with(fake).transcribe(AUDIO, again=True)
     assert result.text == "Hey Halcyon, saat kaç?" and result.dropped == "" and result.language == "tr"
     assert fake.requested == [None, "tr"]
+
+
+# ------------------------------------------------------------ without PyAV
+
+def test_without_pyav_a_stand_in_lets_faster_whisper_load_and_refuses_files(monkeypatch):
+    import importlib.util
+
+    from voice.stt import without_pyav
+
+    real = sys.modules.pop("av", None)
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name, *a: None)
+    try:
+        without_pyav()
+        import av
+        with pytest.raises(ImportError, match="without PyAV"):
+            av.open("speech.wav")
+    finally:
+        # Never left behind: a later test that imports PyAV would get the stand-in.
+        sys.modules.pop("av", None)
+        if real is not None:
+            sys.modules["av"] = real
+
+
+def test_an_installed_pyav_is_left_alone(monkeypatch):
+    from voice.stt import without_pyav
+
+    real = types.ModuleType("av")
+    monkeypatch.setitem(sys.modules, "av", real)
+    without_pyav()
+    assert sys.modules["av"] is real
+
+
+def test_setup_installs_faster_whisper_without_pyav_but_with_what_it_uses():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    names = lambda file: {line.split("#")[0].strip().split(">")[0].split("<")[0].split("=")[0].strip().lower()
+                          for line in (root / file).read_text(encoding="utf-8").splitlines() if line.split("#")[0].strip()}
+    usual, alone = names("requirements.txt"), names("requirements-no-deps.txt")
+    assert alone == {"faster-whisper"} and "faster-whisper" not in usual and "av" not in usual
+    assert {"ctranslate2", "huggingface-hub", "tokenizers", "onnxruntime", "tqdm"} <= usual

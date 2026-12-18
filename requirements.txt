@@ -15,7 +15,13 @@ ollama>=0.6
 
 # ---------------------------------------------------------------- voice
 # Local speech-to-text, built on CTranslate2. Uses CUDA when a GPU is present.
-faster-whisper>=1.2.0
+# faster-whisper itself is in requirements-no-deps.txt, installed without its requirements so that
+# PyAV (and the GPL codecs in its wheel) is not: these are the ones it does use.
+ctranslate2>=4.0,<5
+huggingface-hub>=0.21
+tokenizers>=0.13,<1
+onnxruntime>=1.14,<2
+tqdm
 # End-of-speech detection. Depends on torch.
 silero-vad>=6.2.0
 # Local text-to-speech, ONNX based, ~20x faster than real time on CPU.
