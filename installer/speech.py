@@ -12,6 +12,9 @@ import sys
 
 
 def main(argv: list[str]) -> int:
+    from voice.stt import without_pyav
+
+    without_pyav()                  # setup leaves PyAV out; faster-whisper imports it at the top
     from faster_whisper import download_model
 
     from voice.models import ensure_all_voices

@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 import time
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 
@@ -129,8 +131,33 @@ def resolve_model(configured: str, device: str) -> str:
     return configured
 
 
+def without_pyav() -> None:
+    """
+    Let faster-whisper be imported without PyAV, which setup leaves out (requirements-no-deps.txt).
+    faster-whisper imports it at the top of its audio module but only uses it to decode audio
+    files; Halcyon always gives it samples. So when PyAV is missing, a stand-in that refuses to
+    be used takes its place: a file given by mistake fails with a clear message, not silently.
+    """
+    import importlib.util
+    import types
+
+    try:
+        if "av" in sys.modules or importlib.util.find_spec("av") is not None:
+            return
+    except ImportError:          # found but cannot be loaded: as good as missing
+        pass
+
+    class _Absent(types.ModuleType):
+        def __getattr__(self, name: str) -> Any:  # noqa: ANN401
+            raise ImportError("Halcyon is installed without PyAV, so Whisper takes audio samples, not files "
+                              "(requirements-no-deps.txt)")
+
+    sys.modules["av"] = _Absent("av")
+
+
 class Transcriber:
     def __init__(self, settings: STTSettings | None = None) -> None:
+        without_pyav()
         from faster_whisper import WhisperModel
 
         self.settings = settings or STTSettings()

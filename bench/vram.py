@@ -95,6 +95,9 @@ def measure_overhead(models: list[str], contexts: tuple[int, ...] = (8192, 16384
 
 def measure_whisper(names: list[str]) -> dict[str, float]:
     import numpy as np
+    from voice.stt import without_pyav
+
+    without_pyav()
     from faster_whisper import WhisperModel
 
     from voice.stt import load_cuda_runtime

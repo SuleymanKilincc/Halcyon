@@ -304,6 +304,10 @@ class Installer:
         pins.parent.mkdir(parents=True, exist_ok=True)
         pins.write_text(f"torch=={version}\n", encoding="utf-8")
         self.must(self.call([self.python, "-m", "pip", "install", "-r", "requirements.txt", "-c", pins]))
+        # Without its requirements: faster-whisper would bring PyAV, which Halcyon never uses and
+        # whose wheel carries GPL codecs (requirements-no-deps.txt).
+        self.must(self.call([self.python, "-m", "pip", "install", "--no-deps", "-r", "requirements-no-deps.txt",
+                             "-c", pins]))
 
     def prepare_ollama(self) -> None:
         ollama = self.find_ollama()
