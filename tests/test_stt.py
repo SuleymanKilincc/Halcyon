@@ -200,6 +200,26 @@ def test_without_pyav_a_stand_in_lets_faster_whisper_load_and_refuses_files(monk
             sys.modules["av"] = real
 
 
+def test_every_import_of_faster_whisper_comes_after_the_stand_in():
+    """
+    Found by the clean-Windows install run: setup's speech step imported faster-whisper directly
+    and stopped on "No module named 'av'". Here PyAV is installed, so only reading the code finds it.
+    """
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    late = []
+    for path in root.rglob("*.py"):
+        if any(part in {"tests", "venv", ".venv", "build", "site-packages"} for part in path.parts):
+            continue
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        for number, line in enumerate(lines):
+            if line.strip().startswith(("from faster_whisper", "import faster_whisper")):
+                if not any("without_pyav()" in earlier for earlier in lines[:number]):
+                    late.append(f"{path.relative_to(root)}:{number + 1}")
+    assert not late, late
+
+
 def test_an_installed_pyav_is_left_alone(monkeypatch):
     from voice.stt import without_pyav
 
