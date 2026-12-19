@@ -81,6 +81,10 @@ BATTERY = Profile(
 # rather than an invented number.
 MEASURED_FIRST_AUDIO_MS = {
     "gpu-9b-8k": 1400,   # RTX 4060 Laptop, 8 GB: 1105-1573 ms observed
+    # 19 December 2026, two runs each in alternating order: medians 1382 and 1814 ms at 8k, 2305
+    # and 1740 ms at 16k. Whichever ran first was slower; the context made no difference that
+    # survived the order, so 16k is given the 8k figure.
+    "gpu-9b-16k": 1400,
 }
 
 

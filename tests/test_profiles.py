@@ -43,16 +43,16 @@ def test_switched_off_gpu_is_explained_not_silently_ignored():
 
 def test_dev_card_gets_the_measured_configuration():
     profile = resolve(gpu(8.0, free_gb=7.07))
-    assert profile.name == "gpu-9b-8k"
+    assert profile.name == "gpu-9b-16k"
     assert profile.llm_model == "qwen3.5:9b"
-    assert profile.llm_num_ctx == 8192
+    assert profile.llm_num_ctx == 16384
     assert profile.stt_model == "large-v3-turbo"
     assert profile.expected_first_audio_ms == 1400  # measured end to end
 
 
 def test_unknown_free_memory_is_estimated_from_the_total():
     profile = resolve(gpu(8.0, free_gb=None))
-    assert profile.name == "gpu-9b-8k"
+    assert profile.name == "gpu-9b-16k"
     assert "estimated" in profile.reason
 
 
@@ -98,7 +98,7 @@ def test_a_specific_gpu_plan_can_be_forced():
 
 
 def test_auto_override_means_detect():
-    assert resolve(gpu(8.0, 7.07), override="auto").name == "gpu-9b-8k"
+    assert resolve(gpu(8.0, 7.07), override="auto").name == "gpu-9b-16k"
 
 
 def test_environment_variable_override(monkeypatch):
@@ -122,11 +122,11 @@ def test_apply_to_voice_settings_copies_the_speech_choices(tmp_path):
 
 
 def test_the_window_plans_for_typing_first():
-    """With the 6.7 GB the window found free, typing gets the 9B model and the small Whisper."""
+    """With a browser open (6.4 GB free), typing gets the 9B model and the small Whisper."""
     installed = {"qwen3.5:9b", "qwen3.5:4b"}
-    assert resolve(gpu(8.0, 6.7), installed=installed).name == "gpu-4b-8k"
-    typed = resolve(gpu(8.0, 6.7), installed=installed, typing=True)
-    assert typed.name == "gpu-9b-8k-small"
+    assert resolve(gpu(8.0, 6.4), installed=installed).name == "gpu-4b-8k"
+    typed = resolve(gpu(8.0, 6.4), installed=installed, typing=True)
+    assert typed.name == "gpu-9b-16k-small"
     assert (typed.llm_model, typed.stt_model, typed.stt_device) == ("qwen3.5:9b", "small", "cuda")
 
 

@@ -38,7 +38,7 @@ def machine(gpu=RTX_4060, **kw):
 
 def test_the_dev_card_gets_what_the_window_chooses_and_the_cuda_wheels():
     plan = make_plan(machine())
-    assert (plan.profile, plan.llm_model) == ("gpu-9b-8k", "qwen3.5:9b")
+    assert (plan.profile, plan.llm_model) == ("gpu-9b-16k", "qwen3.5:9b")
     assert plan.whisper == ("large-v3-turbo", "small")      # a busier start takes the small one
     assert plan.cuda and plan.torch_index == TORCH_CUDA_INDEX
     assert [d.what for d in plan.downloads] == ["packages", "qwen3.5:9b", "whisper-large-v3-turbo",
@@ -48,7 +48,7 @@ def test_the_dev_card_gets_what_the_window_chooses_and_the_cuda_wheels():
 def test_a_busy_desktop_during_setup_does_not_shrink_the_plan():
     """Measured: 6.4-6.5 GB free with a browser open while setup ran; 7.07 with the desktop alone."""
     busy = Gpu(RTX_4060.name, RTX_4060.total_gib, 6.4, RTX_4060.driver)
-    assert make_plan(machine(busy)).profile == make_plan(machine()).profile == "gpu-9b-8k"
+    assert make_plan(machine(busy)).profile == make_plan(machine()).profile == "gpu-9b-16k"
 
 
 def test_a_plan_with_the_small_whisper_also_fetches_the_large_one_the_microphone_may_take():

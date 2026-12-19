@@ -44,7 +44,13 @@ WHISPER_GIB = {
 LLM_GIB: dict[str, dict[int, float]] = {
     "qwen3.5:2b": {4096: 2.19, 8192: 2.30, 16384: 2.41, 32768: 2.55},
     "qwen3.5:4b": {4096: 2.91, 8192: 3.04, 16384: 3.38, 32768: 3.82},
-    "qwen3.5:9b": {4096: 5.11, 8192: 5.24, 16384: 6.10, 32768: 6.74},
+    # The text-only copy the installer makes (core/textonly.py), measured again on 19 December
+    # 2026 with Ollama 0.40.24, which turns flash attention on by itself. The first figures
+    # (5.11 / 5.24 / 6.10 / 6.74, Ollama of September with the vision projector loaded) made a
+    # 16k context spill; this copy runs 32k wholly on the GPU. The full model with its
+    # projector now needs 5.96 GiB at 8k and spills even there: the step after loading
+    # (core/fit.py) catches that where the copy could not be made.
+    "qwen3.5:9b": {4096: 4.97, 8192: 5.10, 16384: 5.36, 32768: 5.87},
     # NOT measured - the 27B model (17.5 GB download) has not been pulled on
     # the development machine. Scaled from the 9B figures: weights by download
     # size (17.48 / 6.55 GB), context cost doubled. Treat as an estimate; the

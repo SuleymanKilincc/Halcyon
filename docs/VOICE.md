@@ -283,19 +283,20 @@ From `python -m bench.vram` on the 8 GB card (GiB):
 |---|---|---|---|---|
 | qwen3.5:2b | 2.19 | 2.30 | 2.41 | 2.55 |
 | qwen3.5:4b | 2.91 | 3.04 | 3.38 | 3.82 |
-| qwen3.5:9b | 5.11 | 5.24 | 6.10 | 6.74 |
+| qwen3.5:9b (text-only copy, 19 Dec 2026) | 4.97 | 5.10 | 5.36 | 5.87 |
+| qwen3.5:9b (first figures, with the vision projector) | 5.11 | 5.24 | 6.10 | 6.74 |
 
 | Speech model (int8_float16) | GiB |
 |---|---|
 | Whisper base | 0.19 |
 | Whisper small | 0.29 |
-| Whisper large-v3-turbo | 1.01 |
+| Whisper large-v3-turbo | 1.01 (1.10 on 19 Dec 2026) |
 
 The desktop and other programs held 0.83–0.92 GiB with nothing of ours loaded, leaving ~7.1 GiB free on the 8 GB card. The 27B model has not been downloaded; its figures in `core/vram.py` are scaled from the 9B ones and marked as estimates.
 
 ### Plan, then verify
 
-`core/vram.py` walks a ladder of configurations from best to smallest and picks the first whose language model + speech model + a 0.5 GiB headroom fits the free memory. The headroom exists because Ollama decides placement with a larger internal estimate than the size it reports: with ~7.1 GiB free, the 9B model at 16k (6.10 GiB reported) still spilled onto the CPU. The value was calibrated so the planner accepts the configuration observed to run fully on the GPU here (9B at 8k with the large Whisper) and rejects the one observed to spill.
+`core/vram.py` walks a ladder of configurations from best to smallest and picks the first whose language model + speech model + a 0.5 GiB headroom fits the free memory. The headroom exists because Ollama decides placement with a larger internal estimate than the size it reports: with ~7.1 GiB free, the 9B model at 16k (6.10 GiB reported) still spilled onto the CPU. The value was calibrated so the planner accepts the configuration observed to run fully on the GPU here (9B at 8k with the large Whisper) and rejects the one observed to spill. With the text-only copy and a newer Ollama the 9B figures fell (*The context grew back*, below): the planner now picks 9B at 16k on this card and still leaves 32k out.
 
 Because that headroom is not documented and was not fully predictable, the plan is only a first guess. `core/fit.py` then asks Ollama (`/api/ps`) how much of the loaded model is on the GPU; if any of it spilled, it unloads the model and steps down one rung. Forced onto 9B at 16k on the 8 GB card, it reported *"only 84% on the GPU"* — the same split measured by hand earlier — and settled on 9B at 8k at 100%.
 
@@ -352,6 +353,26 @@ Placement of `qwen3.5:9b` on 8 GB of VRAM, read from `ollama ps` after loading:
 | 16384 | 84% GPU / 16% CPU |
 
 Any spill puts transformer layers on the CPU, and every token has to pass through them, so the whole generation runs at CPU speed. The largest context that still fits entirely in VRAM beats a nominally larger one. The model's advertised 262k context is a capability figure, not a usable runtime setting on this card.
+
+### The context grew back
+
+Measured again on 19 December 2026, with the text-only copy (`docs/INSTALL.md`) and Ollama 0.40.24, which turns flash attention on by itself (`flash_attn = auto` in its log). A prompt filled about 75% of each window:
+
+| Context | Flash attention off | Ollama's default | Default + 8-bit KV cache |
+|---|---|---|---|
+| 8k | 5.16 GiB, 100% GPU, 37.6 tok/s | 5.10, 100%, 40.0 | 4.99, 100%, 39.0 |
+| 16k | 5.54, 100%, 35.9 | 5.36, 100% | 5.16, 100%, 39.4 |
+| 32k | 7.06, **82%**, 21.6 | 5.87, 100%, 35.3 | 5.50, 100%, 37.4 |
+
+Flash attention is most of the gain, and Halcyon already has it. The 8-bit cache (`OLLAMA_KV_CACHE_TYPE=q8_0`) saves another 0.2 GiB at 16k, but it is a setting of the whole Ollama server, not of one model: Halcyon cannot give it to a server the user already runs. It is not used.
+
+With the large Whisper loaded too, 9B at 16k stayed 100% on the GPU (7.1 of 8 GiB in use); 32k did as well, with 0.6 GiB of the card left, less than the planner's headroom. So the planner takes 16k:
+
+- **Quality.** `python -m bench.task_eval --seeds 7,8,9 --ctx N`: 39/45 at 8k and 39/45 at 16k, the same tasks failing (the two research tasks, which answer from a search snippet: *Answering from a snippet* in `docs/TOOLS.md`).
+- **Latency.** `bench.latency --llm --runs 2`, run in both orders: median first audio 1382 and 1814 ms at 8k, 2305 and 1740 ms at 16k. Whichever ran first was slower; no difference survived the order.
+- **A long conversation.** Twelve turns, each adding about 1100 tokens of a document. Up to 7k tokens both read the new part only (0.5–0.7 s). Past that, at 8k the conversation no longer fits, its start changes every turn and the model reads all of it again: 3.1–3.3 s per turn. At 16k it went on at 0.6 s up to 13.8k tokens.
+
+The full model with its projector now needs 5.96 GiB at 8k and spills there; where setup could not make the copy, the check after loading (`core/fit.py`) steps it down.
 
 ### The GPU falls asleep between turns
 
