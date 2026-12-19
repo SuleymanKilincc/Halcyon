@@ -29,15 +29,16 @@ FREE_ON_DEV_CARD = (7.07, 7.16)
 
 @pytest.mark.parametrize("free", FREE_ON_DEV_CARD)
 def test_chooses_the_configuration_measured_to_fit_the_dev_card(free):
-    # 9B at 8k with the large Whisper ran 100% on the GPU.
+    # 19 December 2026: the text-only 9B at 16k ran 100% on the GPU beside the large Whisper.
     plan, _ = choose(free)
-    assert plan == Plan("qwen3.5:9b", 8192, "large-v3-turbo")
+    assert plan == Plan("qwen3.5:9b", 16384, "large-v3-turbo")
 
 
 @pytest.mark.parametrize("free", FREE_ON_DEV_CARD)
-def test_rejects_the_configuration_measured_to_spill_on_the_dev_card(free):
-    # 9B at 16k spilled onto the CPU even with nothing else loaded.
-    assert not fits(Plan("qwen3.5:9b", 16384, "large-v3-turbo"), free)
+def test_leaves_the_configuration_with_too_little_room_on_the_dev_card(free):
+    # 9B at 32k beside the large Whisper also loaded fully, with 0.6 GiB of the card left:
+    # less than the headroom, and a browser takes that much. The planner leaves it out.
+    assert not fits(Plan("qwen3.5:9b", 32768, "large-v3-turbo"), free)
 
 
 # ------------------------------------------------------------ other cards
@@ -46,7 +47,7 @@ def test_rejects_the_configuration_measured_to_spill_on_the_dev_card(free):
 @pytest.mark.parametrize("card, free, expected", [
     ("RTX 3050 4 GB", 3.3, "gpu-2b-8k-small"),
     ("RTX 3060 Laptop 6 GB", 5.2, "gpu-4b-8k"),
-    ("RTX 4060 Laptop 8 GB", 7.07, "gpu-9b-8k"),
+    ("RTX 4060 Laptop 8 GB", 7.07, "gpu-9b-16k"),
     ("RTX 3060 12 GB", 11.2, "gpu-9b-32k"),
     ("RTX 4080 16 GB", 15.2, "gpu-9b-32k"),
     ("RTX 4090 24 GB", 23.2, "gpu-27b-32k"),
@@ -180,7 +181,7 @@ def test_a_restart_while_the_9b_is_loaded_plans_like_a_cold_start():
     cold, _ = choose(7.07, installed, TYPING_LADDER)
     loaded = {"models": [{"name": "qwen3.5:9b", "size_vram": int(5.26 * 2**30)}]}
     warm, _ = choose(0.87 + reclaimable_vram_gib(loaded), installed, TYPING_LADDER)
-    assert warm == cold and cold.name == "gpu-9b-8k"
+    assert warm == cold and cold.name == "gpu-9b-16k"
 
 
 # ------------------------------------------------- the window: typing first
@@ -190,15 +191,20 @@ from core.vram import TYPING_LADDER, speech_model_now  # noqa: E402
 QWEN = {"qwen3.5:9b", "qwen3.5:4b", "qwen3.5:2b"}
 
 
-def test_with_the_memory_the_window_found_typing_gets_the_9b_model_and_the_small_whisper():
-    """Measured: 6.7 GB free with the desktop open. 9B + large Whisper missed by 0.05 GB."""
-    assert choose(6.7, QWEN)[0].name == "gpu-4b-8k"                            # speaking first
-    assert choose(6.7, QWEN, TYPING_LADDER)[0].name == "gpu-9b-8k-small"       # typing first
+def test_with_a_busy_desktop_typing_keeps_the_9b_model_with_the_small_whisper():
+    """6.4 GB free (a browser open): 9B + large Whisper does not fit, 9B + small does."""
+    assert choose(6.4, QWEN)[0].name == "gpu-4b-8k"                            # speaking first
+    assert choose(6.4, QWEN, TYPING_LADDER)[0].name == "gpu-9b-16k-small"      # typing first
+
+
+def test_with_the_memory_the_window_found_the_9b_model_now_keeps_the_large_whisper():
+    """6.7 GB free: it missed by 0.05 GB with the old figures; the text-only copy is smaller."""
+    assert choose(6.7, QWEN)[0].name == choose(6.7, QWEN, TYPING_LADDER)[0].name == "gpu-9b-8k"
 
 
 def test_typing_still_takes_the_large_whisper_when_it_fits():
     """7.1 GB was the usual free memory: the window kept the large Whisper, and still does."""
-    assert choose(7.1, QWEN, TYPING_LADDER)[0].name == "gpu-9b-8k"
+    assert choose(7.1, QWEN, TYPING_LADDER)[0].name == "gpu-9b-16k"
 
 
 def test_typing_never_trades_the_large_whisper_for_a_longer_context():

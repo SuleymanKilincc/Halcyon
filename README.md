@@ -99,7 +99,7 @@ On laptops the discrete GPU can also be powered off entirely (for example in an 
 
 A few problems that shaped the design. Details and raw measurements are in [`docs/VOICE.md`](docs/VOICE.md).
 
-- **A bigger context window was slower.** At a 16k-token context the 9B model no longer fit in 8 GB of VRAM; Ollama placed 16% of it on the CPU, which dragged every token down to CPU speed. At 8k it runs 100% on the GPU. The setting that fits beats the setting that is nominally larger.
+- **A bigger context window was slower, until it was measured again.** At a 16k-token context the 9B model first did not fit in 8 GB of VRAM; Ollama placed 16% of it on the CPU, which dragged every token down to CPU speed. Three months later, with a text-only copy of the model and a newer Ollama, 16k fits beside the large Whisper with the same tool score (39/45) and latency, and a long conversation no longer has to be read again every turn (0.6 s against 3.2 s). Measurements age: the planner's tables are re-measured, not trusted.
 - **The benchmark said 140 ms, real use said 2.2 s.** Both were right. The benchmark sent requests back to back; a person pauses to speak and listen, and in that gap the laptop GPU drops into a low-power state that costs ~2 s to leave. The fix moves the wake-up to the moment you *start* speaking, so it overlaps with time that is already being spent.
 - **Making the speech benchmark reproducible took three fixes.** Two runs of the same settings disagreed by over 10 points of error rate. The causes: Piper synthesises speech with deliberate randomness, so the test audio itself changed between runs; Whisper retries noisy audio with random sampling; and the background noise depended on the order clips were generated in. With all three pinned, two runs now produce identical tables — and one earlier conclusion reversed: re-decoding misdetected audio in Turkish, which had looked neutral, actually made it worse.
 - **GPU speech recognition worked by accident.** faster-whisper finds NVIDIA's cuBLAS library only if something has already loaded it, and PyTorch happened to be imported first. Measuring Whisper's memory in isolation crashed with *"cublas64_12.dll is not found"*. The dependency is now explicit instead of depending on import order.
@@ -153,7 +153,7 @@ pip install -r requirements-test.txt
 pytest
 ```
 
-1122 tests, about a minute, and **no microphone, GPU or Ollama server required**: the hardware and the model server are replaced by fakes, so what gets tested is the project's own logic — sentence splitting, profile selection, the VRAM planner (including what it would choose for cards from 4 to 32 GB), the spill-and-step-down loop, the end-of-speech state machine, the tool-calling loop and conversation memory, and the mode rules and switching conversation. They run on every push on Ubuntu and Windows via GitHub Actions.
+1123 tests, about a minute, and **no microphone, GPU or Ollama server required**: the hardware and the model server are replaced by fakes, so what gets tested is the project's own logic — sentence splitting, profile selection, the VRAM planner (including what it would choose for cards from 4 to 32 GB), the spill-and-step-down loop, the end-of-speech state machine, the tool-calling loop and conversation memory, and the mode rules and switching conversation. They run on every push on Ubuntu and Windows via GitHub Actions.
 
 The tests were checked by deliberately breaking the code: a one-character change to a threshold, and reverting a past bug fix, each turned exactly the right test red.
 
