@@ -343,7 +343,7 @@ def judge(task: Task, reply: str, calls: list[str]) -> list[str]:
 # ----------------------------------------------------------------------------- running
 
 
-def build(model: str | None, deep: bool, spoken: bool = False) -> Any:  # noqa: ANN401
+def build(model: str | None, deep: bool, spoken: bool = False, ctx: int | None = None) -> Any:  # noqa: ANN401
     import core.llm as llm_module
     from core.llm import build_llm, model_capabilities
     from core.modes import DEEP_SYSTEM_TYPED, GENERAL, GENERAL_SYSTEM_TYPED, default_modes, modes_statement
@@ -352,6 +352,8 @@ def build(model: str | None, deep: bool, spoken: bool = False) -> Any:  # noqa: 
 
     tools = get_voice_tools()
     profile = PERFORMANCE if model is None else replace(PERFORMANCE, llm_model=model)
+    if ctx:
+        profile = replace(profile, llm_num_ctx=ctx)
     system = None
     if deep:
         # What core/router.py gives deep mode when typing: its persona, the reply budget, the statements.
@@ -375,10 +377,10 @@ def build(model: str | None, deep: bool, spoken: bool = False) -> Any:  # noqa: 
 
 
 def run(model: str | None, deep: bool, only: set[str] | None, seed: int = 7,
-        spoken: bool = False) -> list[tuple[Task, list[str]]]:
+        spoken: bool = False, ctx: int | None = None) -> list[tuple[Task, list[str]]]:
     from core.llm import stream_reply
 
-    llm = build(model, deep, spoken)
+    llm = build(model, deep, spoken, ctx)
     llm._options["seed"] = seed
     rounds = getattr(llm, "max_tool_rounds", 4)
     print(f"\n########## {llm.model}  ({'deep-mode prompt' if deep else 'general prompt'}, "
@@ -437,6 +439,7 @@ def main() -> int:
     parser.add_argument("--only", default="", help="comma-separated task ids")
     parser.add_argument("--seeds", default="7", help="comma-separated seeds; one full run per seed")
     parser.add_argument("--spoken", action="store_true", help="give each turn the rounds a spoken turn gets")
+    parser.add_argument("--ctx", type=int, default=None, help="context window in tokens (default: the profile's)")
     parser.add_argument("--rescore", default=None, metavar="LOG",
                         help="judge the replies in a saved log again with the current rules; nothing is run")
     args = parser.parse_args()
@@ -450,7 +453,7 @@ def main() -> int:
     tally: dict[str, list[bool]] = {}
     order: list[Task] = []
     for seed in seeds:
-        for task, problems in run(args.deep or args.model, bool(args.deep), only, seed, args.spoken):
+        for task, problems in run(args.deep or args.model, bool(args.deep), only, seed, args.spoken, args.ctx):
             if task.id not in tally:
                 order.append(task)
             tally.setdefault(task.id, []).append(not problems)
