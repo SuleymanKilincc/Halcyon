@@ -562,6 +562,70 @@ def test_an_ordinary_question_is_never_held_or_sent_to_search():
     assert len(llm._client.requests) == 1
 
 
+@tool
+def fetch_webpage(url: str) -> str:
+    """Open a web page."""
+    return "Zephyrine releases\n3.4.0 (2026-09-02): latest release."
+
+
+SNIPPET_ANSWER = "The latest release is 3.2. I found this on zephyrine.dev/releases."
+
+
+def test_an_answer_from_the_snippets_alone_is_sent_back_once_to_open_the_page():
+    """Measured: research tasks 0/6, the older version from a snippet and a page it never opened."""
+    from core.llm import OPEN_PAGE_NOTE
+
+    llm = make_llm([[tool_call("search_web", query="zephyrine")], [text(SNIPPET_ANSWER)],
+                    [tool_call("fetch_webpage", url="https://zephyrine.dev/releases")],
+                    [text("3.4.0, from 2 September 2026, on zephyrine.dev/releases.")]],
+                   tools=[search_web, fetch_webpage])
+    reply = "".join(llm.stream("What is the latest Zephyrine release?"))
+    assert reply == "3.4.0, from 2 September 2026, on zephyrine.dev/releases."     # 3.2 was never said
+    assert OPEN_PAGE_NOTE in llm._client.requests[2]["messages"][0]["content"]
+    assert llm._client.requests[2]["messages"][-1] == {"role": "user", "content": OPEN_PAGE_NOTE}
+    assert llm.last_tool_calls == ["search_web", "fetch_webpage"]
+    assert OPEN_PAGE_NOTE not in str(llm._history)                  # sent once, never kept
+
+
+def test_a_search_that_opened_the_page_is_not_sent_back():
+    llm = make_llm([[tool_call("search_web", query="zephyrine")],
+                    [tool_call("fetch_webpage", url="https://zephyrine.dev/releases")], [text("3.4.0.")]],
+                   tools=[search_web, fetch_webpage])
+    assert "".join(llm.stream("What is the latest Zephyrine release?")) == "3.4.0."
+    assert len(llm._client.requests) == 3
+
+
+def test_the_page_is_asked_for_once_then_the_answer_is_said():
+    llm = make_llm([[tool_call("search_web", query="zephyrine")], [text(SNIPPET_ANSWER)], [text(SNIPPET_ANSWER)]],
+                   tools=[search_web, fetch_webpage])
+    assert "".join(llm.stream("What is the latest Zephyrine release?")) == SNIPPET_ANSWER
+    assert len(llm._client.requests) == 3
+
+
+def test_a_search_about_something_that_does_not_change_is_answered_from_the_snippets():
+    llm = make_llm([[tool_call("search_web", query="zephyrine")], [text("A sensor library.")]],
+                   tools=[search_web, fetch_webpage])
+    assert "".join(llm.stream("What is Zephyrine?")) == "A sensor library."
+    assert len(llm._client.requests) == 2
+
+
+def test_announcing_the_page_after_a_search_is_answered_with_the_tool_to_call():
+    """Measured: "Resmi sayfasını açacağım." twice after the general note, and no page opened."""
+    from core.llm import OPEN_PAGE_NOTE
+
+    llm = make_llm([[tool_call("search_web", query="zephyrine")], [text("Resmi sayfasını açacağım.")],
+                    [tool_call("fetch_webpage", url="https://zephyrine.dev/releases")], [text("En son sürüm 3.4.0.")]],
+                   tools=[search_web, fetch_webpage])
+    reply = "".join(llm.stream("Zephyrine kütüphanesinin en son sürümü hangisi?", language="tr"))
+    assert reply == "En son sürüm 3.4.0."
+    assert OPEN_PAGE_NOTE in llm._client.requests[2]["messages"][0]["content"]
+
+
+def test_checking_a_site_is_an_announcement():
+    """Measured: "... resmi sitesini kontrol ediyorum." and nothing else, after a search."""
+    assert deferral("Zephyrine kütüphanesinin en son sürümünü doğrulamak için resmi sitesini kontrol ediyorum.") == "announce"
+
+
 @pytest.mark.parametrize("reply", ["Dosyayı okuyup toplantı tarihini bulayım.", "Önce dosyayı tarayayım."])
 def test_more_turkish_announcements(reply):
     assert deferral(reply) == "announce"

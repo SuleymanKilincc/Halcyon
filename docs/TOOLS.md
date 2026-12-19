@@ -101,10 +101,24 @@ Found by Qodo's review of #3 or by the measured rounds, each reproduced first an
 - **"Zamanlayıcı bir dakika."** was sent back as if it announced an action; wait phrases now count only next to a file, a folder, a page or a search. Offers and asking leave count only when a tool already ran or the user named a path, so "what can you do?" is never answered with a tool call.
 - **Limits:** documents over 30 MB are refused before parsing, a search keeps only the matches it can show, the benchmark copies the committed PDF instead of needing reportlab, and git now treats `*.pdf` and `*.docx` as binary (it had turned the test PDF's line endings into CRLF on Windows).
 
+### Opening the page (19 December 2026)
+
+Measured again with the text-only 9B copy and Ollama 0.40.24, the two research tasks had fallen to 0 of 6. In English the model searched, gave the older version from a snippet and said it had found it on the releases page, which it never opened. In Turkish it said "resmi sitesini kontrol ediyorum" and stopped; "site" was not among the words that make a wait phrase count.
+
+Now a question about something that changes, searched and answered with no page opened, is held and sent back once with a note to open the most relevant link with `fetch_webpage`; an announcement after the search gets that note instead of the general one. In the system prompt alone the note moved the model in 1 of 5 Turkish runs; also given as the last message of that round (sent only, never stored) it opened the page in 5 of 5.
+
+| `python -m bench.task_eval --seeds 7,8,9` | before | after |
+|---|---|---|
+| `research` | 0/3 | 3/3 |
+| `research_tr` | 0/3 | 3/3 |
+| all tasks | 39/45 | 44/45 |
+
+The one miss after was `last_error_tr` (2/3): the model read the log's first lines and said there was no error. That task uses no web tool and passed 6 of 6 in the two runs before, so it is sampling, not this change. The cost is one more round, a page read, on questions about something that changes.
+
 ## What is still weak
 
 - **The 9B model in Turkish, on the Word task.** It says "Dosyayı okuyarak toplantı tarihini bulacağım" and does not call the tool even after being sent back twice; the reply now says it once and then admits it could not finish, which is honest but not done.
-- **Answering from a snippet.** Told that snippets can be out of date, the 9B model still sometimes gives the older version from a snippet instead of opening the page (`research`, 2 of 3).
+- **Answering from a snippet,** on a question that does not sound time-sensitive. Only those that do are sent back to open the page.
 - **The Light model** misses the off-by-one in English (`bug`, 0 of 3) and some Turkish tasks.
 - **Fixed tasks on a small generated project**, three seeds, one machine; the web was faked for repeatability (the real search was checked by hand, not measured).
 

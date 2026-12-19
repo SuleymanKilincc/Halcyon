@@ -363,6 +363,13 @@ ACT_NOW_NOTE = ("You said you would do something, or asked whether to, but did n
 MAX_NUDGES = 2       # measured: the 9B model announced again after one nudge in Turkish
 SEARCH_FIRST_NOTE = ("This request is about something that changes over time. Search the web first and "
                      "answer from what it returns; do not answer from memory.")
+# Measured (bench/task_eval.py, research tasks 0/6 on 19 December 2026): after a search the 9B model
+# gave the older version a snippet mentioned and said it had found it on the releases page, which it
+# never opened. The search result already asks for the page; a question whose answer changes is now
+# sent back once to open it before the answer is shown.
+OPEN_PAGE_NOTE = ("You have seen only search snippets, which are short and can be out of date, and you "
+                  "have not opened any page. Open the most relevant link with fetch_webpage now, then "
+                  "answer from the page and name it.")
 
 # Questions whose answer changes: measured, the 9B model said "there is no such library" about a
 # library's latest release without searching. Such a question is sent back once to search.
@@ -484,7 +491,7 @@ _WAITS = re.compile(
     re.IGNORECASE)
 _TOOL_OBJECT = re.compile(
     r"\b(?:file|folder|directory|log|page|web|search|project|document|pdf)\b"
-    r"|dosya|klasör|kayıt|sayfa|arama|proje|belge|internet|web"
+    r"|dosya|klasör|kayıt|sayfa|arama|proje|belge|internet|web|\bsite"
     r"|\bsystem\b|\bstats\b|temperature|sistem|istatistik|sıcaklı|donanım",
     re.IGNORECASE)
 
@@ -931,6 +938,7 @@ class SpeechLLM:
         needs_search = (bool(_TIME_SENSITIVE.search(prompt or "")) and "search_web" in self._tools
                         and not mentions_path(prompt))
         searched_nudge = False
+        page_nudged = False
         # A file change was asked for: the first round is held until it ends, so a claim that the
         # change is made, without the tool, is never shown (CHANGE_FIRST_NOTE).
         wants_change = asks_for_change(prompt) and bool(CHANGE_TOOLS & set(self._tools)) and self._tools_enabled
@@ -984,7 +992,7 @@ class SpeechLLM:
                 # A round that follows a nudge, or that may be sent back to search, is held until
                 # it ends: the 9B model repeated "Dosyayı okuyarak tarihini bulacağım." three times
                 # after being nudged, and the voice would have said it three times.
-                held = bool(note in (ACT_NOW_NOTE, SEARCH_FIRST_NOTE, first_note)) or (
+                held = bool(note in (ACT_NOW_NOTE, SEARCH_FIRST_NOTE, OPEN_PAGE_NOTE, first_note)) or (
                     round_index == 0 and needs_search) or (
                     # A request about a named place is usually answered after a tool: a first round
                     # that offers to look ("İçeriklerini listeleyeyim mi?") is sent back, and was
@@ -994,9 +1002,14 @@ class SpeechLLM:
                     # change as well as the first one (found in review). Also after one change was
                     # made, while another was not: the reply may claim both (found in review).
                     wants_change and (not changed or any(not done for _, _, done in outcomes))) or (
-                    not all(programs.values()))
+                    not all(programs.values())) or self._snippets_only(needs_search, page_nudged)
+                open_page = note == OPEN_PAGE_NOTE
                 note = ""
                 messages = self._fit_context(with_now(self._history, now), round_system, use_tools=not final)
+                if open_page:
+                    # Also as the last message, in what is sent only: in the system prompt alone the
+                    # 9B model opened the page in 1 of 5 Turkish runs, with this in 5 of 5.
+                    messages = [*messages, {"role": "user", "content": OPEN_PAGE_NOTE}]
                 self.last_rounds += 1
                 # A file change is thought through first. Measured on 11 December 2026: asked in
                 # Turkish to create a file, the 9B model called write_file in 0 of 5 turns without
@@ -1102,13 +1115,20 @@ class SpeechLLM:
                         # The announcement is not stored: two assistant messages in a row made
                         # the 9B model write raw think tags and invent the file it had not read.
                         nudges += 1
-                        note = ACT_NOW_NOTE
+                        # "Resmi sayfasını açacağım." after a search: which tool to call, by name. The
+                        # general note left the 9B model announcing it again (measured, 2 of 3 runs).
+                        note = OPEN_PAGE_NOTE if self._snippets_only(needs_search, False) else ACT_NOW_NOTE
                         continue
                     if (can_nudge and needs_search and not searched_nudge and not web_read
                             and not self.last_tool_calls):
                         # Answered from memory something that changes: once, search first.
                         searched_nudge = True
                         note = SEARCH_FIRST_NOTE
+                        continue
+                    if can_nudge and self._snippets_only(needs_search, page_nudged):
+                        # Answered from the snippets alone: once, open the page first.
+                        page_nudged = True
+                        note = OPEN_PAGE_NOTE
                         continue
                     if held and (kind == "announce" or not reply.strip()):
                         # Still only announcing after being sent back: do not say it again. An
@@ -1269,6 +1289,11 @@ class SpeechLLM:
         if use_tools and self._tools_enabled and self._all_specs():
             chars -= len(json.dumps(self._all_specs()))
         return max(chars, 2000)
+
+    def _snippets_only(self, needs_search: bool, page_nudged: bool) -> bool:
+        """A question whose answer changes was searched, and no page has been opened yet."""
+        return (needs_search and not page_nudged and "fetch_webpage" in self._tools
+                and "search_web" in self.last_tool_calls and "fetch_webpage" not in self.last_tool_calls)
 
     def _fit_context(self, messages: list[dict[str, Any]], system: str, use_tools: bool) -> list[dict[str, Any]]:
         """
