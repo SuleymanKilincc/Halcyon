@@ -280,6 +280,18 @@ def test_a_reply_that_only_announces_an_action_is_sent_back_once_to_do_it():
     assert llm.last_tool_calls == ["shout"]
 
 
+def test_the_nudge_is_also_the_last_message_of_that_round_and_is_not_kept():
+    # Measured on 20 December 2026, six Turkish tasks spoken, ten seeds: 30 of 60 passed with the
+    # note in the system prompt alone, 45 of 60 with it also as the last message.
+    llm = make_llm([[text("Dosyaya bakıyorum.")], [tool_call("shout", word="ok")], [text("OK yazıyor.")]],
+                   tools=[shout])
+    "".join(llm.stream("ne yazıyor?", language="tr"))
+    nudged = llm._client.requests[1]["messages"]
+    assert nudged[-1] == {"role": "user", "content": ACT_NOW_NOTE}     # in English: in Turkish it did worse
+    assert llm._client.requests[2]["messages"][-1]["role"] == "tool"   # the round after has no note
+    assert ACT_NOW_NOTE not in str(llm._history)
+
+
 def test_the_nudge_is_given_at_most_twice_per_turn():
     """Twice: the 9B model announced again after one nudge in Turkish (measured)."""
     llm = make_llm([[text("Let me check.")], [text("Let me check again.")], [text("Let me check once more.")]],
@@ -509,7 +521,7 @@ def test_a_nudge_never_leaves_two_replies_in_a_row_in_the_history():
     roles = [m["role"] for m in llm._history]
     assert all(not (a == b == "assistant") for a, b in zip(roles, roles[1:])), roles
     second = [m["role"] for m in llm._client.requests[1]["messages"][1:]]
-    assert second == ["user"]                                   # the nudge round starts from the question
+    assert second == ["user", "user"]                           # the question, then the note; not the announcement
 
 
 # ------------------------------------------------------------------ found in the third measured round
