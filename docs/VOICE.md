@@ -374,6 +374,24 @@ With the large Whisper loaded too, 9B at 16k stayed 100% on the GPU (7.1 of 8 Gi
 
 The full model with its projector now needs 5.96 GiB at 8k and spills there; where setup could not make the copy, the check after loading (`core/fit.py`) steps it down.
 
+### Reading only the new part
+
+Ollama keeps the previous request's work and reads again only from the first character that changed. A conversation that only grows is cheap; a change near its start costs a read of everything after it. Two things changed the start on every turn (`core/llm.py`, 20 December 2026):
+
+- **The time.** It went in front of the newest question only, so on the next turn the question before lost it, and everything from there was read again: from the second turn on, not only once the context was full. Each question now keeps the time it was asked (stored with it, sent in front of it) in every later turn.
+- **Cutting to fit.** Once the history reached its limit, the oldest turn was dropped at every turn, and with it the start of the conversation. Now the history grows to twice `history_turns` and is cut back to it, and when it would not fit the context, `_compact_history` drops its oldest turns down to 60% of the room in one step, measured with the turn's own system prompt. `_fit_context` still shortens what is sent if a turn alone is too large.
+
+Twenty-four turns through `SpeechLLM`, each adding about 800 tokens of a document, 16k context, 9B text-only copy, web search left out so that no turn took a second round:
+
+```
+                          before    after
+mean read, turns 2-24     4156 ms   924 ms
+turns over 2 s            22 of 23  2 of 23   (the two cuts: 4.6 s each)
+history kept at turn 24   8 turns   11 turns
+```
+
+A round with a one-off note (`SEARCH_FIRST_NOTE` and the others) still reads everything again, because the note goes into the system prompt, at the very start. Moving it changes how the model follows it (*Opening the page* in `docs/TOOLS.md`), so that is a separate experiment.
+
 ### The GPU falls asleep between turns
 
 Time to first token on a warm model:
