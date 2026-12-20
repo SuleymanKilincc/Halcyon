@@ -222,15 +222,25 @@ def now_statement(now: Any = None) -> str:  # noqa: ANN401 - datetime
 
 def with_now(messages: list[dict[str, Any]], now: str) -> list[dict[str, Any]]:
     """
-    The messages to send, with the time in front of the question being answered. Not in the system
-    prompt: that comes first, and a change there every minute would make Ollama read the whole
-    conversation again on every turn rather than only the new part. Not stored either.
+    The messages to send, each question with the time it was asked in front of it. Not in the
+    system prompt: that comes first, and a change there every minute would make Ollama read the
+    whole conversation again on every turn rather than only the new part.
+
+    Each question keeps its own time (stored under "now") in every later turn. Measured on
+    20 December 2026: with the time on the newest question only, the question before lost it on
+    the next turn, and Ollama read the whole conversation again on every turn (3.2 s at the
+    eighth turn of long messages, against 0.5 s with nothing in front). A question with no time
+    of its own (a reopened chat) is sent as it is, except the newest, which gets `now`.
     """
     last = max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=None)
-    if last is None:
-        return messages
-    sent = list(messages)
-    sent[last] = {**sent[last], "content": f"({now})\n{sent[last].get('content') or ''}"}
+    sent = []
+    for i, message in enumerate(messages):
+        if message.get("role") != "user" or ("now" not in message and i != last):
+            sent.append(message)
+            continue
+        asked = message.get("now") or now
+        rest = {k: v for k, v in message.items() if k != "now"}
+        sent.append({**rest, "content": f"({asked})\n{message.get('content') or ''}"})
     return sent
 
 
@@ -352,6 +362,16 @@ TOOL_RESULT_CHARS = 4000
 # Characters per token when budgeting the context: Turkish and numbered code lines tokenise
 # worse than English prose, so this errs on the side of shortening too early.
 CHARS_PER_TOKEN = 3.0
+# _compact_history: once the conversation no longer fits, it is cut to this share of the room.
+COMPACT_TO = 0.6
+NOTE_CHARS = 600        # room for a one-round note (ACT_NOW_NOTE and the like) on top of the history
+
+
+def _chars(items: list[dict[str, Any]]) -> int:
+    """Characters of messages as sent, about three to a token."""
+    # str(), not json.dumps(): the real client returns ToolCall objects, which json cannot
+    # serialise (every tool round crashed on it; the dicts in the unit tests hid it).
+    return sum(len(str(m.get("content") or "")) + len(str(m.get("tool_calls") or "")) + 16 for m in items)
 KEEP_TOOL_RESULTS = 2          # the newest results of a turn are never shortened first
 SHORTENED_TOOL_CHARS = 600
 
@@ -709,7 +729,7 @@ class SpeechLLM:
         self._history = [{"role": m["role"], "content": m["text"]} for m in messages
                          if m.get("role") in ("user", "assistant") and (m.get("text") or "").strip()
                          and m.get("status") != "error"]     # cut short by an error: not an answer
-        self._trim_history()
+        self._trim_history(slack=False)
 
     def reconfigure(self, profile: Profile) -> None:
         """Switch to another model or context length; the conversation is kept."""
@@ -905,8 +925,9 @@ class SpeechLLM:
         Runs the tool loop transparently: if the model asks for a tool, it is
         executed and the conversation continues, so the caller sees only text.
         """
+        now = now_statement()
         turn_start = len(self._history)
-        self._history.append({"role": "user", "content": prompt})
+        self._history.append({"role": "user", "content": prompt, "now": now})
         self.last_tool_calls = []
         spoken: list[str] = []
         pending: list[str] = []   # shown in this round and not yet in the history
@@ -921,13 +942,16 @@ class SpeechLLM:
         project = self.project() if self.project is not None else ""
         if project:
             turn_system += "\n" + project
-        now = now_statement()
         self._connected_tools = (self.connected.tools() if self.connected is not None and self._tools_enabled else {})
         if self._connected_tools:
             turn_system += "\n" + self.connected.statement(self._connected_tools)
         language_name = LANGUAGE_NAMES.get(language or "")
         if language_name:
             turn_system += f"\nThe user is speaking {language_name} right now: reply in {language_name}."
+        # Measured with this turn's own system prompt: with the shorter base prompt, the history
+        # was judged to fit, and _fit_context then dropped a turn anyway (20 December 2026).
+        self._compact_history(turn_system, now)
+        turn_start = len(self._history) - 1
 
         rounds = max(1, int(self.max_tool_rounds))
         note = ""          # an instruction for one round only: act now, or answer now
@@ -1307,12 +1331,7 @@ class SpeechLLM:
         """
         budget = self._context_budget_chars(system, use_tools)
 
-        def size(items: list[dict[str, Any]]) -> int:
-            # str(), not json.dumps(): the real client returns ToolCall objects, which json cannot
-            # serialise (every tool round crashed on it; the dicts in the unit tests hid it).
-            return sum(len(str(m.get("content") or "")) + len(str(m.get("tool_calls") or "")) + 16
-                       for m in items)
-
+        size = _chars
         if size(messages) <= budget:
             return messages
         fitted = [dict(m) for m in messages]
@@ -1356,11 +1375,36 @@ class SpeechLLM:
             fitted[current]["content"] = content[:keep] + note
         return fitted
 
-    def _trim_history(self) -> None:
+    def _compact_history(self, system: str, now: str) -> None:
+        """
+        With the question just added: when the conversation would no longer fit the context, drop
+        its oldest whole turns from the stored history, down to COMPACT_TO of the room. The
+        question being answered is always kept.
+
+        Dropping only what is needed, as _fit_context does for what is sent, moves the start of
+        the conversation on every turn once it is full, and Ollama then reads all of it again
+        every turn. Dropping a large part at once keeps the start the same for several turns.
+        """
+        budget = self._context_budget_chars(system, use_tools=True) - NOTE_CHARS
+        history = with_now(self._history, now)
+        if _chars(history) <= budget:
+            return
+        users = [i for i, m in enumerate(self._history) if m.get("role") == "user"]
+        for start in users[1:]:
+            if _chars(history[start:]) <= budget * COMPACT_TO:
+                self._history = self._history[start:]
+                return
+        if users:                   # only the question fits, if that: _fit_context shortens the rest
+            self._history = self._history[users[-1]:]
+
+    def _trim_history(self, slack: bool = True) -> None:
         # Trim on message count rather than turn count: tool calls add extra
         # messages, so a turn is not a fixed number of entries.
         limit = self.history_turns * 2
-        if len(self._history) <= limit:
+        # With slack, the history grows to twice the limit and is then cut back to the limit: the
+        # start of the conversation stays the same for several turns, so Ollama reads only the
+        # new part (see _compact_history). Cut to the limit at every turn, it moved on every turn.
+        if len(self._history) <= (limit * 2 if slack else limit):
             return
         # Never start the retained window on a tool result, which would be an
         # answer with no question in front of it.
