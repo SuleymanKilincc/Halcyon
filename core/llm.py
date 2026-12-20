@@ -390,6 +390,8 @@ SEARCH_FIRST_NOTE = ("This request is about something that changes over time. Se
 OPEN_PAGE_NOTE = ("You have seen only search snippets, which are short and can be out of date, and you "
                   "have not opened any page. Open the most relevant link with fetch_webpage now, then "
                   "answer from the page and name it.")
+# The notes that send a reply back to act are also given as the last message of that round.
+LAST_MESSAGE_NOTES = frozenset({OPEN_PAGE_NOTE, ACT_NOW_NOTE, SEARCH_FIRST_NOTE})
 
 # Questions whose answer changes: measured, the 9B model said "there is no such library" about a
 # library's latest release without searching. Such a question is sent back once to search.
@@ -1027,13 +1029,13 @@ class SpeechLLM:
                     # made, while another was not: the reply may claim both (found in review).
                     wants_change and (not changed or any(not done for _, _, done in outcomes))) or (
                     not all(programs.values())) or self._snippets_only(needs_search, page_nudged)
-                open_page = note == OPEN_PAGE_NOTE
+                last_note = note if note in LAST_MESSAGE_NOTES else ""
                 note = ""
                 messages = self._fit_context(with_now(self._history, now), round_system, use_tools=not final)
-                if open_page:
+                if last_note:
                     # Also as the last message, in what is sent only: in the system prompt alone the
                     # 9B model opened the page in 1 of 5 Turkish runs, with this in 5 of 5.
-                    messages = [*messages, {"role": "user", "content": OPEN_PAGE_NOTE}]
+                    messages = [*messages, {"role": "user", "content": last_note}]
                 self.last_rounds += 1
                 # A file change is thought through first. Measured on 11 December 2026: asked in
                 # Turkish to create a file, the 9B model called write_file in 0 of 5 turns without
