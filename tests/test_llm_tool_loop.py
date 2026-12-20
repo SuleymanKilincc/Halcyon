@@ -84,7 +84,7 @@ def test_history_is_sent_with_the_next_question():
     list(llm.stream("Count the folders"))
     list(llm.stream("How many were there?"))
     second_request = llm._client.requests[1]["messages"]
-    contents = [m["content"] for m in second_request]
+    contents = [m["content"].split("\n")[-1] for m in second_request]    # the time goes in front of each question
     assert "Count the folders" in contents
     assert "There are eleven folders." in contents
 
@@ -139,7 +139,7 @@ def test_history_is_trimmed_and_never_starts_with_a_tool_result():
         {"role": "user", "content": "2"},
         {"role": "assistant", "content": "a2"},
     ]
-    llm._trim_history()
+    llm._trim_history(slack=False)
     assert len(llm._history) <= 4
     assert llm._history[0]["role"] == "user"
 
@@ -393,6 +393,7 @@ def test_a_turn_longer_than_the_history_limit_keeps_itself():
     llm = make_llm([[text("Hello.")]] + [[tool_call("shout", word=str(i))] for i in range(8)] + [[text("done")]],
                    tools=[shout])
     llm.max_tool_rounds = 8
+    llm.history_turns = 4                   # 20 messages: past the slack of twice 8, so it is cut
     "".join(llm.stream("hello"))
     "".join(llm.stream("search a lot"))
     roles = [m["role"] for m in llm._history]
@@ -410,6 +411,66 @@ def test_a_question_too_long_for_the_context_is_cut_not_the_instructions():
     budget = llm._context_budget_chars(sent[0]["content"], use_tools=True)
     assert sum(len(m["content"]) + 16 for m in sent[1:]) <= budget
     assert sent[-1]["content"].endswith("was cut here)")
+
+
+# ---------------------------------------- what Ollama can keep from the turn before (20 December 2026)
+
+def _kept(before, after):
+    """Did the next request start with every message of the one before? Then Ollama reads only the new part."""
+    return after[:len(before)] == before
+
+
+def test_a_question_is_sent_with_the_same_time_in_every_later_turn():
+    # With the time on the newest question only, the question before lost it on the next turn,
+    # and Ollama read the whole conversation again on every turn.
+    llm = make_llm([[text("Eleven.")], [text("Yes.")], [text("No.")]])
+    for question in ("Count the folders", "Are you sure?", "And the files?"):
+        "".join(llm.stream(question))
+    first, second, third = (r["messages"] for r in llm._client.requests)
+    assert _kept(first, second) and _kept(second, third)
+    assert all(m["content"].startswith("(Now: ") for m in third if m["role"] == "user")
+    assert all("now" not in m for m in third)            # the stored time is not sent as a field
+
+
+def test_a_reopened_chat_has_no_time_but_the_new_question_does():
+    llm = make_llm([[text("Yes.")]])
+    llm.load_history([{"role": "user", "text": "What is a dict?"}, {"role": "assistant", "text": "A mapping."}])
+    "".join(llm.stream("Can I loop over it?"))
+    sent = llm._client.requests[0]["messages"]
+    assert sent[1]["content"] == "What is a dict?"
+    assert sent[-1]["content"].startswith("(Now: ") and sent[-1]["content"].endswith("Can I loop over it?")
+
+
+def test_a_full_conversation_is_cut_in_large_steps_not_at_every_turn():
+    from dataclasses import replace
+
+    turns = 40
+    llm = make_llm([[text("Noted, " + "y" * 300)] for _ in range(turns)])
+    llm.apply_mode(replace(PERFORMANCE, llm_num_ctx=8192))
+    llm.history_turns = 1000                  # only the context limits it here
+    for i in range(turns):
+        "".join(llm.stream(f"Part {i}: " + "x" * 1200))
+    requests = [r["messages"] for r in llm._client.requests]
+    moved = [i for i in range(1, turns) if not _kept(requests[i - 1], requests[i])]
+    # Before, the start moved at every turn: the time left the question before, and once full,
+    # one turn was dropped at each turn.
+    assert 1 <= len(moved) <= turns // 4, moved
+    for sent in requests:                     # and it still always fits
+        budget = llm._context_budget_chars(sent[0]["content"], use_tools=True)
+        assert sum(len(m["content"]) + 16 for m in sent[1:]) <= budget
+
+
+def test_the_history_grows_to_twice_its_limit_and_is_then_cut_back_to_it():
+    llm = make_llm([[text(f"a{i}")] for i in range(12)])
+    llm.history_turns = 2
+    lengths = []
+    for i in range(12):
+        "".join(llm.stream(f"q{i}"))
+        lengths.append(len(llm._history))
+    assert max(lengths) == 8 and lengths.count(4) >= 2
+    requests = [r["messages"] for r in llm._client.requests]
+    moved = [i for i in range(1, 12) if not _kept(requests[i - 1], requests[i])]
+    assert len(moved) <= 4, moved              # cut at every turn, it was 9 of 11
 
 
 @pytest.mark.parametrize("reply", ["Zamanlayıcı bir dakika.", "It takes one moment to boot.", "Şu an kitap okuyorum."])
