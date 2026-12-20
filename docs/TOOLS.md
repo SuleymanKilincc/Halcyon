@@ -115,9 +115,21 @@ Now a question about something that changes, searched and answered with no page 
 
 The one miss after was `last_error_tr` (2/3): the model read the log's first lines and said there was no error. That task uses no web tool and passed 6 of 6 in the two runs before, so it is sampling, not this change. The cost is one more round, a page read, on questions about something that changes.
 
+### Every nudge as the last message (20 December 2026)
+
+The Word task passed 3 of 3 typed, but with the four rounds of a spoken turn the announcement came back: six Turkish tasks, `--spoken`, ten seeds, 30 of 60 passed, and the misses were "Dosyaya bakıyorum." and then, after two nudges, "Bunu tamamlayamadım efendim." The general note (`ACT_NOW_NOTE`) and the search note are now also given as the last message of that round, as the page note was the day before (`LAST_MESSAGE_NOTES`).
+
+| `bench.task_eval --spoken`, six Turkish tasks | seeds 1–5 | seeds 6–10 |
+|---|---|---|
+| note in the system prompt only | 15/30 | 15/30 |
+| also as the last message | 23/30 | 22/30 |
+| the same, the note in Turkish | 15/30 | – |
+
+Nudge rounds fell from 61 to 42 over the ten seeds. The Turkish wording did worse than the English one and was dropped. Typed, `--seeds 7,8,9`: 45/45. Not measured: the English tasks spoken.
+
 ## What is still weak
 
-- **The 9B model in Turkish, on the Word task.** It says "Dosyayı okuyarak toplantı tarihini bulacağım" and does not call the tool even after being sent back twice; the reply now says it once and then admits it could not finish, which is honest but not done.
+- **The 9B model in Turkish, spoken.** With four rounds it still announces and stops in about a quarter of the runs (*Every nudge as the last message*): the Word task 6 of 10, the research task 3 of 10. The reply then admits it could not finish, which is honest but not done.
 - **Answering from a snippet,** on a question that does not sound time-sensitive. Only those that do are sent back to open the page.
 - **The Light model** misses the off-by-one in English (`bug`, 0 of 3) and some Turkish tasks.
 - **Fixed tasks on a small generated project**, three seeds, one machine; the web was faked for repeatability (the real search was checked by hand, not measured).
