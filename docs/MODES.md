@@ -61,7 +61,7 @@ ollama pull gemma4:e4b         # Light, 9.6 GB
 
 | | General mode | Deep mode (typed) | Deep mode (spoken) | Research mode |
 |---|---|---|---|---|
-| Model | the profile's own (`qwen3.5:9b` on 8 GB) | the pack's model | same | the profile's own |
+| Model | the profile's own (`mimo-v2.6:9b` on 8 GB) | the pack's model | same | the profile's own |
 | Reply budget | 1200 typed; the profile's when spoken (300 tokens on 8 GB, 160 on the 4B model) | 1500 | 400 | 700 typed, 420 spoken |
 | Prompt | typed: a written persona (Markdown, code blocks, length to fit the question); spoken: the Halcyon persona (two sentences, no symbols) | careful engineer, game master that keeps a list of established facts, honest about facts it is unsure of | the same, with code described in words (no symbols) | general mode's persona for the channel + "search first, name the source" |
 
@@ -93,7 +93,7 @@ All through the Ollama HTTP API on the development machine (RTX 4060 Laptop 8 GB
 
 | Model | Easy set | Hard set | Speed |
 |---|---|---|---|
-| `qwen3.5:9b` (the general model) | 6/8 | 3/8 | ~41 tok/s |
+| `qwen3.5:9b` (the general model until 21 December 2026) | 6/8 | 3/8 | ~41 tok/s |
 | `qwen2.5-coder:7b` | 6/8 | 2/8 | ~50 tok/s |
 | `mimo-v2.6:9b` | 6/8 | 2/8 | ~43 tok/s |
 | `bonsai-2:9b` | 6/8 | 2/8 | ~75 tok/s |

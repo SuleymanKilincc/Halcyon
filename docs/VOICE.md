@@ -283,6 +283,7 @@ From `python -m bench.vram` on the 8 GB card (GiB):
 |---|---|---|---|---|
 | qwen3.5:2b | 2.19 | 2.30 | 2.41 | 2.55 |
 | qwen3.5:4b | 2.91 | 3.04 | 3.38 | 3.82 |
+| mimo-v2.6:9b (text-only copy, 21 Dec 2026) | 4.97 | 5.10 | 5.36 | 5.87 |
 | qwen3.5:9b (text-only copy, 19 Dec 2026) | 4.97 | 5.10 | 5.36 | 5.87 |
 | qwen3.5:9b (first figures, with the vision projector) | 5.11 | 5.24 | 6.10 | 6.74 |
 

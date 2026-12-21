@@ -9,6 +9,8 @@ being joined with a space - without a model, a GPU or a network.
 
 import json
 
+from dataclasses import replace
+
 import pytest
 from langchain_core.tools import tool
 
@@ -22,7 +24,7 @@ from core.llm import (
     announces_action,
     deferral,
 )
-from core.profiles import PERFORMANCE
+from core.profiles import PERFORMANCE as DEFAULT_PROFILE
 
 
 class FakeOllama:
@@ -62,6 +64,10 @@ def shout(word: str) -> str:
 def explode() -> str:
     """Always fails."""
     raise RuntimeError("disk on fire")
+
+
+# A model without a style note (core/llm.py, STYLE_NOTES): these tests read exactly what is sent.
+PERFORMANCE = replace(DEFAULT_PROFILE, llm_model="qwen3.5:9b")
 
 
 def make_llm(responses, tools=()):
@@ -544,7 +550,7 @@ def test_mimo_is_not_told_to_be_brief_about_a_file_or_a_folder():
         assert "When you answer" not in str(llm._client.requests[0]["messages"])
 
 
-def test_the_default_model_gets_no_style_note():
+def test_a_model_that_keeps_to_the_persona_gets_no_style_note():
     llm = make_llm([[text("Ankara.")]])
     "".join(llm.stream("Başkent neresi?", language="tr"))
     assert "When you answer" not in str(llm._client.requests[0]["messages"])

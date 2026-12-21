@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from core.profiles import BATTERY
-from core.vram import DEFAULT_RESERVED_GIB, TYPING_LADDER, choose
+from core.vram import DEFAULT_RESERVED_GIB, TYPING_LADDER, available_model, choose
 
 # The PyTorch wheels Halcyon was developed against. The CUDA ones carry their own CUDA runtime,
 # so only a recent enough NVIDIA driver is needed; the default PyPI wheel on Windows is CPU-only.
@@ -22,7 +22,8 @@ MIN_DRIVER = (528, 33)
 # from the Hugging Face cache, the installers from their Content-Length. The packages are the 119
 # files pip resolves for Python 3.12 (`pip install --dry-run --report`), each sized by its
 # Content-Length; the CUDA set agrees with a real install, whose pip cache grew by 2.9 GB.
-LLM_DOWNLOAD_GB = {"qwen3.5:2b": 2.68, "qwen3.5:4b": 3.32, "qwen3.5:9b": 6.55, "qwen3.5:27b": 17.48}
+LLM_DOWNLOAD_GB = {"qwen3.5:2b": 2.68, "qwen3.5:4b": 3.32, "qwen3.5:9b": 6.55,
+                   "mimo-v2.6:9b": 6.55, "qwen3.5:27b": 17.48}
 WHISPER_DOWNLOAD_GB = {"base": 0.15, "small": 0.49, "large-v3-turbo": 1.62}
 VOICES_DOWNLOAD_GB = 0.13            # the Turkish and English Piper voices
 PACKAGES_CUDA_GB = 2.84              # torch 2.14.1+cu126 (2.60) and the rest of requirements.txt
@@ -104,7 +105,9 @@ def make_plan(machine: Machine) -> InstallPlan:
         notes.append("driver")
         plan = None
     if plan is not None:
-        llm, stt, profile = plan.llm_model, plan.stt_model, plan.name
+        # A repair or an update keeps the 9B model that is there (core/vram.py, PREDECESSOR).
+        llm = available_model(plan.llm_model, machine.pulled) or plan.llm_model
+        stt, profile = plan.stt_model, plan.name
     else:
         llm, stt, profile = BATTERY.llm_model, BATTERY.stt_model, BATTERY.name
         if gpu is not None and not notes:
