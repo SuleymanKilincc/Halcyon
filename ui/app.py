@@ -58,6 +58,36 @@ def system_dark() -> bool:
         return False
 
 
+THEME_FILE = "theme.txt"
+
+
+def remember_theme(folder: str, dark: bool, chosen: bool) -> None:
+    """
+    Keep a theme picked in the window where the next start can read it: the page's own storage is out
+    of reach until the page is there. Following Windows leaves no file, as Windows may have changed.
+    """
+    if not folder:
+        return
+    path = Path(folder) / THEME_FILE
+    try:
+        if chosen:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("dark" if dark else "light", encoding="utf-8")
+        else:
+            path.unlink(missing_ok=True)
+    except OSError:
+        pass                # only the first moment of the next start depends on it
+
+
+def starts_dark(folder: str) -> bool:
+    """The theme to open the window in: the one picked in it, else the one Windows is set to."""
+    try:
+        said = (Path(folder) / THEME_FILE).read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        said = ""
+    return said == "dark" if said in ("dark", "light") else system_dark()
+
+
 def colour_title_bar(window, dark: bool, set_attribute=None) -> bool:  # noqa: ANN001
     """
     Give the title bar the page's own background, so the two read as one surface. Windows 11 takes
@@ -111,8 +141,9 @@ class Bridge:
         return {"memory": memory, "language": self._language, "demo": self._demo, "data_folder": self._data_folder,
                 "version": __version__}
 
-    def set_theme(self, dark: bool) -> bool:
-        """The page is light or dark now: the title bar follows it."""
+    def set_theme(self, dark: bool, chosen: bool = False) -> bool:
+        """The page is light or dark now, picked by the user or following Windows: the title bar follows it."""
+        remember_theme(self._data_folder, dark is True, chosen is True)
         return colour_title_bar(self._window, dark is True) if self._window is not None else False
 
     def ready(self) -> bool:
@@ -491,8 +522,9 @@ def main() -> int:
     for said in filter(None, (problem, forgetful)):
         bridge.emit({"type": "error", "message": said})       # shown once the page is ready
     # text_select: pywebview turns selecting text off by default, so nothing could be copied.
+    dark = starts_dark(str(default_path().parent))
     window = webview.create_window("Halcyon", page_url(), js_api=bridge,
-                                   width=1180, height=760, min_size=(420, 480), background_color=DARK_BACK if system_dark() else LIGHT_BACK,
+                                   width=1180, height=760, min_size=(420, 480), background_color=DARK_BACK if dark else LIGHT_BACK,
                                    text_select=True)
     # The file tools that change something ask on the screen first, and each question, answer and
     # result goes to audit.jsonl beside the chats (core/approval.py).
@@ -503,6 +535,7 @@ def main() -> int:
                                              connections=Connections(default_path().parent / "mcp.json",
                                                                      folder=Path(config.WORKSPACE_DIR)))
     bridge._attach(window, session)
+    window.events.shown += lambda: colour_title_bar(window, dark)      # before the page is there to say it
     # A file dropped on the window is attached to the next message, by its full path. The demo's
     # page takes drops by itself, and nothing there would ever collect these events.
     if not args.demo:

@@ -309,7 +309,7 @@
     document.querySelectorAll("[data-theme-choice]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.themeChoice === theme ? "true" : "false"));
     // The title bar is the window's, not the page's. Asked of the bridge itself, so --demo has it too.
     const bridge = api();
-    if (bridge && bridge.set_theme) bridge.set_theme(isDark());
+    if (bridge && bridge.set_theme) bridge.set_theme(isDark(), theme !== "system");
   }
 
   function pickTheme(choice) {

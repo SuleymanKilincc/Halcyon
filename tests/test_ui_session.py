@@ -335,6 +335,23 @@ def test_the_title_bar_takes_the_colours_of_the_page():
         assert asked[35] == (42, int(back[4:6] + back[2:4] + back[0:2], 16))
 
 
+def test_the_window_opens_in_the_theme_that_was_picked_in_it(tmp_path, monkeypatch):
+    """Found in review of #34: Light picked on a dark Windows opened dark, then turned light."""
+    import ui.app as app
+
+    folder = str(tmp_path / "Halcyon")
+    for windows_dark in (True, False):
+        monkeypatch.setattr(app, "system_dark", lambda: windows_dark)
+        assert app.starts_dark(folder) is windows_dark                 # nothing picked yet
+        for picked in (True, False):
+            Bridge(data_folder=folder).set_theme(picked, True)
+            assert app.starts_dark(folder) is picked
+        Bridge(data_folder=folder).set_theme(True, False)               # following Windows again
+        assert app.starts_dark(folder) is windows_dark
+    (tmp_path / "Halcyon" / app.THEME_FILE).write_bytes(b"\xff\xfe")     # unreadable: as if nothing was picked
+    assert app.starts_dark(folder) is False
+
+
 def test_a_window_that_is_not_drawn_yet_keeps_its_title_bar():
     import types
 

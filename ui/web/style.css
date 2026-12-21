@@ -448,6 +448,7 @@ body.side-hidden .sidebar { margin-left: calc(-1 * var(--side-width) - 24px); }
 
 .mode {
   display: flex;
+  max-width: 100%;
   align-items: center;
   gap: 2px;
   border: 0;
@@ -461,7 +462,9 @@ body.side-hidden .sidebar { margin-left: calc(-1 * var(--side-width) - 24px); }
   border-radius: 999px;
   white-space: nowrap;
 }
-.mode svg { width: 16px; height: 16px; margin-right: -5px; fill: currentColor; }
+/* "switching to research mode…" is wider than a narrow window leaves beside the status */
+#mode-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mode svg { width: 16px; height: 16px; margin-right: -5px; fill: currentColor; flex: none; }
 .mode:hover:not(:disabled) { background: var(--accent-softer); }
 .mode:disabled { cursor: default; }
 .mode:disabled svg { opacity: 0.35; }

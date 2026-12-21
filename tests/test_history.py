@@ -375,16 +375,19 @@ def test_the_window_keeps_its_page_storage_and_lets_text_be_selected(tmp_path, m
             return self
 
     calls = {}
-    window = types.SimpleNamespace(events=types.SimpleNamespace(loaded=Loaded()))
+    window = types.SimpleNamespace(events=types.SimpleNamespace(loaded=Loaded(), shown=Loaded()))
     fake = types.ModuleType("webview")
     fake.create_window = lambda *a, **k: calls.setdefault("window", k) and window
     fake.start = lambda **k: calls.setdefault("start", k)
     monkeypatch.setitem(sys.modules, "webview", fake)
     monkeypatch.setenv("HALCYON_DATA", str(tmp_path))
     monkeypatch.setattr(sys, "argv", ["ui", "--demo"])
-    from ui.app import main
+    (tmp_path / "theme.txt").write_text("light", encoding="utf-8")
+    from ui.app import LIGHT_BACK, main
 
     assert main() == 0
+    assert calls["window"]["background_color"] == LIGHT_BACK      # the theme picked before, not Windows'
+    assert len(window.events.shown) == 1                          # which the title bar takes at once
     assert calls["window"]["text_select"] is True
     assert calls["start"]["private_mode"] is False
     assert calls["start"]["storage_path"].startswith(str(tmp_path))
