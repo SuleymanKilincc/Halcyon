@@ -427,6 +427,73 @@ def test_a_question_too_long_for_the_context_is_cut_not_the_instructions():
 
 # ---------------------------------------- what Ollama can keep from the turn before (20 December 2026)
 
+@tool
+def search_files(text: str, path: str) -> str:
+    """Find text in the files of a folder."""
+    return f"found in {path}"
+
+
+def _search(path):
+    return [tool_call("search_files", text="parse_config", path=path)]
+
+
+@pytest.mark.parametrize("path, sent_back", [
+    ("C:/Users/me", True), ("C:\\Users\\me", True), ("C:/", True),
+    ("C:/Users/me/work", False),                 # one level up: where a missing file is looked for
+    ("C:/Users/me/work/weather", False), ("C:/Users/me/work/weather/src", False), ("D:/other", False)])
+def test_a_search_far_above_the_named_folder_is_sent_back_with_the_folder(path, sent_back):
+    llm = make_llm([_search(path), [text("settings.py")]], tools=[search_files])
+    "".join(llm.stream("C:/Users/me/work/weather projesinde parse_config nerede?", language="tr"))
+    result = next(m["content"] for m in llm._history if m["role"] == "tool")
+    assert (result.endswith("path=C:/Users/me/work/weather")) is sent_back
+    assert result.startswith("found in") is not sent_back
+
+
+def test_a_wide_search_is_sent_back_once_and_never_when_no_folder_was_named():
+    llm = make_llm([_search("C:/Users/me"), _search("C:/Users/me"), [text("x")]], tools=[search_files])
+    "".join(llm.stream("Where is parse_config in C:/Users/me/work/weather?"))
+    results = [m["content"] for m in llm._history if m["role"] == "tool"]
+    assert results[0].startswith("Not searched") and results[1] == "found in C:/Users/me"
+    llm = make_llm([_search("C:/Users/me"), [text("x")]], tools=[search_files])
+    "".join(llm.stream("Where is parse_config on my computer?"))
+    assert next(m["content"] for m in llm._history if m["role"] == "tool") == "found in C:/Users/me"
+
+
+class MalformedCall(Exception):
+    status_code = 500
+
+    def __str__(self):
+        return "XML syntax error on line 1: element <function> closed by </parameter> (status code: 500)"
+
+
+def _breaks(*chunks, error=MalformedCall):
+    yield from chunks
+    raise error()
+
+
+def test_a_tool_call_ollama_cannot_parse_is_asked_for_again_once():
+    for before in ((), (text(""),)):
+        llm = make_llm([_breaks(*before), [text("Port 8123.")]])
+        llm._options["seed"] = 7
+        assert "".join(llm.stream("which port?")).strip() == "Port 8123."
+        assert [r["options"]["seed"] for r in llm._client.requests] == [7, 8]
+    llm = make_llm([_breaks(), _breaks()])
+    with pytest.raises(MalformedCall):
+        "".join(llm.stream("which port?"))
+
+
+def test_a_malformed_call_after_text_and_other_errors_are_not_repeated():
+    class Other(MalformedCall):
+        def __str__(self):
+            return "out of memory"
+
+    for broken, error in ((_breaks(text("The port ")), MalformedCall), (_breaks(error=Other), Other)):
+        llm = make_llm([broken, [text("again")]])
+        with pytest.raises(error):
+            "".join(llm.stream("which port?"))
+        assert len(llm._client.requests) == 1
+
+
 def _kept(before, after):
     """Did the next request start with every message of the one before? Then Ollama reads only the new part."""
     return after[:len(before)] == before

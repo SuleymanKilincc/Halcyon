@@ -522,6 +522,28 @@ _PATH_IN_TEXT = re.compile(
     r"html|css|ini|cfg|xml|sql|sh|ps1|bat)\b")
 
 
+def _has_output(chunk: Any) -> bool:  # noqa: ANN401
+    """Does a streamed chunk carry reply text or a tool call?"""
+    message = chunk.get("message", {}) or {}
+    return bool(message.get("content") or message.get("tool_calls"))
+
+
+def _malformed_call(error: Exception) -> bool:
+    """
+    Ollama's answer when the model wrote a tool call it cannot parse: "XML syntax error on line 1:
+    element <function> closed by </parameter>" (status 500, measured on 21 December 2026).
+    """
+    return getattr(error, "status_code", None) in (500, -1) and "XML syntax error" in str(error)
+
+
+def _resampled(payload: dict[str, Any]) -> dict[str, Any]:
+    """The same request; with a fixed seed, the next one, or it would write the same broken call."""
+    options = dict(payload.get("options") or {})
+    if options.get("seed") is not None:
+        options["seed"] += 1
+    return {**payload, "options": options}
+
+
 def deferral(text: str) -> str | None:
     """
     How a short reply puts off acting: "announce" ("Let me check the file."), "offer" ("Would you
@@ -911,13 +933,25 @@ class SpeechLLM:
             first = next(stream)
         except StopIteration:
             return
-        except Exception as error:  # noqa: BLE001 - only a vanished copy is handled here
-            if not self._forget_copy(error):
+        except Exception as error:  # noqa: BLE001 - a vanished copy, or a malformed call
+            if self._forget_copy(error):
+                yield from self._client.chat(**{**payload, "model": self.ollama_model})
+            elif _malformed_call(error):
+                yield from self._client.chat(**_resampled(payload))
+            else:
                 raise
-            yield from self._client.chat(**{**payload, "model": self.ollama_model})
             return
+        wrote = _has_output(first)
         yield first
-        yield from stream
+        try:
+            for chunk in stream:
+                wrote = wrote or _has_output(chunk)
+                yield chunk
+        except Exception as error:  # noqa: BLE001 - only a malformed call is handled here
+            # Once something was written, a second attempt would say it twice.
+            if wrote or not _malformed_call(error):
+                raise
+            yield from self._client.chat(**_resampled(payload))
 
     def stream(self, prompt: str, system: str | None = None,
                language: str | None = None) -> Iterator[str]:
@@ -965,6 +999,7 @@ class SpeechLLM:
                         and not mentions_path(prompt))
         searched_nudge = False
         page_nudged = False
+        narrowed = False           # a search far above the folder the user named was sent back
         # A file change was asked for: the first round is held until it ends, so a claim that the
         # change is made, without the tool, is never shown (CHANGE_FIRST_NOTE).
         wants_change = asks_for_change(prompt) and bool(CHANGE_TOOLS & set(self._tools)) and self._tools_enabled
@@ -1191,6 +1226,11 @@ class SpeechLLM:
                         self._history.append({"role": "tool", "name": name, "content": STOPPED_NOTE})
                         continue
                     refused = self._guard(call, prompt, web_read, sources)
+                    if not refused and not narrowed:
+                        folder = searched_too_widely(call, prompt)
+                        if folder:
+                            narrowed = True          # once: a second wide search is meant
+                            refused = (call_name(call), SEARCH_THERE_NOTE.format(folder=folder))
                     if not refused and action_key(call) in declined:
                         refused = (call_name(call), ASKED_ALREADY)
                     if not refused and self.on_tool is not None:
@@ -1456,6 +1496,32 @@ def _normal(path: str) -> str:
         drive, path = path[:2], path[2:]
     normal = posixpath.normpath(path or "/")
     return drive + ("" if normal == "." else normal)
+
+
+_NAMED_PATH = re.compile(r"[A-Za-z]:/[^\s\"'<>|?*,;]+")
+SEARCH_THERE_NOTE = ("Not searched: that folder is far wider than the one the user named. "
+                     "Search again with path={folder}")
+
+
+def searched_too_widely(call: dict[str, Any], prompt: str) -> str | None:
+    """
+    The folder or file the user named, when `search_files` is called two or more levels above it.
+
+    Measured on 21 December 2026: asked in Turkish about "C:/.../project projesinde", a 9B model
+    searched the whole home folder in 12 of 13 runs, up to 30 seconds each, and never got there.
+    One level above is left alone: that is where one looks when a named file is missing.
+    """
+    if call_name(call) != "search_files":
+        return None
+    target = _normal(str(call_arguments(call).get("path") or "")).rstrip("/")
+    if not target:
+        return None
+    for named in _NAMED_PATH.findall((prompt or "").replace("\\", "/")):
+        named = named.rstrip("./")
+        below = _normal(named)
+        if below.startswith(target + "/") and below[len(target) + 1:].count("/") >= 1:
+            return named
+    return None
 
 
 def _named_by_user(path: str, asked: str) -> bool:
