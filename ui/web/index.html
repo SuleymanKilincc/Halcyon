@@ -4,6 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Halcyon</title>
+  <script>
+    // Before the first paint, so a dark window does not open white. app.js keeps it from then on.
+    (function () {
+      let picked = null;
+      try { picked = localStorage.getItem("halcyon.theme"); } catch (e) { /* private window */ }
+      const dark = picked === "dark" || (picked !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+    })();
+  </script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -58,19 +67,27 @@
           <div class="mode-menu" id="mode-menu" role="menu" data-i18n-aria="mode.choose" aria-label="Choose the mode" hidden></div>
         </div>
       </div>
-      <div class="status" id="status" data-state="loading" role="status" aria-live="polite">
-        <span class="dot" aria-hidden="true"></span>
-        <span class="label" id="status-label">…</span>
+      <div class="bar-end">
+        <div class="status" id="status" data-state="loading" role="status" aria-live="polite">
+          <span class="dot" aria-hidden="true"></span>
+          <span class="label" id="status-label">…</span>
+        </div>
+        <button class="icon-button" id="theme" type="button" data-i18n-title="theme.toggle" title="Light or dark">
+          <svg class="theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.4 14.2A8.5 8.5 0 0 1 9.8 3.6a.6.6 0 0 0-.8-.7 9.5 9.5 0 1 0 12.1 12.1.6.6 0 0 0-.7-.8Z"/></svg>
+          <svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9ZM11 2h2v3h-2V2Zm0 17h2v3h-2v-3ZM2 11h3v2H2v-2Zm17 0h3v2h-3v-2ZM4.2 5.6l1.4-1.4 2.1 2.1-1.4 1.4-2.1-2.1Zm12.1 12.1 1.4-1.4 2.1 2.1-1.4 1.4-2.1-2.1ZM4.2 18.4l2.1-2.1 1.4 1.4-2.1 2.1-1.4-1.4ZM16.3 6.3l2.1-2.1 1.4 1.4-2.1 2.1-1.4-1.4Z"/></svg>
+        </button>
       </div>
     </header>
 
     <main class="conversation" id="conversation" aria-live="polite">
       <div class="welcome" id="welcome">
+        <span class="logo" aria-hidden="true"></span>
         <p class="welcome-title" id="welcome-title">Your assistant, on your own computer.</p>
         <p class="welcome-hint" id="welcome-hint">Type below, or turn on the microphone and talk.</p>
       </div>
     </main>
 
+    <div class="dock" id="dock">
     <div class="attachments" id="attachments" hidden></div>
     <footer class="composer">
       <button class="mic" id="mic" type="button" aria-pressed="false" data-i18n-title="mic.on" title="Turn the microphone on">
@@ -82,6 +99,7 @@
       </button>
     </footer>
     <p class="meta" id="meta"></p>
+    </div>
   </div>
 
   <dialog class="settings" id="settings" data-i18n-aria="settings.title" aria-label="Settings">
@@ -91,6 +109,14 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5Z"/></svg>
       </button>
     </div>
+    <section>
+      <h3 id="theme-title" data-i18n="theme.title">Appearance</h3>
+      <div class="choices" id="theme-choices" role="group" aria-labelledby="theme-title">
+        <button type="button" data-theme-choice="system" data-i18n="theme.system">System</button>
+        <button type="button" data-theme-choice="light" data-i18n="theme.light">Light</button>
+        <button type="button" data-theme-choice="dark" data-i18n="theme.dark">Dark</button>
+      </div>
+    </section>
     <section>
       <h3 data-i18n="settings.chats">Chats</h3>
       <p class="settings-note" id="settings-chats"></p>

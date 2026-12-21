@@ -314,8 +314,34 @@ def test_the_page_sees_only_the_calls_it_needs():
                       "open_link", "search_chats", "delete_all_chats", "open_data_folder",
                       "retry", "open_setup", "modes", "set_mode", "export_chat",
                       "facts", "add_fact", "delete_fact", "delete_all_facts",
-                      "open_project", "save_project", "delete_project", "move_chat", "pick_folder", "connections", "save_connections", "set_wake_word", "approval_history",
+                      "open_project", "save_project", "delete_project", "move_chat", "pick_folder", "connections", "save_connections", "set_wake_word", "set_theme", "approval_history",
                       "set_attached"}
+
+
+def test_the_title_bar_takes_the_colours_of_the_page():
+    """Read from the style sheet, so the two cannot drift apart. Windows wants 0x00bbggrr."""
+    import re
+    import types
+
+    from ui.app import WEB, colour_title_bar
+
+    css = (WEB / "style.css").read_text(encoding="utf-8")
+    light, dark = re.findall(r"^  --bg: #([0-9a-f]{6});", css, re.M)
+    window = types.SimpleNamespace(native=types.SimpleNamespace(Handle=types.SimpleNamespace(ToInt64=lambda: 42)))
+    for is_dark, back in ((False, light), (True, dark)):
+        asked = {}
+        assert colour_title_bar(window, is_dark, lambda handle, name, value: asked.update({name: (handle, value)}))
+        assert asked[20] == (42, int(is_dark))
+        assert asked[35] == (42, int(back[4:6] + back[2:4] + back[0:2], 16))
+
+
+def test_a_window_that_is_not_drawn_yet_keeps_its_title_bar():
+    import types
+
+    from ui.app import colour_title_bar
+
+    assert Bridge().set_theme(True) is False
+    assert colour_title_bar(types.SimpleNamespace(native=None), True, lambda *a: None) is False
 
 
 def test_the_window_opens_the_page_by_a_plain_file_address():

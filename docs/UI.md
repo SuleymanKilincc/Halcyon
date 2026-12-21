@@ -22,10 +22,15 @@ The direction is a workspace in the spirit of Claude Code and Cursor, with Halcy
 |---|---|
 | `ui/session.py` | One conversation as a stream of small events: `state`, `user`, `delta`, `assistant_done`, `error`, `info`, `chats`, `chat`, `projects` and `conversation`. It loads the model, answers typed messages and runs the voice loop on background threads, so the window never freezes. It saves what it shows and switches between chats. It has no window code, so it is tested without one (`tests/test_ui_session.py`, `tests/test_history.py`). |
 | `ui/history.py` | The saved chats, in one SQLite file in your own data folder (`%LOCALAPPDATA%\Halcyon\history.db`). |
-| `ui/app.py` | The window, drawn by the web view Windows already has (Edge WebView2) through pywebview. It also holds the bridge the page calls: `settings`, `ready`, `send`, `mic`, `stop`, `retry`, `open_setup`, `modes`, `set_mode`, `answer`, `chats`, `new_chat`, `open_chat`, `rename_chat`, `pin_chat`, `export_chat`, `delete_chat`, `facts`, `add_fact`, `delete_fact`, `delete_all_facts`. Every public attribute of the bridge is reachable from the page, so it has only those, and a test keeps it that way. |
+| `ui/app.py` | The window, drawn by the web view Windows already has (Edge WebView2) through pywebview. It also holds the bridge the page calls: `settings`, `set_theme`, `ready`, `send`, `mic`, `stop`, `retry`, `open_setup`, `modes`, `set_mode`, `answer`, `chats`, `new_chat`, `open_chat`, `rename_chat`, `pin_chat`, `export_chat`, `delete_chat`, `facts`, `add_fact`, `delete_fact`, `delete_all_facts`. Every public attribute of the bridge is reachable from the page, so it has only those, and a test keeps it that way. |
 | `ui/web/` | The page: HTML, CSS and a small script. Replies are escaped before the little formatting there is (code blocks, inline code, bold), because a model can be made to write HTML. |
 
-**Design.** Calm and plain: the colours of a dark sea with one turquoise accent. Motion happens only where the state changes, and none at all when the system asks for reduced motion.
+**Design.** Glass, in two themes: light panes over a pale blue wallpaper, or dark ones over near black, with one turquoise accent in both. The conversation passes under the header and the message box. Motion happens only where the state changes, and none at all when the system asks for reduced motion.
+
+- **Theme.** Light, dark, or the same as Windows, which is the default. The button at the top right switches, and Settings > Appearance has all three. The choice is remembered. On Windows 11 the title bar takes the page's own background colour (`Bridge.set_theme`).
+- **Blur only where something moves behind it:** the header, the message box and what lies behind a dialog. The language model uses the same graphics card, so the wallpaper is still and the other panes are only see-through.
+- **Readable on every part of the wallpaper.** On 21 December 2026 the contrast of each text colour was computed over each pane at the strongest point of each wallpaper colour. Every pairing the page uses reaches 4.5:1, the usual minimum for small text.
+- **Less transparency** when Windows is set to that (Settings > Accessibility > Visual effects).
 
 **Language.** The labels are Turkish or English. The default is the first language in Windows Settings > Language. The web view's own choice was not used because it follows the display language, which was English on a machine whose user writes Turkish. The TR/EN switch at the bottom of the chat list changes it, and the choice is remembered.
 

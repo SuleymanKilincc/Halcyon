@@ -76,6 +76,7 @@
       "op.remember": "Remember this in every chat", "op.forget": "Forget this",
       "ask.title.remember": "Halcyon wants to remember something. Allow it?", "ask.title.forget": "Halcyon wants to forget something. Allow it?",
       "tool.remember": "Remembering", "tool.forget": "Forgetting",
+      "theme.title": "Appearance", "theme.toggle": "Light or dark", "theme.system": "Same as Windows", "theme.light": "Light", "theme.dark": "Dark",
       "settings.title": "Settings", "settings.close": "Close", "settings.chats": "Chats",
       "settings.folder": "Show the folder", "settings.deleteAll": "Delete all chats",
       "settings.deleteSure": "Delete them all? Click again", "settings.deleted": "All chats were deleted.",
@@ -178,6 +179,7 @@
       "op.remember": "Bunu her sohbette hatırla", "op.forget": "Bunu unut",
       "ask.title.remember": "Halcyon bir şeyi hatırlamak istiyor. İzin veriyor musun?", "ask.title.forget": "Halcyon bir şeyi unutmak istiyor. İzin veriyor musun?",
       "tool.remember": "Hatırlanıyor", "tool.forget": "Unutuluyor",
+      "theme.title": "Görünüm", "theme.toggle": "Açık ya da koyu", "theme.system": "Windows gibi", "theme.light": "Açık", "theme.dark": "Koyu",
       "settings.title": "Ayarlar", "settings.close": "Kapat", "settings.chats": "Sohbetler",
       "settings.folder": "Klasörü göster", "settings.deleteAll": "Tüm sohbetleri sil",
       "settings.deleteSure": "Hepsi silinsin mi? Tekrar tıkla", "settings.deleted": "Tüm sohbetler silindi.",
@@ -294,6 +296,38 @@
     applyLanguage();
     call("set_wake_word", wakeWord, lang);
   }));
+
+  // ---------------------------------------------------------------- theme
+  // "light", "dark" or "system", which follows Windows, also when that changes while the window is open.
+  const systemDark = matchMedia("(prefers-color-scheme: dark)");
+  let theme = storedGet("halcyon.theme");
+  if (theme !== "light" && theme !== "dark") theme = "system";
+  const isDark = () => theme === "dark" || (theme === "system" && systemDark.matches);
+
+  function applyTheme() {
+    document.documentElement.dataset.theme = isDark() ? "dark" : "light";
+    document.querySelectorAll("[data-theme-choice]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.themeChoice === theme ? "true" : "false"));
+    // The title bar is the window's, not the page's. Asked of the bridge itself, so --demo has it too.
+    const bridge = api();
+    if (bridge && bridge.set_theme) bridge.set_theme(isDark());
+  }
+
+  function pickTheme(choice) {
+    theme = choice;
+    storedSet("halcyon.theme", theme);
+    applyTheme();
+  }
+  systemDark.addEventListener("change", applyTheme);
+  $("theme").addEventListener("click", () => pickTheme(isDark() ? "light" : "dark"));
+  document.querySelectorAll("[data-theme-choice]").forEach((b) => b.addEventListener("click", () => pickTheme(b.dataset.themeChoice)));
+
+  // The conversation runs under the message box, which grows with what is typed and attached: its
+  // last line must still come out above it, and stay in sight when it was.
+  new ResizeObserver(() => {
+    const atEnd = conversation.scrollHeight - conversation.scrollTop - conversation.clientHeight < 40;
+    conversation.style.setProperty("--dock-height", `${$("dock").offsetHeight}px`);
+    if (atEnd) conversation.scrollTo({ top: conversation.scrollHeight, behavior: "instant" });
+  }).observe($("dock"));
 
   // ------------------------------------------------- text: safe, lightly formatted
   function escapeHtml(s) {
@@ -1826,6 +1860,7 @@
     if (started) return;
     started = true;
     if (noBridge) { noBridge.remove(); noBridge = null; setState("loading"); }
+    applyTheme();
     if (!api()) { demo(); return; }
     let settings = {};
     try { settings = (await api().settings()) || {}; } catch (e) { settings = {}; }

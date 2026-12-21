@@ -39,6 +39,52 @@ def own_taskbar_entry() -> None:
         pass
 
 
+# The page's own background in each theme (--bg in ui/web/style.css), and the words on it.
+LIGHT_BACK, DARK_BACK = "#eef3f8", "#0b0c0f"
+LIGHT_WORDS, DARK_WORDS = "#15202b", "#f1f3f6"
+
+
+def system_dark() -> bool:
+    """Whether Windows is set to dark apps. Only for the moment before the page draws itself."""
+    if sys.platform != "win32":
+        return True
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
+            return winreg.QueryValueEx(key, "AppsUseLightTheme")[0] == 0
+    except OSError:
+        return False
+
+
+def colour_title_bar(window, dark: bool, set_attribute=None) -> bool:  # noqa: ANN001
+    """
+    Give the title bar the page's own background, so the two read as one surface. Windows 11 takes
+    the colours; Windows 10 only light or dark, and refuses the rest without harm.
+    """
+    if set_attribute is None:
+        if sys.platform != "win32":
+            return False
+        import ctypes
+
+        def set_attribute(handle: int, name: int, value: int) -> None:
+            number = ctypes.c_int(value)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(handle), name, ctypes.byref(number), 4)
+
+    def colour(name: str) -> int:          # "#rrggbb" to the 0x00bbggrr Windows wants
+        return int.from_bytes(bytes.fromhex(name[1:]), "little")
+
+    try:
+        handle = int(window.native.Handle.ToInt64())
+        set_attribute(handle, 20, int(dark))                                     # DWMWA_USE_IMMERSIVE_DARK_MODE
+        set_attribute(handle, 35, colour(DARK_BACK if dark else LIGHT_BACK))      # DWMWA_CAPTION_COLOR
+        set_attribute(handle, 36, colour(DARK_WORDS if dark else LIGHT_WORDS))    # DWMWA_TEXT_COLOR
+    except (AttributeError, OSError):      # no native window yet, or not Windows' own
+        return False
+    return True
+
+
 class Bridge:
     """
     What the page may call. Kept small on purpose: every public attribute of this object is exposed to
@@ -64,6 +110,10 @@ class Bridge:
         memory = self._session is not None and self._session.memory is not None
         return {"memory": memory, "language": self._language, "demo": self._demo, "data_folder": self._data_folder,
                 "version": __version__}
+
+    def set_theme(self, dark: bool) -> bool:
+        """The page is light or dark now: the title bar follows it."""
+        return colour_title_bar(self._window, dark is True) if self._window is not None else False
 
     def ready(self) -> bool:
         """The page has loaded and can draw events: send what came before it, in order."""
@@ -442,7 +492,7 @@ def main() -> int:
         bridge.emit({"type": "error", "message": said})       # shown once the page is ready
     # text_select: pywebview turns selecting text off by default, so nothing could be copied.
     window = webview.create_window("Halcyon", page_url(), js_api=bridge,
-                                   width=1180, height=760, min_size=(420, 480), background_color="#0f1b24",
+                                   width=1180, height=760, min_size=(420, 480), background_color=DARK_BACK if system_dark() else LIGHT_BACK,
                                    text_select=True)
     # The file tools that change something ask on the screen first, and each question, answer and
     # result goes to audit.jsonl beside the chats (core/approval.py).
