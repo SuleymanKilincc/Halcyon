@@ -511,6 +511,45 @@ def test_a_question_is_sent_with_the_same_time_in_every_later_turn():
     assert all("now" not in m for m in third)            # the stored time is not sent as a field
 
 
+def _mimo(responses):
+    llm = make_llm(responses)
+    llm.model = "mimo-v2.6:9b"
+    return llm
+
+
+def test_mimo_is_told_how_to_answer_after_each_question_and_the_start_stays_the_same():
+    from core.llm import TYPED_TOOL_ROUNDS
+
+    llm = _mimo([[text("Ankara.")], [text("Yes.")], [text("Evet.")]])
+    "".join(llm.stream("Başkent neresi?", language="tr"))          # spoken, as the client starts
+    llm.max_tool_rounds = TYPED_TOOL_ROUNDS
+    "".join(llm.stream("Are you sure?", language="en"))
+    "".join(llm.stream("Emin misin?"))                              # the language was not told
+    # Without the system prompt, which names the language of the turn and so changes with it.
+    first, second, third = (r["messages"][1:] for r in llm._client.requests)
+    assert _kept(first, second) and _kept(second, third)
+    asked = [m["content"] for m in third if m["role"] == "user"]
+    assert "Başkent neresi?\n\n(If the answer is in a file" in asked[0] and "out loud, in Turkish," in asked[0]
+    assert "When you answer: in English," in asked[1]
+    assert "in the language of this message" in asked[2]
+    assert all("style" not in m for m in third)
+    assert llm._history[0]["content"] == "Başkent neresi?"          # what the user said is kept as it was
+
+
+def test_mimo_is_not_told_to_be_brief_about_a_file_or_a_folder():
+    # With the note it named a file without looking for it.
+    for question in ("parse_config bu klasörde hangi dosyada tanımlı?", "What is in C:/work/notes.txt?"):
+        llm = _mimo([[text("settings.py")]])
+        "".join(llm.stream(question))
+        assert "When you answer" not in str(llm._client.requests[0]["messages"])
+
+
+def test_the_default_model_gets_no_style_note():
+    llm = make_llm([[text("Ankara.")]])
+    "".join(llm.stream("Başkent neresi?", language="tr"))
+    assert "When you answer" not in str(llm._client.requests[0]["messages"])
+
+
 def test_a_reopened_chat_has_no_time_but_the_new_question_does():
     llm = make_llm([[text("Yes.")]])
     llm.load_history([{"role": "user", "text": "What is a dict?"}, {"role": "assistant", "text": "A mapping."}])

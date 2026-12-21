@@ -220,6 +220,33 @@ def now_statement(now: Any = None) -> str:  # noqa: ANN401 - datetime
     return f"Now: {now:%A}, {now.day} {now:%B %Y}, {now:%H:%M} local time (UTC{now:%z})"
 
 
+# How a model that does not keep to the persona is held to it: a line after each question, by the
+# start of the model's name. MiMo uses tools better than the default model, but answered small
+# questions in up to fifteen sentences, once in English, and made the date its subject. The same
+# rules at the end of the system prompt changed little (docs/MODEL_SELECTION.md).
+STYLE_NOTES = {
+    "mimo-v2.6": {
+        "typed": ("If the answer is in a file, on this computer or on the web, use the tool first, never guess. "
+                  "When you answer: in {language}, in plain everyday words, the answer first and then stop. "
+                  "A sentence or two for small talk or feelings, a short paragraph for a question, longer "
+                  "only if asked. No headings, no tables, no offers. Do not mention the date or time "
+                  "unless asked."),
+        "spoken": ("If the answer is in a file, on this computer or on the web, use the tool first, never guess. "
+                   "When you answer: out loud, in {language}, in one or two plain everyday sentences. No "
+                   "lists, no offers. Do not mention the date or time unless asked."),
+    },
+}
+
+
+def style_note(model: str, language: str | None, spoken: bool) -> str:
+    """The line sent after a question to `model`; "" for a model that needs none."""
+    for start, notes in STYLE_NOTES.items():
+        if model.startswith(start):
+            named = LANGUAGE_NAMES.get(language or "", "the language of this message")
+            return notes["spoken" if spoken else "typed"].format(language=named)
+    return ""
+
+
 def with_now(messages: list[dict[str, Any]], now: str) -> list[dict[str, Any]]:
     """
     The messages to send, each question with the time it was asked in front of it. Not in the
@@ -239,8 +266,10 @@ def with_now(messages: list[dict[str, Any]], now: str) -> list[dict[str, Any]]:
             sent.append(message)
             continue
         asked = message.get("now") or now
-        rest = {k: v for k, v in message.items() if k != "now"}
-        sent.append({**rest, "content": f"({asked})\n{message.get('content') or ''}"})
+        # The style note is stored with its question too, for the same reason.
+        rest = {k: v for k, v in message.items() if k not in ("now", "style")}
+        style = f"\n\n({message['style']})" if message.get("style") else ""
+        sent.append({**rest, "content": f"({asked})\n{message.get('content') or ''}{style}"})
     return sent
 
 
@@ -963,7 +992,12 @@ class SpeechLLM:
         """
         now = now_statement()
         turn_start = len(self._history)
-        self._history.append({"role": "user", "content": prompt, "now": now})
+        # A typed turn gets more tool rounds than a spoken one: that is how the two are told apart here.
+        # Not on a question about a file or a folder: told to be brief there, MiMo named a file without
+        # looking in 5 of 13 runs, and it looked in all of them without the note.
+        style = "" if mentions_place(prompt) else style_note(
+            self.model, language, spoken=self.max_tool_rounds <= SPOKEN_TOOL_ROUNDS)
+        self._history.append({"role": "user", "content": prompt, "now": now, **({"style": style} if style else {})})
         self.last_tool_calls = []
         spoken: list[str] = []
         pending: list[str] = []   # shown in this round and not yet in the history

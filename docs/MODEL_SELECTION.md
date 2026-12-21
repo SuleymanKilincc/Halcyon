@@ -78,6 +78,23 @@ Speed of the large model: 25 to 46 tokens/s warm in English, 19 to 27 in Turkish
 2. **Two packs, by what the machine can carry.** The 26B model needs about 18 GB for the weights; the Light model needs about 10. A pack's requirement is the **VRAM and RAM together**, because Ollama splits a model between them, plus a floor for each (some card for the speech model, some RAM for the system). Details and the estimates: [MODES.md](MODES.md#packs-which-model-deep-mode-runs-on).
 3. **The persona was written from the failures.** Facts were invented and rules were broken by the small model, so deep mode's prompt tells the model to keep a running list of established facts, never to contradict it, and to say when it is unsure about a fact. This is a mitigation chosen from the results, not a measured fix: no run compared the same model with and without it.
 
+## MiMo as the everyday model (21 December 2026)
+
+The table above compares models at writing code. Tried as the everyday model instead, inside Halcyon with its tools, `mimo-v2.6:9b` acts where `qwen3.5:9b` announces and stops, above all in spoken Turkish. Its small talk was the problem: up to fifteen sentences for a small question, headings read aloud, the date as the subject of a consolation, one answer in English.
+
+Rules at the end of the system prompt changed little. The same rules as a line after each question (`STYLE_NOTES` in `core/llm.py`, sent and never shown) did, so MiMo gets one and other models do not. A question that names a path, or a place such as the desktop, goes without it: told to be brief there, MiMo named a file without looking in 5 of 13 runs.
+
+| | `qwen3.5:9b` | `mimo-v2.6:9b`, no note | `mimo-v2.6:9b`, as it runs now |
+|---|---|---|---|
+| Tools, spoken Turkish (6 tasks, seeds 1–10) | 38/60 | 60/60 | 59/60 |
+| Tools, spoken English (6 tasks, seeds 1–5) | 29/30 | 30/30 | 29/30 |
+| Tools, typed (15 tasks, 3 seeds) | 44/45 | 43/45 | 44/45 |
+| Everyday Turkish, spoken | 16/20 | 8/20 | 17/20 |
+| Everyday Turkish, typed | 15/20 | 7/20 | 13/20 |
+| Mean length of a typed answer | 303 characters | 647 | 362 |
+
+Everyday Turkish is ten questions, two seeds each, checked by a script: not too long, no heading, no emoji, no offer of help, no date, no tool, in Turkish. It does not judge whether the Turkish is good: both models still write odd sentences. Differences of two or three runs are noise. Memory use is the same for both. The default is still `qwen3.5:9b`.
+
 ## What this evidence does not show
 
 - **One machine, one run per model.** Differences of one task are noise; only the large gaps (the 26B model against everything else on the hard set and on facts) mean something. Variation between runs of the same model was not measured.
