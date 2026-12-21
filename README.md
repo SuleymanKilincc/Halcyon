@@ -87,8 +87,8 @@ What the planner chooses for typical cards (free memory after the desktop's shar
 |---|---|---|---|
 | RTX 3050, 4 GB | qwen3.5:2b | 8k | Whisper small |
 | RTX 3060 Laptop, 6 GB | qwen3.5:4b | 8k | Whisper large-v3-turbo |
-| **RTX 4060 Laptop, 8 GB** | **qwen3.5:9b** | **8k** | **Whisper large-v3-turbo** |
-| RTX 3060 / 4080, 12–16 GB | qwen3.5:9b | 32k | Whisper large-v3-turbo |
+| **RTX 4060 Laptop, 8 GB** | **mimo-v2.6:9b** | **8k** | **Whisper large-v3-turbo** |
+| RTX 3060 / 4080, 12–16 GB | mimo-v2.6:9b | 32k | Whisper large-v3-turbo |
 | RTX 4090 / 5090, 24–32 GB | qwen3.5:27b | 32k | Whisper large-v3-turbo |
 
 Only the 8 GB configuration (bold) has been run end to end. The others are the planner's choices from measured component sizes; the 27B figures are estimates because that model has not been downloaded on the development machine, and the verification step corrects any of them on real hardware. If a better model would fit but is not installed, Halcyon uses the best installed one and says which to pull.
@@ -167,7 +167,7 @@ tests/              automated tests (pytest)
 scripts/manual/     interactive checks that need a human (audio, windows, keyboard input)
 installer/          setup (install.bat): the plan from the card and the downloads with their sizes, then each step, skipped when done
 tools.py            tool implementations (files, terminal, web, browser, archives, hardware)
-agent.py            text-mode agent with the full tool set (LangGraph)
+agent.py            text-mode agent with the full tool set (LangGraph); its model is set in config.py
 ui/                 the window (python -m ui): session logic, saved chats, the pywebview bridge, the page
 gui.py              legacy desktop UI from before the current voice pipeline
 database.py         SQLite session storage

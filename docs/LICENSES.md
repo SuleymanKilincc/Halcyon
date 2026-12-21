@@ -49,6 +49,7 @@ Rechecked on 2026-12-18 for the roadmap item "the licence of everything the inst
 | `rarfile` | PyPI | not installed on the development machine | **Open.** |
 | Whisper `base`, `small` | [Systran](https://huggingface.co/Systran/faster-whisper-small) | MIT (model card) | Conversions of OpenAI's Whisper, which is MIT. |
 | Whisper `large-v3-turbo` | mobiuslabsgmbh | MIT | As above (Models). |
+| `mimo-v2.6:9b` | Ollama | MIT | Read from `ollama show --license` on this machine, which quotes Xiaomi's model card. A fine-tune of Qwen3.5-9B, which is Apache-2.0. |
 | `qwen3.5:9b` | Ollama | Apache-2.0 | Read from `ollama show --license` on this machine. |
 | `qwen3.5:2b`, `4b`, `27b` | Ollama | Apache-2.0 expected | **Not checked:** not installed here, and the check reads the licence Ollama ships with the model. |
 | Piper voices (Turkish, English) | Hugging Face | **CC BY-NC-SA 4.0** | Non-commercial. To be replaced. |

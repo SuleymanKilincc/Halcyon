@@ -1735,14 +1735,14 @@
     export_chat: () => ({ result: "cancelled" }),
     stop: () => demoStop(),
     modes: () => [
-      { key: "general", available: true, model: "qwen3.5:9b", download_gb: 0, seconds: modeKey === "deep" ? [15, 30] : [] },
+      { key: "general", available: true, model: "mimo-v2.6:9b", download_gb: 0, seconds: modeKey === "deep" ? [15, 30] : [] },
       { key: "deep", available: !params.has("nodeep"), model: "gemma4:26b-a4b", download_gb: 18, seconds: modeKey === "deep" ? [] : [30, 120] },
-      { key: "research", available: true, model: "qwen3.5:9b", download_gb: 0, seconds: modeKey === "deep" ? [15, 30] : [] },
+      { key: "research", available: true, model: "mimo-v2.6:9b", download_gb: 0, seconds: modeKey === "deep" ? [15, 30] : [] },
     ].map((m) => ({ ...m, current: m.key === modeKey })),
     set_mode: (key) => {
       receive({ type: "state", state: "loading", detail: "Changing the mode", mode: key });
       setTimeout(() => {
-        receive({ type: "info", model: key === "deep" ? "gemma4:26b-a4b" : "qwen3.5:9b", hardware: "NVIDIA GeForce RTX 4060 Laptop GPU", mode: key });
+        receive({ type: "info", model: key === "deep" ? "gemma4:26b-a4b" : "mimo-v2.6:9b", hardware: "NVIDIA GeForce RTX 4060 Laptop GPU", mode: key });
         receive({ type: "state", state: "ready" });
       }, 1200);
       return true;
@@ -1842,7 +1842,7 @@
     demoStore.facts = [{ id: 101, text: tr ? "Kullanıcının tezi sualtı robotları hakkında." : "The user's thesis is about underwater robots." },
       { id: 102, text: tr ? "Kullanıcı Python 3.10 kullanıyor." : "The user uses Python 3.10." }];
     demoStore.messages = { 1: log, 2: code, 3: dict, 4: dict };
-    receive({ type: "info", model: "qwen3.5:9b", hardware: "NVIDIA GeForce RTX 4060 Laptop GPU", mode: "general" });
+    receive({ type: "info", model: "mimo-v2.6:9b", hardware: "NVIDIA GeForce RTX 4060 Laptop GPU", mode: "general" });
     receive({ type: "state", state: "ready" });
     demoChats();
     receive({ type: "conversation", id: 2, messages: code });

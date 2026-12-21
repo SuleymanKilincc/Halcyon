@@ -13,6 +13,9 @@ from core.vram import (
     LADDER,
     LLM_GIB,
     PLANS_BY_NAME,
+    PREDECESSOR,
+    RUNNER_GIB,
+    TYPING_LADDER,
     WHISPER_GIB,
     Plan,
     choose,
@@ -31,14 +34,14 @@ FREE_ON_DEV_CARD = (7.07, 7.16)
 def test_chooses_the_configuration_measured_to_fit_the_dev_card(free):
     # 19 December 2026: the text-only 9B at 16k ran 100% on the GPU beside the large Whisper.
     plan, _ = choose(free)
-    assert plan == Plan("qwen3.5:9b", 16384, "large-v3-turbo")
+    assert plan == Plan("mimo-v2.6:9b", 16384, "large-v3-turbo")
 
 
 @pytest.mark.parametrize("free", FREE_ON_DEV_CARD)
 def test_leaves_the_configuration_with_too_little_room_on_the_dev_card(free):
     # 9B at 32k beside the large Whisper also loaded fully, with 0.6 GiB of the card left:
     # less than the headroom, and a browser takes that much. The planner leaves it out.
-    assert not fits(Plan("qwen3.5:9b", 32768, "large-v3-turbo"), free)
+    assert not fits(Plan("mimo-v2.6:9b", 32768, "large-v3-turbo"), free)
 
 
 # ------------------------------------------------------------ other cards
@@ -81,6 +84,22 @@ def test_only_installed_models_are_chosen_and_a_better_one_is_suggested():
     plan, best = choose(23.2, installed={"qwen3.5:9b", "qwen3.5:2b"})
     assert plan.llm_model == "qwen3.5:9b"
     assert best.llm_model == "qwen3.5:27b"
+
+
+def test_a_machine_set_up_with_the_earlier_9b_model_goes_on_using_it():
+    # Updating Halcyon must not leave it without a model, nor pick a smaller one.
+    plan, best = choose(7.07, installed={"qwen3.5:9b", "qwen3.5:2b"})
+    assert plan == Plan("qwen3.5:9b", 16384, "large-v3-turbo")
+    assert best == Plan("mimo-v2.6:9b", 16384, "large-v3-turbo")
+    assert choose(7.07, installed={"qwen3.5:9b", "mimo-v2.6:9b"})[0] == best      # both: the new one
+    # It steps down like any other rung, though it is not in the ladder itself.
+    assert step_down(plan, {"qwen3.5:9b"}) == Plan("qwen3.5:9b", 8192, "large-v3-turbo")
+    assert step_down(plan, {"qwen3.5:9b", "qwen3.5:2b"}, TYPING_LADDER) == Plan("qwen3.5:9b", 8192, "large-v3-turbo")
+
+
+def test_the_earlier_model_needs_the_same_memory():
+    for model, earlier in PREDECESSOR.items():
+        assert LLM_GIB[model] == LLM_GIB[earlier] and RUNNER_GIB[model] == RUNNER_GIB[earlier]
 
 
 def test_when_nothing_suitable_is_installed_no_plan_is_chosen():
@@ -133,7 +152,7 @@ def test_ladder_is_ordered_from_most_to_least_memory_within_each_model():
 
 def test_unmeasured_model_is_flagged_as_an_estimate():
     assert Plan("qwen3.5:27b", 8192, "large-v3-turbo").estimated
-    assert not Plan("qwen3.5:9b", 8192, "large-v3-turbo").estimated
+    assert not Plan("mimo-v2.6:9b", 8192, "large-v3-turbo").estimated
 
 
 # ------------------------------------------------ memory held by an idle Ollama model

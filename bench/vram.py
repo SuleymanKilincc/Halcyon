@@ -26,6 +26,8 @@ import sys
 import time
 import urllib.request
 
+from core.vram import LLM_GIB
+
 OLLAMA = "http://localhost:11434"
 CONTEXTS = (4096, 8192, 16384, 32768)
 GB = 1024 ** 3
@@ -119,10 +121,10 @@ def measure_whisper(names: list[str]) -> dict[str, float]:
     return results
 
 
-def installed_qwen() -> list[str]:
+def installed_llms() -> list[str]:
     with urllib.request.urlopen(OLLAMA + "/api/tags", timeout=30) as response:
         names = [m["name"] for m in json.load(response).get("models", [])]
-    return sorted((n for n in names if n.startswith("qwen3.5:")),
+    return sorted((n for n in names if n in LLM_GIB),
                   key=lambda n: float(n.split(":")[1].rstrip("b")))
 
 
@@ -138,7 +140,7 @@ def main() -> int:
 
     if args.overhead:
         print("Loaded model: reported by Ollama against measured on the device:")
-        overhead = measure_overhead(args.llm or installed_qwen())
+        overhead = measure_overhead(args.llm or installed_llms())
         if args.json:
             with open(args.json, "w", encoding="utf-8") as handle:
                 json.dump({m: {str(c): v for c, v in d.items()} for m, d in overhead.items()}, handle, indent=2)
@@ -153,7 +155,7 @@ def main() -> int:
 
     print("\nLanguage models (needed / on GPU), by context length:")
     llms: dict[str, dict[int, tuple[float, float]]] = {}
-    for model in args.llm or installed_qwen():
+    for model in args.llm or installed_llms():
         llms[model] = {}
         row = []
         for ctx in CONTEXTS:

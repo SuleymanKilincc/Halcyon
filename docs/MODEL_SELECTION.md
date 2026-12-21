@@ -1,6 +1,6 @@
 # How the deep-mode models were chosen
 
-Halcyon's everyday model is `qwen3.5:9b`. [Deep mode](MODES.md) needed a larger one for heavy coding and long stories, and the choice was made by measuring, not by reputation. This page records what was tried, why, what came out, and what the evidence does **not** show, so that the choice can be re-run or overturned.
+Halcyon's everyday model on an 8 GB card is `mimo-v2.6:9b` since 21 December 2026 ([why](#mimo-as-the-everyday-model-21-december-2026)); it was `qwen3.5:9b` when the comparison below was made, so "the model already loaded" and "the baseline" mean that one. [Deep mode](MODES.md) needed a larger one for heavy coding and long stories, and the choice was made by measuring, not by reputation. This page records what was tried, why, what came out, and what the evidence does **not** show, so that the choice can be re-run or overturned.
 
 ## The question
 
@@ -28,7 +28,7 @@ Three harnesses, all in `bench/`, all talking to Ollama's HTTP API directly so t
 
 | Model | Download | Licence | Why it was a candidate | Verdict |
 |---|---|---|---|---|
-| `qwen3.5:9b` | 6.6 GB | Apache-2.0 | The baseline: what runs today | Stays as the general model |
+| `qwen3.5:9b` | 6.6 GB | Apache-2.0 | The baseline: what runs today | Stayed the general model until 21 December 2026 |
 | `qwen2.5-coder:7b` | 4.7 GB | Apache-2.0 | The classic small coding specialist; the obvious "code mode" model | Not better than the baseline; faster only |
 | `mimo-v2.6:9b` | 6.6 GB | MIT | A fine-tune of Qwen3.5-9B whose vendor reports large gains on a software-engineering benchmark | Not better than the baseline here, with or without thinking |
 | `bonsai-2:9b` | 3.2 GB | Apache-2.0 | A 2-bit version of the same base, the smallest and fastest candidate | Fast, but no better than the baseline |
@@ -77,6 +77,23 @@ Speed of the large model: 25 to 46 tokens/s warm in English, 19 to 27 in Turkish
 1. **One deep mode, not a coding mode plus a story mode.** The small coding specialists were not better than the baseline at code, so a separate coding model would cost a wait for speed alone. The one model that was clearly better at code (the 26B) was also the one that was better at facts and worlds. One mode means one wait, one model to download, and a simpler thing to explain.
 2. **Two packs, by what the machine can carry.** The 26B model needs about 18 GB for the weights; the Light model needs about 10. A pack's requirement is the **VRAM and RAM together**, because Ollama splits a model between them, plus a floor for each (some card for the speech model, some RAM for the system). Details and the estimates: [MODES.md](MODES.md#packs-which-model-deep-mode-runs-on).
 3. **The persona was written from the failures.** Facts were invented and rules were broken by the small model, so deep mode's prompt tells the model to keep a running list of established facts, never to contradict it, and to say when it is unsure about a fact. This is a mitigation chosen from the results, not a measured fix: no run compared the same model with and without it.
+
+## MiMo as the everyday model (21 December 2026)
+
+The table above compares models at writing code. Tried as the everyday model instead, inside Halcyon with its tools, `mimo-v2.6:9b` acts where `qwen3.5:9b` announces and stops, above all in spoken Turkish. Its small talk was the problem: up to fifteen sentences for a small question, headings read aloud, the date as the subject of a consolation, one answer in English.
+
+Rules at the end of the system prompt changed little. The same rules as a line after each question (`STYLE_NOTES` in `core/llm.py`, sent and never shown) did, so MiMo gets one and other models do not. A question that names a path, or a place such as the desktop, goes without it: told to be brief there, MiMo named a file without looking in 5 of 13 runs.
+
+| | `qwen3.5:9b` | `mimo-v2.6:9b`, no note | `mimo-v2.6:9b`, as it runs now |
+|---|---|---|---|
+| Tools, spoken Turkish (6 tasks, seeds 1–10) | 38/60 | 60/60 | 59/60 |
+| Tools, spoken English (6 tasks, seeds 1–5) | 29/30 | 30/30 | 29/30 |
+| Tools, typed (15 tasks, 3 seeds) | 44/45 | 43/45 | 44/45 |
+| Everyday Turkish, spoken | 16/20 | 8/20 | 17/20 |
+| Everyday Turkish, typed | 15/20 | 7/20 | 13/20 |
+| Mean length of a typed answer | 303 characters | 647 | 362 |
+
+Everyday Turkish is ten questions, two seeds each, checked by a script: not too long, no heading, no emoji, no offer of help, no date, no tool, in Turkish. It does not judge whether the Turkish is good: both models still write odd sentences. Differences of two or three runs are noise. Memory use is the same for both. So MiMo is the default for new installations. A machine that has `qwen3.5:9b` and not MiMo goes on using it and downloads nothing (`PREDECESSOR` in `core/vram.py`).
 
 ## What this evidence does not show
 

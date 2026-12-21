@@ -38,10 +38,10 @@ def machine(gpu=RTX_4060, **kw):
 
 def test_the_dev_card_gets_what_the_window_chooses_and_the_cuda_wheels():
     plan = make_plan(machine())
-    assert (plan.profile, plan.llm_model) == ("gpu-9b-16k", "qwen3.5:9b")
+    assert (plan.profile, plan.llm_model) == ("gpu-9b-16k", "mimo-v2.6:9b")
     assert plan.whisper == ("large-v3-turbo", "small")      # a busier start takes the small one
     assert plan.cuda and plan.torch_index == TORCH_CUDA_INDEX
-    assert [d.what for d in plan.downloads] == ["packages", "qwen3.5:9b", "whisper-large-v3-turbo",
+    assert [d.what for d in plan.downloads] == ["packages", "mimo-v2.6:9b", "whisper-large-v3-turbo",
                                                 "whisper-small", "voices"]
 
 
@@ -78,16 +78,24 @@ def test_an_old_driver_gets_the_processor_plan_and_says_why():
 
 
 def test_what_is_already_here_is_not_counted_again():
-    plan = make_plan(machine(pulled=frozenset({"qwen3.5:9b"}),
+    plan = make_plan(machine(pulled=frozenset({"mimo-v2.6:9b"}),
                              cached=frozenset({"whisper-large-v3-turbo", "whisper-small", "voices"})))
     assert [d.what for d in plan.downloads] == ["packages"]
 
 
+def test_an_update_keeps_the_earlier_9b_model_and_downloads_no_other():
+    plan = make_plan(machine(pulled=frozenset({"qwen3.5:9b"})))
+    assert plan.llm_model == "qwen3.5:9b"
+    assert "mimo-v2.6:9b" not in [d.what for d in plan.downloads]
+    both = make_plan(machine(pulled=frozenset({"qwen3.5:9b", "mimo-v2.6:9b"})))
+    assert both.llm_model == "mimo-v2.6:9b"
+
+
 def test_a_repair_run_does_not_charge_the_installed_packages_against_the_disk_again():
-    fresh = make_plan(machine(free_disk_gb=3.0, pulled=frozenset({"qwen3.5:9b"}),
+    fresh = make_plan(machine(free_disk_gb=3.0, pulled=frozenset({"mimo-v2.6:9b"}),
                               cached=frozenset({"whisper-large-v3-turbo", "whisper-small", "voices"})))
     assert "disk" in fresh.notes
-    repair = make_plan(machine(free_disk_gb=3.0, packages=True, pulled=frozenset({"qwen3.5:9b"}),
+    repair = make_plan(machine(free_disk_gb=3.0, packages=True, pulled=frozenset({"mimo-v2.6:9b"}),
                                cached=frozenset({"whisper-large-v3-turbo", "whisper-small", "voices"})))
     assert repair.notes == () and repair.disk_gb == 0
 
@@ -214,7 +222,7 @@ class FakeInstaller(Installer):
         return True
 
     def ollama_models(self):
-        return frozenset({"qwen3.5:9b"} if "model" in self.ready else ()) if self.server else None
+        return frozenset({"mimo-v2.6:9b"} if "model" in self.ready else ()) if self.server else None
 
     def sleep(self, seconds):
         pass
@@ -235,24 +243,24 @@ def names(calls):
 def test_the_check_asks_for_the_model_the_plan_downloaded_and_the_card(tmp_path):
     cuda = FakeInstaller(tmp_path, make_plan(machine()))
     cuda.check()
-    assert cuda.calls[-1][-3:] == ["installer.check", "--cuda", "qwen3.5:9b"]
+    assert cuda.calls[-1][-3:] == ["installer.check", "--cuda", "mimo-v2.6:9b"]
     cpu = FakeInstaller(tmp_path, make_plan(machine(gpu=None)))
     cpu.check()
     assert cpu.calls[-1][-2:] == ["installer.check", "qwen3.5:2b"]
 
 
 def test_the_check_fails_when_torch_cannot_use_the_card_or_the_model_is_missing():
-    ok = {"qwen3.5:9b"}
-    assert problems(True, True, "qwen3.5:9b", ok, "qwen3.5:9b") == ([], [])
+    ok = {"mimo-v2.6:9b"}
+    assert problems(True, True, "mimo-v2.6:9b", ok, "mimo-v2.6:9b") == ([], [])
     assert problems(False, False, "qwen3.5:2b", {"qwen3.5:2b"}, "qwen3.5:2b") == ([], [])
-    assert "PyTorch" in problems(True, False, "qwen3.5:9b", ok, "qwen3.5:9b")[0][0]
-    assert "Ollama does not answer" in problems(True, True, "qwen3.5:9b", None, "qwen3.5:2b")[0][0]
-    assert "not in Ollama" in problems(True, True, "qwen3.5:9b", set(), "qwen3.5:2b")[0][0]
+    assert "PyTorch" in problems(True, False, "mimo-v2.6:9b", ok, "mimo-v2.6:9b")[0][0]
+    assert "Ollama does not answer" in problems(True, True, "mimo-v2.6:9b", None, "qwen3.5:2b")[0][0]
+    assert "not in Ollama" in problems(True, True, "mimo-v2.6:9b", set(), "qwen3.5:2b")[0][0]
     # A busy card right now is only a note: the window plans again at every start.
-    errors, warnings = problems(True, True, "qwen3.5:9b", ok | {"qwen3.5:2b"}, "qwen3.5:2b")
+    errors, warnings = problems(True, True, "mimo-v2.6:9b", ok | {"qwen3.5:2b"}, "qwen3.5:2b")
     assert errors == [] and "busy" in warnings[0]
     # ...but when the model it would fall back to is not there, say what to do (review).
-    errors, warnings = problems(True, True, "qwen3.5:9b", ok, "qwen3.5:2b")
+    errors, warnings = problems(True, True, "mimo-v2.6:9b", ok, "qwen3.5:2b")
     assert errors == [] and "ollama pull qwen3.5:2b" in warnings[0]
 
 
@@ -339,7 +347,7 @@ def test_a_text_only_copy_is_made_after_the_model_without_its_projector(tmp_path
     fake = Shows(tmp_path, make_plan(machine()), ready={"venv", "pip", "torch", "model", "speech"}, answers=["n"])
     assert fake.run() == 0
     create = next(c for c in fake.calls if "create" in c)
-    assert create[-3:-1] == ["qwen3.5:9b-text", "-f"]
+    assert create[-3:-1] == ["mimo-v2.6:9b-text", "-f"]
     assert Path(create[-1]).read_text(encoding="utf-8") == f"FROM {model}\nPARSER qwen3.5\n"
 
     again = Shows(tmp_path / "again", make_plan(machine()), ready={"venv", "pip", "torch", "model", "speech"},
@@ -371,7 +379,7 @@ class Shows(FakeInstaller):
 
     def ollama_models(self):
         found = super().ollama_models()
-        return found | {"qwen3.5:9b-text"} if found is not None and self.copy else found
+        return found | {"mimo-v2.6:9b-text"} if found is not None and self.copy else found
 
 
 def shows_a_projector(tmp_path):
@@ -448,7 +456,7 @@ def test_uninstall_asks_first_and_keeps_chats_and_models(tmp_path):
     assert keep.uninstall() == 1 and (tmp_path / "venv").exists()
     remove = FakeInstaller(tmp_path, make_plan(machine()), answers=["y"])
     assert remove.uninstall() == 0 and not (tmp_path / "venv").exists()
-    assert any("ollama rm qwen3.5:9b" in line for line in remove.lines)
+    assert any("ollama rm mimo-v2.6:9b" in line for line in remove.lines)
 
 
 def test_uninstall_says_when_something_is_left(tmp_path, monkeypatch):
@@ -507,11 +515,11 @@ def test_the_last_check_says_in_the_log_why_it_failed(tmp_path):
 
     shown = []
     real = Installer(tmp_path, make_plan(machine()), "en", out=shown.append, log=tmp_path / "install.log")
-    code = real.call([sys.executable, "-c", "print('ERROR: Ollama has no qwen3.5:9b'); raise SystemExit(1)"],
+    code = real.call([sys.executable, "-c", "print('ERROR: Ollama has no mimo-v2.6:9b'); raise SystemExit(1)"],
                      tee=True)
     assert code == 1
-    assert shown == ["ERROR: Ollama has no qwen3.5:9b"]
-    assert "  | ERROR: Ollama has no qwen3.5:9b" in (tmp_path / "install.log").read_text(encoding="utf-8")
+    assert shown == ["ERROR: Ollama has no mimo-v2.6:9b"]
+    assert "  | ERROR: Ollama has no mimo-v2.6:9b" in (tmp_path / "install.log").read_text(encoding="utf-8")
 
     fake = FakeInstaller(tmp_path / "fake", make_plan(machine()))
     teed = []

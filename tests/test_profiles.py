@@ -44,7 +44,7 @@ def test_switched_off_gpu_is_explained_not_silently_ignored():
 def test_dev_card_gets_the_measured_configuration():
     profile = resolve(gpu(8.0, free_gb=7.07))
     assert profile.name == "gpu-9b-16k"
-    assert profile.llm_model == "qwen3.5:9b"
+    assert profile.llm_model == "mimo-v2.6:9b"
     assert profile.llm_num_ctx == 16384
     assert profile.stt_model == "large-v3-turbo"
     assert profile.expected_first_audio_ms == 1400  # measured end to end
@@ -72,7 +72,7 @@ def test_large_card_suggests_pulling_a_bigger_model():
 def test_nothing_suitable_installed_falls_back_to_cpu_and_says_what_to_pull():
     profile = resolve(gpu(8.0, free_gb=7.07), installed={"llama3:8b"})
     assert profile.name == BATTERY.name
-    assert "ollama pull qwen3.5:9b" in profile.reason
+    assert "ollama pull mimo-v2.6:9b" in profile.reason
 
 
 def test_tiny_gpu_falls_back_to_cpu():
@@ -133,4 +133,7 @@ def test_the_window_plans_for_typing_first():
 def test_a_typing_plan_can_be_forced_by_name():
     """Found in review of #7: HALCYON_PROFILE=gpu-9b-8k-small was rejected as unknown."""
     profile = resolve(gpu(8.0, 6.7), override="gpu-9b-8k-small")
-    assert (profile.llm_model, profile.stt_model) == ("qwen3.5:9b", "small")
+    assert (profile.llm_model, profile.stt_model) == ("mimo-v2.6:9b", "small")
+    # Forced on a machine set up with the earlier 9B model: that one, not a missing one.
+    earlier = resolve(gpu(8.0, 6.7), override="gpu-9b-8k-small", installed={"qwen3.5:9b"})
+    assert earlier.llm_model == "qwen3.5:9b"

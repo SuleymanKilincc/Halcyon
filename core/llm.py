@@ -220,6 +220,33 @@ def now_statement(now: Any = None) -> str:  # noqa: ANN401 - datetime
     return f"Now: {now:%A}, {now.day} {now:%B %Y}, {now:%H:%M} local time (UTC{now:%z})"
 
 
+# How a model that does not keep to the persona is held to it: a line after each question, by the
+# start of the model's name. MiMo uses tools better than the default model, but answered small
+# questions in up to fifteen sentences, once in English, and made the date its subject. The same
+# rules at the end of the system prompt changed little (docs/MODEL_SELECTION.md).
+STYLE_NOTES = {
+    "mimo-v2.6": {
+        "typed": ("If the answer is in a file, on this computer or on the web, use the tool first, never guess. "
+                  "When you answer: in {language}, in plain everyday words, the answer first and then stop. "
+                  "A sentence or two for small talk or feelings, a short paragraph for a question, longer "
+                  "only if asked. No headings, no tables, no offers. Do not mention the date or time "
+                  "unless asked."),
+        "spoken": ("If the answer is in a file, on this computer or on the web, use the tool first, never guess. "
+                   "When you answer: out loud, in {language}, in one or two plain everyday sentences. No "
+                   "lists, no offers. Do not mention the date or time unless asked."),
+    },
+}
+
+
+def style_note(model: str, language: str | None, spoken: bool) -> str:
+    """The line sent after a question to `model`; "" for a model that needs none."""
+    for start, notes in STYLE_NOTES.items():
+        if model.startswith(start):
+            named = LANGUAGE_NAMES.get(language or "", "the language of this message")
+            return notes["spoken" if spoken else "typed"].format(language=named)
+    return ""
+
+
 def with_now(messages: list[dict[str, Any]], now: str) -> list[dict[str, Any]]:
     """
     The messages to send, each question with the time it was asked in front of it. Not in the
@@ -239,8 +266,10 @@ def with_now(messages: list[dict[str, Any]], now: str) -> list[dict[str, Any]]:
             sent.append(message)
             continue
         asked = message.get("now") or now
-        rest = {k: v for k, v in message.items() if k != "now"}
-        sent.append({**rest, "content": f"({asked})\n{message.get('content') or ''}"})
+        # The style note is stored with its question too, for the same reason.
+        rest = {k: v for k, v in message.items() if k not in ("now", "style")}
+        style = f"\n\n({message['style']})" if message.get("style") else ""
+        sent.append({**rest, "content": f"({asked})\n{message.get('content') or ''}{style}"})
     return sent
 
 
@@ -520,6 +549,28 @@ _TOOL_OBJECT = re.compile(
 _PATH_IN_TEXT = re.compile(
     r"[A-Za-z]:[\\/]|(?:^|\s)(?:~|\.{1,2})?[\\/]\w|\b[\w-]+\.(?:py|md|txt|log|pdf|docx|json|ya?ml|toml|csv|js|ts|"
     r"html|css|ini|cfg|xml|sql|sh|ps1|bat)\b")
+
+
+def _has_output(chunk: Any) -> bool:  # noqa: ANN401
+    """Does a streamed chunk carry reply text or a tool call?"""
+    message = chunk.get("message", {}) or {}
+    return bool(message.get("content") or message.get("tool_calls"))
+
+
+def _malformed_call(error: Exception) -> bool:
+    """
+    Ollama's answer when the model wrote a tool call it cannot parse: "XML syntax error on line 1:
+    element <function> closed by </parameter>" (status 500, measured on 21 December 2026).
+    """
+    return getattr(error, "status_code", None) in (500, -1) and "XML syntax error" in str(error)
+
+
+def _resampled(payload: dict[str, Any]) -> dict[str, Any]:
+    """The same request; with a fixed seed, the next one, or it would write the same broken call."""
+    options = dict(payload.get("options") or {})
+    if options.get("seed") is not None:
+        options["seed"] += 1
+    return {**payload, "options": options}
 
 
 def deferral(text: str) -> str | None:
@@ -911,13 +962,25 @@ class SpeechLLM:
             first = next(stream)
         except StopIteration:
             return
-        except Exception as error:  # noqa: BLE001 - only a vanished copy is handled here
-            if not self._forget_copy(error):
+        except Exception as error:  # noqa: BLE001 - a vanished copy, or a malformed call
+            if self._forget_copy(error):
+                yield from self._client.chat(**{**payload, "model": self.ollama_model})
+            elif _malformed_call(error):
+                yield from self._client.chat(**_resampled(payload))
+            else:
                 raise
-            yield from self._client.chat(**{**payload, "model": self.ollama_model})
             return
+        wrote = _has_output(first)
         yield first
-        yield from stream
+        try:
+            for chunk in stream:
+                wrote = wrote or _has_output(chunk)
+                yield chunk
+        except Exception as error:  # noqa: BLE001 - only a malformed call is handled here
+            # Once something was written, a second attempt would say it twice.
+            if wrote or not _malformed_call(error):
+                raise
+            yield from self._client.chat(**_resampled(payload))
 
     def stream(self, prompt: str, system: str | None = None,
                language: str | None = None) -> Iterator[str]:
@@ -929,7 +992,12 @@ class SpeechLLM:
         """
         now = now_statement()
         turn_start = len(self._history)
-        self._history.append({"role": "user", "content": prompt, "now": now})
+        # A typed turn gets more tool rounds than a spoken one: that is how the two are told apart here.
+        # Not on a question about a file or a folder: told to be brief there, MiMo named a file without
+        # looking in 5 of 13 runs, and it looked in all of them without the note.
+        style = "" if mentions_place(prompt) else style_note(
+            self.model, language, spoken=self.max_tool_rounds <= SPOKEN_TOOL_ROUNDS)
+        self._history.append({"role": "user", "content": prompt, "now": now, **({"style": style} if style else {})})
         self.last_tool_calls = []
         spoken: list[str] = []
         pending: list[str] = []   # shown in this round and not yet in the history
@@ -965,6 +1033,7 @@ class SpeechLLM:
                         and not mentions_path(prompt))
         searched_nudge = False
         page_nudged = False
+        narrowed = False           # a search far above the folder the user named was sent back
         # A file change was asked for: the first round is held until it ends, so a claim that the
         # change is made, without the tool, is never shown (CHANGE_FIRST_NOTE).
         wants_change = asks_for_change(prompt) and bool(CHANGE_TOOLS & set(self._tools)) and self._tools_enabled
@@ -1191,6 +1260,11 @@ class SpeechLLM:
                         self._history.append({"role": "tool", "name": name, "content": STOPPED_NOTE})
                         continue
                     refused = self._guard(call, prompt, web_read, sources)
+                    if not refused and not narrowed:
+                        folder = searched_too_widely(call, prompt)
+                        if folder:
+                            narrowed = True          # once: a second wide search is meant
+                            refused = (call_name(call), SEARCH_THERE_NOTE.format(folder=folder))
                     if not refused and action_key(call) in declined:
                         refused = (call_name(call), ASKED_ALREADY)
                     if not refused and self.on_tool is not None:
@@ -1456,6 +1530,32 @@ def _normal(path: str) -> str:
         drive, path = path[:2], path[2:]
     normal = posixpath.normpath(path or "/")
     return drive + ("" if normal == "." else normal)
+
+
+_NAMED_PATH = re.compile(r"[A-Za-z]:/[^\s\"'<>|?*,;]+")
+SEARCH_THERE_NOTE = ("Not searched: that folder is far wider than the one the user named. "
+                     "Search again with path={folder}")
+
+
+def searched_too_widely(call: dict[str, Any], prompt: str) -> str | None:
+    """
+    The folder or file the user named, when `search_files` is called two or more levels above it.
+
+    Measured on 21 December 2026: asked in Turkish about "C:/.../project projesinde", a 9B model
+    searched the whole home folder in 12 of 13 runs, up to 30 seconds each, and never got there.
+    One level above is left alone: that is where one looks when a named file is missing.
+    """
+    if call_name(call) != "search_files":
+        return None
+    target = _normal(str(call_arguments(call).get("path") or "")).rstrip("/")
+    if not target:
+        return None
+    for named in _NAMED_PATH.findall((prompt or "").replace("\\", "/")):
+        named = named.rstrip("./")
+        below = _normal(named)
+        if below.startswith(target + "/") and below[len(target) + 1:].count("/") >= 1:
+            return named
+    return None
 
 
 def _named_by_user(path: str, asked: str) -> bool:

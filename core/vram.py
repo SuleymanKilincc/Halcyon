@@ -26,7 +26,7 @@ import json
 import os
 import subprocess
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from core.textonly import base_name
 
@@ -51,6 +51,9 @@ LLM_GIB: dict[str, dict[int, float]] = {
     # projector now needs 5.96 GiB at 8k and spills even there: the step after loading
     # (core/fit.py) catches that where the copy could not be made.
     "qwen3.5:9b": {4096: 4.97, 8192: 5.10, 16384: 5.36, 32768: 5.87},
+    # The same architecture and size as the model above, measured on 21 December 2026 with the
+    # text-only copy: the same figures at every length.
+    "mimo-v2.6:9b": {4096: 4.97, 8192: 5.10, 16384: 5.36, 32768: 5.87},
     # NOT measured - the 27B model (17.5 GB download) has not been pulled on
     # the development machine. Scaled from the 9B figures: weights by download
     # size (17.48 / 6.55 GB), context cost doubled. Treat as an estimate; the
@@ -58,6 +61,11 @@ LLM_GIB: dict[str, dict[int, float]] = {
     "qwen3.5:27b": {4096: 13.64, 8192: 13.90, 16384: 15.62, 32768: 16.90},
 }
 ESTIMATED = {"qwen3.5:27b"}
+
+# The model a rung ran on before, which needs the same memory. A machine set up with it goes on
+# using it: a new default must not leave a working installation without a model, nor download
+# several gigabytes nobody asked for.
+PREDECESSOR = {"mimo-v2.6:9b": "qwen3.5:9b"}
 
 # Free VRAM that must remain after both models are counted. Ollama decides
 # placement with a larger internal estimate than the size it reports, so a
@@ -109,9 +117,10 @@ LADDER: tuple[Plan, ...] = (
     Plan("qwen3.5:27b", 32768, "large-v3-turbo"),
     Plan("qwen3.5:27b", 16384, "large-v3-turbo"),
     Plan("qwen3.5:27b", 8192, "large-v3-turbo"),
-    Plan("qwen3.5:9b", 32768, "large-v3-turbo"),
-    Plan("qwen3.5:9b", 16384, "large-v3-turbo"),
-    Plan("qwen3.5:9b", 8192, "large-v3-turbo"),
+    # MiMo rather than Qwen since 21 December 2026: docs/MODEL_SELECTION.md.
+    Plan("mimo-v2.6:9b", 32768, "large-v3-turbo"),
+    Plan("mimo-v2.6:9b", 16384, "large-v3-turbo"),
+    Plan("mimo-v2.6:9b", 8192, "large-v3-turbo"),
     Plan("qwen3.5:4b", 8192, "large-v3-turbo"),
     Plan("qwen3.5:4b", 8192, "small"),
     Plan("qwen3.5:2b", 8192, "small"),
@@ -151,6 +160,19 @@ def fits(plan: Plan, free_gib: float) -> bool:
     return plan.needed_gib + HEADROOM_GIB <= free_gib
 
 
+def available_model(model: str, installed: set[str] | frozenset[str] | None) -> str | None:
+    """`model` when it is installed (or nothing is known), else its predecessor when that is, else None."""
+    if installed is None or model in installed:
+        return model
+    earlier = PREDECESSOR.get(model)
+    return earlier if earlier in installed else None
+
+
+def _available(plan: Plan, installed: set[str] | None) -> Plan | None:
+    model = available_model(plan.llm_model, installed)
+    return replace(plan, llm_model=model) if model else None
+
+
 def choose(free_gib: float, installed: set[str] | None = None,
            ladder: tuple[Plan, ...] = LADDER) -> tuple[Plan | None, Plan | None]:
     """
@@ -164,7 +186,7 @@ def choose(free_gib: float, installed: set[str] | None = None,
     best_possible = next((p for p in ladder if fits(p, free_gib)), None)
     if installed is None:
         return best_possible, best_possible
-    usable = next((p for p in ladder if fits(p, free_gib) and p.llm_model in installed), None)
+    usable = next((there for p in ladder if fits(p, free_gib) and (there := _available(p, installed))), None)
     return usable, best_possible
 
 
@@ -177,7 +199,7 @@ def step_down(current: Plan, installed: set[str] | None = None,
     Whisper, so the speech model can still change at that point too.
     """
     if ladder is None:
-        ladder = LADDER if current in LADDER else TYPING_LADDER
+        ladder = LADDER if current.name in {p.name for p in LADDER} else TYPING_LADDER
     # The window loads no Whisper at start, so only the language model can have spilled: a
     # step must make it smaller. Stepping from 9b-8k to 9b-8k-small reloaded the same model to
     # spill again (found in review). The voice ladder keeps its rule, where a smaller Whisper
@@ -187,11 +209,14 @@ def step_down(current: Plan, installed: set[str] | None = None,
     def size(plan: Plan) -> float:
         return LLM_GIB[plan.llm_model][plan.num_ctx] if typing else plan.needed_gib
 
-    for plan in ladder[ladder.index(current) + 1:]:
+    # By name: a rung running on its model's predecessor is not in the ladder itself.
+    at = [p.name for p in ladder].index(current.name)
+    for plan in ladder[at + 1:]:
         # Down means less memory: in the typing ladder the small-Whisper rungs of a model come
         # after its 8k rung but can need more (a 32k context), which would spill again.
-        if size(plan) < size(current) and (installed is None or plan.llm_model in installed):
-            return plan
+        there = _available(plan, installed)
+        if there and size(there) < size(current):
+            return there
     return None
 
 
@@ -244,7 +269,8 @@ def resident_vram_gib(payload: dict) -> float:
 # GPU memory a loaded model's runner holds beyond the size Ollama lists for it (its CUDA context and
 # buffers), freed with the model. Measured with `python -m bench.vram --overhead` on the RTX 4060
 # Laptop, Ollama 0.40, at 8k and 16k context; the lower of the two is kept.
-RUNNER_GIB = {"qwen3.5:2b": 0.72, "qwen3.5:4b": 0.66, "qwen3.5:9b": 0.95}
+RUNNER_GIB = {"qwen3.5:2b": 0.72, "qwen3.5:4b": 0.66, "qwen3.5:9b": 0.95,
+               "mimo-v2.6:9b": 0.95}       # not measured apart: the same architecture and size
 # Any other model: the smallest overhead measured, so an unknown one is not counted too generously.
 RUNNER_DEFAULT_GIB = 0.65
 

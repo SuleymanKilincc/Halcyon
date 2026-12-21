@@ -9,6 +9,8 @@ being joined with a space - without a model, a GPU or a network.
 
 import json
 
+from dataclasses import replace
+
 import pytest
 from langchain_core.tools import tool
 
@@ -22,7 +24,7 @@ from core.llm import (
     announces_action,
     deferral,
 )
-from core.profiles import PERFORMANCE
+from core.profiles import PERFORMANCE as DEFAULT_PROFILE
 
 
 class FakeOllama:
@@ -62,6 +64,10 @@ def shout(word: str) -> str:
 def explode() -> str:
     """Always fails."""
     raise RuntimeError("disk on fire")
+
+
+# A model without a style note (core/llm.py, STYLE_NOTES): these tests read exactly what is sent.
+PERFORMANCE = replace(DEFAULT_PROFILE, llm_model="qwen3.5:9b")
 
 
 def make_llm(responses, tools=()):
@@ -427,6 +433,73 @@ def test_a_question_too_long_for_the_context_is_cut_not_the_instructions():
 
 # ---------------------------------------- what Ollama can keep from the turn before (20 December 2026)
 
+@tool
+def search_files(text: str, path: str) -> str:
+    """Find text in the files of a folder."""
+    return f"found in {path}"
+
+
+def _search(path):
+    return [tool_call("search_files", text="parse_config", path=path)]
+
+
+@pytest.mark.parametrize("path, sent_back", [
+    ("C:/Users/me", True), ("C:\\Users\\me", True), ("C:/", True),
+    ("C:/Users/me/work", False),                 # one level up: where a missing file is looked for
+    ("C:/Users/me/work/weather", False), ("C:/Users/me/work/weather/src", False), ("D:/other", False)])
+def test_a_search_far_above_the_named_folder_is_sent_back_with_the_folder(path, sent_back):
+    llm = make_llm([_search(path), [text("settings.py")]], tools=[search_files])
+    "".join(llm.stream("C:/Users/me/work/weather projesinde parse_config nerede?", language="tr"))
+    result = next(m["content"] for m in llm._history if m["role"] == "tool")
+    assert (result.endswith("path=C:/Users/me/work/weather")) is sent_back
+    assert result.startswith("found in") is not sent_back
+
+
+def test_a_wide_search_is_sent_back_once_and_never_when_no_folder_was_named():
+    llm = make_llm([_search("C:/Users/me"), _search("C:/Users/me"), [text("x")]], tools=[search_files])
+    "".join(llm.stream("Where is parse_config in C:/Users/me/work/weather?"))
+    results = [m["content"] for m in llm._history if m["role"] == "tool"]
+    assert results[0].startswith("Not searched") and results[1] == "found in C:/Users/me"
+    llm = make_llm([_search("C:/Users/me"), [text("x")]], tools=[search_files])
+    "".join(llm.stream("Where is parse_config on my computer?"))
+    assert next(m["content"] for m in llm._history if m["role"] == "tool") == "found in C:/Users/me"
+
+
+class MalformedCall(Exception):
+    status_code = 500
+
+    def __str__(self):
+        return "XML syntax error on line 1: element <function> closed by </parameter> (status code: 500)"
+
+
+def _breaks(*chunks, error=MalformedCall):
+    yield from chunks
+    raise error()
+
+
+def test_a_tool_call_ollama_cannot_parse_is_asked_for_again_once():
+    for before in ((), (text(""),)):
+        llm = make_llm([_breaks(*before), [text("Port 8123.")]])
+        llm._options["seed"] = 7
+        assert "".join(llm.stream("which port?")).strip() == "Port 8123."
+        assert [r["options"]["seed"] for r in llm._client.requests] == [7, 8]
+    llm = make_llm([_breaks(), _breaks()])
+    with pytest.raises(MalformedCall):
+        "".join(llm.stream("which port?"))
+
+
+def test_a_malformed_call_after_text_and_other_errors_are_not_repeated():
+    class Other(MalformedCall):
+        def __str__(self):
+            return "out of memory"
+
+    for broken, error in ((_breaks(text("The port ")), MalformedCall), (_breaks(error=Other), Other)):
+        llm = make_llm([broken, [text("again")]])
+        with pytest.raises(error):
+            "".join(llm.stream("which port?"))
+        assert len(llm._client.requests) == 1
+
+
 def _kept(before, after):
     """Did the next request start with every message of the one before? Then Ollama reads only the new part."""
     return after[:len(before)] == before
@@ -442,6 +515,45 @@ def test_a_question_is_sent_with_the_same_time_in_every_later_turn():
     assert _kept(first, second) and _kept(second, third)
     assert all(m["content"].startswith("(Now: ") for m in third if m["role"] == "user")
     assert all("now" not in m for m in third)            # the stored time is not sent as a field
+
+
+def _mimo(responses):
+    llm = make_llm(responses)
+    llm.model = "mimo-v2.6:9b"
+    return llm
+
+
+def test_mimo_is_told_how_to_answer_after_each_question_and_the_start_stays_the_same():
+    from core.llm import TYPED_TOOL_ROUNDS
+
+    llm = _mimo([[text("Ankara.")], [text("Yes.")], [text("Evet.")]])
+    "".join(llm.stream("Başkent neresi?", language="tr"))          # spoken, as the client starts
+    llm.max_tool_rounds = TYPED_TOOL_ROUNDS
+    "".join(llm.stream("Are you sure?", language="en"))
+    "".join(llm.stream("Emin misin?"))                              # the language was not told
+    # Without the system prompt, which names the language of the turn and so changes with it.
+    first, second, third = (r["messages"][1:] for r in llm._client.requests)
+    assert _kept(first, second) and _kept(second, third)
+    asked = [m["content"] for m in third if m["role"] == "user"]
+    assert "Başkent neresi?\n\n(If the answer is in a file" in asked[0] and "out loud, in Turkish," in asked[0]
+    assert "When you answer: in English," in asked[1]
+    assert "in the language of this message" in asked[2]
+    assert all("style" not in m for m in third)
+    assert llm._history[0]["content"] == "Başkent neresi?"          # what the user said is kept as it was
+
+
+def test_mimo_is_not_told_to_be_brief_about_a_file_or_a_folder():
+    # With the note it named a file without looking for it.
+    for question in ("parse_config bu klasörde hangi dosyada tanımlı?", "What is in C:/work/notes.txt?"):
+        llm = _mimo([[text("settings.py")]])
+        "".join(llm.stream(question))
+        assert "When you answer" not in str(llm._client.requests[0]["messages"])
+
+
+def test_a_model_that_keeps_to_the_persona_gets_no_style_note():
+    llm = make_llm([[text("Ankara.")]])
+    "".join(llm.stream("Başkent neresi?", language="tr"))
+    assert "When you answer" not in str(llm._client.requests[0]["messages"])
 
 
 def test_a_reopened_chat_has_no_time_but_the_new_question_does():

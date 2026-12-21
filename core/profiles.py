@@ -22,7 +22,7 @@ import os
 from dataclasses import dataclass, replace
 
 from core.hardware import Hardware, detect
-from core.vram import DEFAULT_RESERVED_GIB, LADDER, PLANS_BY_NAME, TYPING_LADDER, Plan, choose
+from core.vram import DEFAULT_RESERVED_GIB, LADDER, PLANS_BY_NAME, TYPING_LADDER, Plan, available_model, choose
 
 
 @dataclass(frozen=True)
@@ -136,7 +136,9 @@ def resolve(hardware: Hardware | None = None, override: str | None = None,
             raise ValueError(
                 f"Unknown profile {override!r}. Choices: auto, {', '.join(PROFILES)}"
             )
-        return replace(PROFILES[key], reason="chosen manually (HALCYON_PROFILE / --profile)")
+        chosen = PROFILES[key]
+        return replace(chosen, llm_model=available_model(chosen.llm_model, installed) or chosen.llm_model,
+                       reason="chosen manually (HALCYON_PROFILE / --profile)")
 
     if not hardware.cuda:
         if hardware.dgpu_disconnected:
@@ -170,7 +172,7 @@ def resolve(hardware: Hardware | None = None, override: str | None = None,
     if plan.estimated:
         reason += "; memory use of this model is estimated, verified after loading"
     if best is not None and best != plan:
-        reason += f"; this card could run {best.name} - ollama pull {best.llm_model}"
+        reason += f"; this card could run {best.name} with {best.llm_model} - ollama pull {best.llm_model}"
     return profile_from_plan(plan, reason)
 
 

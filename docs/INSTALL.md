@@ -36,7 +36,7 @@ In order:
 6. **Installs the other packages** from `requirements.txt`.
 7. **Prepares Ollama**, the program that runs the language models. If it is missing, it asks before installing it with winget (1.95 GB), then starts it if it is not running.
 8. **Downloads the language model** the plan chose (`ollama pull`, which shows its own progress).
-9. **Makes a text-only copy of the model** (`qwen3.5:9b-text`) when it comes with a vision projector, which Halcyon does not use. It is made from the same files: nothing is downloaded and it takes almost no disk. The window uses the copy when it exists.
+9. **Makes a text-only copy of the model** (`mimo-v2.6:9b-text`) when it comes with a vision projector, which Halcyon does not use. It is made from the same files: nothing is downloaded and it takes almost no disk. The window uses the copy when it exists.
 10. **Downloads the speech models**: Whisper for recognition and the Turkish and English Piper voices, so the first press of the microphone does not wait for them.
 11. **Creates "Halcyon" shortcuts** in the Start menu and on the desktop. They open the window with no console.
 12. **Checks the result** with `python -m installer.check`: it shows the setup the window will choose (its own planner, typing first) and stops with an error if PyTorch cannot use the NVIDIA card it was installed for, or if Ollama does not have the model. Then it offers to open Halcyon.
@@ -63,7 +63,7 @@ Sizes in GB (10⁹ bytes), measured 1 December 2026, the Python packages on 7 De
 | Python packages, with PyTorch for CUDA 12.6 | NVIDIA card | 2.84 |
 | Python packages, with PyTorch for the processor | no NVIDIA card | 0.36 |
 | Ollama | not installed yet | 1.95 |
-| qwen3.5:9b / 4b / 2b / 27b | the one the plan chose | 6.55 / 3.32 / 2.68 / 17.48 |
+| mimo-v2.6:9b, qwen3.5:4b / 2b / 27b | the one the plan chose | 6.55 / 3.32 / 2.68 / 17.48 |
 | Whisper large-v3-turbo / small / base | NVIDIA: large-v3-turbo and small; processor: base | 1.62 / 0.49 / 0.15 |
 | Piper voices, Turkish and English | always | 0.13 |
 
@@ -74,6 +74,8 @@ What is already on the computer (an Ollama model, a Whisper model in the Hugging
 **Which model.** Setup asks the window's own planner (`core/vram.py`, typing first) which setup fits, so it downloads the model the window will use. The free graphics memory during setup depends on what happens to be open at that moment. A browser left open made it 6.4-6.5 GB instead of the usual 7.07 on the development card, and the plan dropped to the small Whisper. Setup now plans for the card with the usual desktop open (its total minus 0.9 GB, measured 0.83-0.92) or for what is free right now, whichever is more. The window plans again at every start in any case.
 
 **Both Whisper models on a GPU.** The window starts with the small Whisper when memory is short. Then the microphone takes the large one whenever it fits at that moment (docs/UI.md). Which one a start picks depends on what else is open then, so setup fetches both, rather than leaving a 1.6 GB or 0.49 GB download for the first time you press the microphone.
+
+**Set up before 21 December 2026.** The 9B model was `qwen3.5:9b` then. Halcyon goes on using it, and running setup again downloads no other. To change to the new one: `ollama pull mimo-v2.6:9b` (6.6 GB), then run setup once more, which makes its text-only copy. Afterwards `ollama rm qwen3.5:9b-text qwen3.5:9b` frees the old one's space.
 
 **A text-only copy of the model.** On 10 December 2026 `qwen3.5:9b` came from the Ollama registry with a vision projector (0.92 GB). Ollama 0.40.18 loaded it with every request and set 1152 MiB aside for it, so on the 8 GB card one of the 33 layers went to the processor: 88% of the model on the GPU at 8k context, 36 tokens per second. That was on an otherwise idle card, where the documented run had been 100% and about 41. A copy made from the same weights without the projector put 33 of 33 layers on the GPU, used 0.84 GiB less, wrote 41 tokens per second, gave the same answer to the same prompt and still called tools. Halcyon reads and writes only text. So setup makes the copy (`core/textonly.py` drops the `FROM` line whose file is a `clip` projector), and the window sends the copy's name to Ollama when it exists, keeping the model's own name for the planner's measured tables.
 

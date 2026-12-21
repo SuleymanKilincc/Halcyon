@@ -29,7 +29,7 @@ Task runs passed, out of 45 (15 tasks, 3 seeds). *Before* is `master` before #3;
 
 | Configuration | Before | After |
 |---|---|---|
-| `qwen3.5:9b`, the general model, typed | **14** | **40** |
+| `qwen3.5:9b`, the general model then, typed | **14** | **40** |
 | `qwen3.5:9b`, spoken (4 tool rounds) | 14 | **41** |
 | `gemma4:e4b`, deep mode (Light pack) | 10 | **34** |
 | `gemma4:26b-a4b`, deep mode (Standard pack) | 18 | **44** |
@@ -128,6 +128,8 @@ The Word task passed 3 of 3 typed, but with the four rounds of a spoken turn the
 Nudge rounds fell from 61 to 42 over the ten seeds. The Turkish wording did worse than the English one and was dropped. Typed, `--seeds 7,8,9`: 45/45. Not measured: the English tasks spoken.
 
 ## What is still weak
+
+Measured with `qwen3.5:9b`, the everyday model until 21 December 2026. Its successor passes 59 of 60 of the spoken Turkish runs ([MODEL_SELECTION.md](MODEL_SELECTION.md#mimo-as-the-everyday-model-21-december-2026)).
 
 - **The 9B model in Turkish, spoken.** With four rounds it still announces and stops in about a quarter of the runs (*Every nudge as the last message*): the Word task 6 of 10, the research task 3 of 10. The reply then admits it could not finish, which is honest but not done.
 - **Answering from a snippet,** on a question that does not sound time-sensitive. Only those that do are sent back to open the page.
