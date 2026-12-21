@@ -14,14 +14,86 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 static class Look
 {
-    // ui/web/style.css
-    public static readonly Color Back = Color.FromArgb(15, 27, 36), Side = Color.FromArgb(12, 22, 30),
-        Panel = Color.FromArgb(22, 38, 47), Raised = Color.FromArgb(28, 48, 57), Line = Color.FromArgb(36, 64, 75),
-        Words = Color.FromArgb(230, 238, 242), Muted = Color.FromArgb(138, 164, 174),
-        Accent = Color.FromArgb(43, 179, 192), Danger = Color.FromArgb(224, 122, 111), Warn = Color.FromArgb(226, 183, 101);
+    // The two themes of ui/web/style.css. Windows says which one, as for the Halcyon window.
+    public static readonly bool Dark = IsDark();
+    public static readonly Color
+        Back = Pick(0xffeef3f8, 0xff0b0c0f), Panel = Pick(0xa8ffffff, 0x12ffffff), Raised = Pick(0x1f1c3e60, 0x24ffffff),
+        Solid = Pick(0xfff9fbfe, 0xff17191e), Line = Pick(0x211c3858, 0x1cffffff), Edge = Pick(0xd9ffffff, 0x14ffffff),
+        Faint = Pick(0x661c3858, 0x59ffffff),       // a step still to come
+        Words = Pick(0xff15202b, 0xfff1f3f6), Muted = Pick(0xff526270, 0xffb0b8c1),
+        Accent = Pick(0xff06647a, 0xff58d0de), Fill = Pick(0xff0a7a92, 0xff4cc7d6), FillOver = Pick(0xff086a80, 0xff74d8e4),
+        OnFill = Pick(0xffffffff, 0xff04191d), Danger = Pick(0xffa93026, 0xfff39d93), Warn = Pick(0xff8a5200, 0xffe0b75c);
+    static Bitmap wall;
+
+    static Color Pick(uint light, uint dark) { return Color.FromArgb(unchecked((int)(Dark ? dark : light))); }
+
+    static bool IsDark()
+    {
+        string asked = Environment.GetEnvironmentVariable("HALCYON_SETUP_THEME");       // for pictures of both
+        if (asked == "dark" || asked == "light") return asked == "dark";
+        try
+        {
+            return Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                                     "AppsUseLightTheme", 1) as int? == 0;
+        }
+        catch (Exception) { return false; }
+    }
+
+    // The part of the window's wallpaper that is behind `one`: what see-through controls stand on.
+    public static void Behind(Graphics g, Control one)
+    {
+        Form window = one.FindForm();
+        Point at = one == window ? Point.Empty : window.PointToClient(one.PointToScreen(Point.Empty));
+        Size size = window.ClientSize;
+        if (wall == null || wall.Size != size) { if (wall != null) wall.Dispose(); wall = Wallpaper(size); }
+        g.DrawImageUnscaled(wall, -at.X, -at.Y);
+    }
+
+    static Bitmap Wallpaper(Size size)
+    {
+        Bitmap made = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppPArgb);
+        using (Graphics g = Graphics.FromImage(made))
+        {
+            g.Clear(Back);
+            Glow(g, size, 0.10f, 0.92f, 0.62f, 0.60f, Pick(0x8c96cdff, 0x57185c70));
+            Glow(g, size, 0.98f, 0.60f, 0.55f, 0.62f, Pick(0x73cabeff, 0x42423a80));
+            if (!Dark) Glow(g, size, 0.55f, 1.08f, 0.60f, 0.45f, Color.FromArgb(0x80, 0x96, 0xe8, 0xde));
+        }
+        return made;
+    }
+
+    static void Glow(Graphics g, Size size, float x, float y, float wide, float high, Color colour)
+    {
+        using (GraphicsPath path = new GraphicsPath())
+        {
+            path.AddEllipse((x - wide) * size.Width, (y - high) * size.Height, 2 * wide * size.Width, 2 * high * size.Height);
+            using (PathGradientBrush brush = new PathGradientBrush(path))
+            {
+                brush.CenterColor = colour;
+                brush.SurroundColors = new[] { Color.FromArgb(0, colour) };
+                g.FillPath(brush, path);
+            }
+        }
+    }
+
+    // A pane of glass: see-through, a fine edge, and light along its top.
+    public static void Pane(Graphics g, RectangleF box, float radius, Color fill, Color edge)
+    {
+        using (GraphicsPath path = Round(box, radius))
+        using (SolidBrush brush = new SolidBrush(fill))
+        using (Pen pen = new Pen(edge, Px(1)))
+        using (Pen light = new Pen(Edge, Px(1)))
+        {
+            g.FillPath(brush, path);
+            g.DrawPath(pen, path);
+            g.DrawLine(light, box.X + radius, box.Y + Px(1), box.Right - radius, box.Y + Px(1));
+        }
+    }
+
     static readonly float scale = Dpi() / 96f;
 
     static float Dpi() { using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) return g.DpiX; }
@@ -62,20 +134,30 @@ class Pill : Button
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g = e.Graphics;
-        g.Clear(Parent.BackColor);
+        Look.Behind(g, this);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         RectangleF box = new RectangleF(1, 1, Width - 3, Height - 3);
-        Color fill = Main ? (over ? ControlPaint.Light(Look.Accent, 0.3f) : Look.Accent) : (over ? Look.Raised : Look.Panel);
-        if (!Enabled) fill = Look.Panel;
-        using (GraphicsPath path = Look.Round(box, Look.Px(8)))
-        using (SolidBrush brush = new SolidBrush(fill))
-        using (Pen pen = new Pen(Focused && ShowFocusCues ? Look.Words : Main && Enabled ? fill : Look.Line, Look.Px(1)))
-        {
-            g.FillPath(brush, path);
-            g.DrawPath(pen, path);
-        }
-        Look.Write(g, Text, Font, ClientRectangle, !Enabled ? Look.Muted : Main ? Look.Side : Look.Words,
+        bool filled = Main && Enabled;
+        Color edge = Focused && ShowFocusCues ? Look.Words : filled ? Color.Transparent : Look.Line;
+        if (filled)
+            using (GraphicsPath path = Look.Round(box, box.Height / 2))
+            using (SolidBrush brush = new SolidBrush(over ? Look.FillOver : Look.Fill))
+            using (Pen pen = new Pen(edge, Look.Px(1))) { g.FillPath(brush, path); g.DrawPath(pen, path); }
+        else Look.Pane(g, box, box.Height / 2, over && Enabled ? Look.Raised : Look.Panel, edge);
+        Look.Write(g, Text, Font, ClientRectangle, !Enabled ? Look.Muted : Main ? Look.OnFill : Look.Words,
                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+    }
+}
+
+// The folder, in a pane of glass.
+class Field : Label
+{
+    public Field() { SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true); }
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        Look.Behind(e.Graphics, this);
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        Look.Pane(e.Graphics, new RectangleF(0, 0, Width - 1, Height - 1), Look.Px(10), Look.Panel, Look.Line);
     }
 }
 
@@ -99,7 +181,7 @@ class Bar : Control
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        e.Graphics.Clear(Parent.BackColor);
+        Look.Behind(e.Graphics, this);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         RectangleF all = new RectangleF(0, 0, Width - 1, Height - 1);
         using (GraphicsPath path = Look.Round(all, Height))
@@ -131,13 +213,13 @@ class Rows : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g = e.Graphics;
-        g.Clear(Parent.BackColor);
+        Look.Behind(g, this);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         int high = Look.Px(25), y = 0;
         foreach (Row row in Items)
         {
             float x = Look.Px(8), middle = y + high / 2f, r = Look.Px(6);
-            Color colour = row.Mark == "failed" ? Look.Danger : row.Mark == "wait" ? Look.Line : Look.Accent;
+            Color colour = row.Mark == "failed" ? Look.Danger : row.Mark == "wait" ? Look.Faint : Look.Accent;
             using (Pen pen = new Pen(colour, Look.Px(1.8f)))
             using (SolidBrush brush = new SolidBrush(colour))
             {
@@ -187,11 +269,12 @@ class Rail : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g = e.Graphics;
-        g.Clear(Look.Side);
+        Look.Behind(g, this);
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        Look.Pane(g, new RectangleF(Look.Px(10), Look.Px(10), Width - Look.Px(12), Height - Look.Px(21)), Look.Px(18), Look.Panel, Look.Line);
         float left = Look.Px(24), top = Look.Px(30), unit = Look.Px(64) / 64f;
         using (GraphicsPath path = Look.Round(new RectangleF(left, top, 64 * unit, 64 * unit), 14 * unit))
-        using (SolidBrush brush = new SolidBrush(Look.Panel)) g.FillPath(brush, path);
+        using (SolidBrush brush = new SolidBrush(Look.Solid)) g.FillPath(brush, path);
         // The sun, cut by the horizon at 31.
         using (SolidBrush brush = new SolidBrush(Look.Accent))
         {
@@ -208,7 +291,7 @@ class Rail : Control
         for (int i = 0; i < Stages.Length; i++)
         {
             int y = Look.Px(196 + i * 34);
-            Color colour = i == Now ? Look.Accent : i < Now ? Look.Muted : Look.Line;
+            Color colour = i == Now ? Look.Accent : i < Now ? Look.Muted : Look.Faint;
             using (SolidBrush brush = new SolidBrush(colour)) g.FillEllipse(brush, Look.Px(26), y + Look.Px(6), Look.Px(8), Look.Px(8));
             Look.Write(g, Stages[i], Font, new Rectangle(Look.Px(46), y, Width - Look.Px(50), Look.Px(20)),
                        i == Now ? Look.Words : Look.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
@@ -219,7 +302,7 @@ class Rail : Control
 class SetupWindow : Form
 {
     readonly Rail rail = new Rail();
-    readonly Label title = new Label(), body = new Label(), where = new Label(), status = new Label(), note = new Label();
+    readonly Label title = new Label(), body = new Label(), where = new Field(), status = new Label(), note = new Label();
     readonly Rows rows = new Rows();
     readonly Bar bar = new Bar();
     readonly TextBox details = new TextBox();
@@ -246,6 +329,7 @@ class SetupWindow : Form
         AutoScaleMode = AutoScaleMode.None;                    // Look.Px does it, for what is drawn too
         ClientSize = new Size(Look.Px(740), Look.Px(500));
         Font = new Font("Segoe UI", 9.75f);
+        DoubleBuffered = true;
         BackColor = Look.Back;
         ForeColor = Look.Words;
         FormBorderStyle = FormBorderStyle.FixedSingle;
@@ -255,7 +339,7 @@ class SetupWindow : Form
         title.Font = new Font("Segoe UI Semibold", 17);
         body.ForeColor = status.ForeColor = Look.Muted;
         note.ForeColor = Look.Warn;
-        where.BackColor = Look.Panel;
+        foreach (Control one in new Control[] { title, body, where, status, note, open }) one.BackColor = Color.Transparent;
         where.TextAlign = ContentAlignment.MiddleLeft;
         where.AutoEllipsis = true;
         where.Padding = new Padding(Look.Px(10), 0, Look.Px(10), 0);
@@ -265,10 +349,10 @@ class SetupWindow : Form
         details.Multiline = details.ReadOnly = true;
         details.ScrollBars = ScrollBars.Vertical;
         details.BorderStyle = BorderStyle.None;
-        details.BackColor = Look.Side;
+        details.BackColor = Look.Solid;
         details.ForeColor = Look.Muted;
         details.Font = new Font("Consolas", 9);
-        details.HandleCreated += delegate { SetWindowTheme(details.Handle, "DarkMode_Explorer", null); };      // its scroll bar
+        if (Look.Dark) details.HandleCreated += delegate { SetWindowTheme(details.Handle, "DarkMode_Explorer", null); };      // its scroll bar
         open.AutoSize = true;
         open.Checked = true;
         int foot = ClientSize.Height - Look.Px(56);
@@ -295,9 +379,19 @@ class SetupWindow : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        int dark = 1;
-        try { DwmSetWindowAttribute(Handle, 20, ref dark, 4); } catch (Exception) { }        // an older Windows keeps a light title bar
+        // Dark or light, then the page's own colours for the title bar and its words (0x00bbggrr).
+        // An older Windows refuses what it does not know and keeps its own.
+        int dark = Look.Dark ? 1 : 0, back = ColorTranslator.ToWin32(Look.Back), words = ColorTranslator.ToWin32(Look.Words);
+        try
+        {
+            DwmSetWindowAttribute(Handle, 20, ref dark, 4);
+            DwmSetWindowAttribute(Handle, 35, ref back, 4);
+            DwmSetWindowAttribute(Handle, 36, ref words, 4);
+        }
+        catch (Exception) { }
     }
+
+    protected override void OnPaintBackground(PaintEventArgs e) { Look.Behind(e.Graphics, this); }
 
     protected override void OnShown(EventArgs e)
     {
