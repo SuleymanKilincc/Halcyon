@@ -592,6 +592,9 @@ def test_a_path_that_is_itself_searched_for_does_not_narrow_the_search_call():
     assert searched_too_widely(_search_call("C:/Users/me/repo", text="config.json"), asked) is None
     assert searched_too_widely(_search_call("C:/Users/me/repo", text=file), f"Find references to {file} in C:/Users/me/repo") is None
     assert searched_too_widely(_search_call("C:/Users/me", text=file), f"Where is {file} mentioned?") is None
+    # Searched too far up, the folder is the place to go, not the file sought in it (review of #36).
+    for asked in (asked, f"Find references to {file} in C:/Users/me/repo"):
+        assert searched_too_widely(_search_call("C:/Users", text=file), asked) == "C:/Users/me/repo"
 
 
 def _kept(before, after):

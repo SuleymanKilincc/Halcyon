@@ -1629,7 +1629,8 @@ def searched_too_widely(call: dict[str, Any], prompt: str) -> str | None:
         return None
     for named in paths:
         below = _normal(named)
-        if below in sought:
+        # The path itself, not a folder above it: "C:/repo" is still the place to look for "C:/repo/a.json".
+        if re.search(re.escape(below) + r"(?![\w/.-])", sought):
             continue
         if below.startswith(target + "/") and below[len(target) + 1:].count("/") >= 1:
             return named
