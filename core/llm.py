@@ -50,6 +50,7 @@ fresh prompt.
 from __future__ import annotations
 
 import json
+import os
 import queue
 import re
 import threading
@@ -267,7 +268,7 @@ def with_now(messages: list[dict[str, Any]], now: str) -> list[dict[str, Any]]:
             continue
         asked = message.get("now") or now
         # The style note is stored with its question too, for the same reason.
-        rest = {k: v for k, v in message.items() if k not in ("now", "style")}
+        rest = {k: v for k, v in message.items() if k not in ("now", "style", "style_for")}
         style = f"\n\n({message['style']})" if message.get("style") else ""
         sent.append({**rest, "content": f"({asked})\n{message.get('content') or ''}{style}"})
     return sent
@@ -731,6 +732,7 @@ class SpeechLLM:
         # The window's stop button (cancel) and its "reading report.pdf" line (on_tool); what a call
         # that ran returned (on_tool_done), for the audit log of the changes it was allowed to make.
         self._cancel = threading.Event()
+        self._turn = 0        # counts the turns that ended, so a late reader knows its own is over
         self.on_tool: Callable[[str, dict], None] | None = None
         self.on_tool_done: Callable[[str, str], None] | None = None
 
@@ -945,24 +947,32 @@ class SpeechLLM:
             payload["think"] = self.profile.llm_reasoning if think is None else think
         if use_tools and self._all_specs() and self._tools_enabled:
             payload["tools"] = self._all_specs()
-        return self._chat(payload)
+        return self._chat(payload, self._turn)
 
     def _all_specs(self) -> list[dict[str, Any]]:
         return self._tool_specs + [tool.spec for tool in self._connected_tools.values()]
 
-    def _chat(self, payload: dict[str, Any]) -> Iterator[Any]:
+    def _chat(self, payload: dict[str, Any], turn: int) -> Iterator[Any]:
         """
         The streamed reply, sent once more under the model's own name if Ollama no longer has
         the text-only copy. A streamed request fails when its first chunk is read, not when it
         is made, and the reading happens on the cancellable reader's thread (_until_cancelled),
         so this is a generator: nothing here runs before that reader starts.
+
+        Nothing is sent a second time once the turn was stopped. The stop request is forgotten when
+        the turn ends, which can be before a slow request fails, so the turn is compared as well.
         """
+        def stopped() -> bool:
+            return self._cancel.is_set() or self._turn != turn
+
         try:
             stream = iter(self._client.chat(**payload))
             first = next(stream)
         except StopIteration:
             return
         except Exception as error:  # noqa: BLE001 - a vanished copy, or a malformed call
+            if stopped():
+                return
             if self._forget_copy(error):
                 yield from self._client.chat(**{**payload, "model": self.ollama_model})
             elif _malformed_call(error):
@@ -977,6 +987,8 @@ class SpeechLLM:
                 wrote = wrote or _has_output(chunk)
                 yield chunk
         except Exception as error:  # noqa: BLE001 - only a malformed call is handled here
+            if stopped():
+                return
             # Once something was written, a second attempt would say it twice.
             if wrote or not _malformed_call(error):
                 raise
@@ -995,9 +1007,19 @@ class SpeechLLM:
         # A typed turn gets more tool rounds than a spoken one: that is how the two are told apart here.
         # Not on a question about a file or a folder: told to be brief there, MiMo named a file without
         # looking in 5 of 13 runs, and it looked in all of them without the note.
-        style = "" if mentions_place(prompt) else style_note(
-            self.model, language, spoken=self.max_tool_rounds <= SPOKEN_TOOL_ROUNDS)
-        self._history.append({"role": "user", "content": prompt, "now": now, **({"style": style} if style else {})})
+        is_spoken = self.max_tool_rounds <= SPOKEN_TOOL_ROUNDS
+        style, style_for = "", (self.model, is_spoken)
+        if not mentions_place(prompt):
+            style = style_note(self.model, language, spoken=is_spoken)
+        # Notes written for another model, or for speaking while this turn is typed, are dropped: the
+        # deep model read "a sentence or two, no headings" after every earlier question (found in
+        # review of #35). Ollama reads the conversation again after such a change anyway, since the
+        # model or the system prompt in front of it is another one.
+        for message in self._history:
+            if message.get("style_for", style_for) != style_for:
+                del message["style"], message["style_for"]
+        self._history.append({"role": "user", "content": prompt, "now": now,
+                              **({"style": style, "style_for": style_for} if style else {})})
         self.last_tool_calls = []
         spoken: list[str] = []
         pending: list[str] = []   # shown in this round and not yet in the history
@@ -1260,6 +1282,9 @@ class SpeechLLM:
                         self._history.append({"role": "tool", "name": name, "content": STOPPED_NOTE})
                         continue
                     refused = self._guard(call, prompt, web_read, sources)
+                    local = "" if refused else fetched_from_disk(call)
+                    if local:
+                        refused = (call_name(call), NOT_A_PAGE_NOTE.format(path=local))
                     if not refused and not narrowed:
                         folder = searched_too_widely(call, prompt)
                         if folder:
@@ -1298,7 +1323,7 @@ class SpeechLLM:
                             changed = changed or outcome == "done"
                     self.last_tool_calls.append(name)
                     self._history.append({"role": "tool", "name": name, "content": result})
-                    if name in WEB_TOOLS:
+                    if name in WEB_TOOLS and not local:        # nothing came from the web then
                         sources.add("the web")
                     web_read = bool(sources)
 
@@ -1313,6 +1338,7 @@ class SpeechLLM:
                 self._history.append({"role": "assistant", "content": "".join(pending)})
             raise
         finally:
+            self._turn += 1          # before the stop request is forgotten: see _chat
             self._cancel.clear()
             self._trim_history()
 
@@ -1532,7 +1558,52 @@ def _normal(path: str) -> str:
     return drive + ("" if normal == "." else normal)
 
 
-_NAMED_PATH = re.compile(r"[A-Za-z]:/[^\s\"'<>|?*,;]+")
+# A path in quotes or backticks (an attached file is written so) is taken whole; any other ends at
+# the first character no path has, and _named_paths decides about the spaces in it.
+_QUOTED_PATH = re.compile(r"([`\"'])([A-Za-z]:/[^`\"'<>|?*\n]+)\1")
+_OPEN_PATH = re.compile(r"(?<![A-Za-z])[A-Za-z]:/(?:(?![A-Za-z]:/)[^`\"'<>|?*,;\n])+")
+_PATH_WORDS = 8        # how many words after the first space may still belong to a path
+
+
+def _named_paths(text: str) -> list[str]:
+    """
+    The absolute Windows paths in `text`, with forward slashes. Where a path without quotes ends is
+    not written anywhere ("C:/Users/John Smith/work projesinde"), so the longest run of words that
+    exists on this computer is taken, and up to the first space when none does.
+    """
+    text = (text or "").replace("\\", "/")
+    found = [m.group(2) for m in _QUOTED_PATH.finditer(text)]
+    for match in _OPEN_PATH.finditer(_QUOTED_PATH.sub(" ", text)):
+        words = match.group().split(" ")
+        path = words[0]
+        for count in range(min(len(words), _PATH_WORDS + 1), 1, -1):
+            longer = " ".join(words[:count]).rstrip(" .")
+            if os.path.exists(longer):
+                path = longer
+                break
+        found.append(path)
+    return [path.rstrip("./ ") for path in found]
+
+
+_DISK_ADDRESS = re.compile(r"^(?:file:/{2,3})?([A-Za-z]:[\\/].*)$", re.I | re.S)
+NOT_A_PAGE_NOTE = ("Not opened: that is on this computer, not on the web. Use read_file with file_path={path}, "
+                   "or list_directory if it is a folder.")
+
+
+def fetched_from_disk(call: dict[str, Any]) -> str:
+    """
+    The path, when `fetch_webpage` is called with one instead of a web address; "" otherwise.
+
+    Measured on 21 and 22 December 2026: MiMo found the right file with list_directory, tried to open
+    it this way twice, was told of a bad address and ran out of rounds (1 in 10 spoken runs of
+    find_def_tr, 1 in 4 the day after).
+    """
+    if call_name(call) != "fetch_webpage":
+        return ""
+    found = _DISK_ADDRESS.match(str(call_arguments(call).get("url") or "").strip())
+    return found.group(1).replace("\\", "/") if found else ""
+
+
 SEARCH_THERE_NOTE = ("Not searched: that folder is far wider than the one the user named. "
                      "Search again with path={folder}")
 
@@ -1543,16 +1614,24 @@ def searched_too_widely(call: dict[str, Any], prompt: str) -> str | None:
 
     Measured on 21 December 2026: asked in Turkish about "C:/.../project projesinde", a 9B model
     searched the whole home folder in 12 of 13 runs, up to 30 seconds each, and never got there.
-    One level above is left alone: that is where one looks when a named file is missing.
+    One level above is left alone: that is where one looks when a named file is missing. So is a
+    search in a folder the user named, and a path that is itself what is searched for: "find where
+    C:/repo/src/a/b.json is used in C:/repo" (found in review of #35).
     """
     if call_name(call) != "search_files":
         return None
     target = _normal(str(call_arguments(call).get("path") or "")).rstrip("/")
     if not target:
         return None
-    for named in _NAMED_PATH.findall((prompt or "").replace("\\", "/")):
-        named = named.rstrip("./")
+    sought = str(call_arguments(call).get("text") or "").replace("\\", "/").lower()
+    paths = _named_paths(prompt)
+    if any(target == _normal(named) for named in paths):
+        return None
+    for named in paths:
         below = _normal(named)
+        # The path itself, not a folder above it: "C:/repo" is still the place to look for "C:/repo/a.json".
+        if re.search(re.escape(below) + r"(?![\w/.-])", sought):
+            continue
         if below.startswith(target + "/") and below[len(target) + 1:].count("/") >= 1:
             return named
     return None

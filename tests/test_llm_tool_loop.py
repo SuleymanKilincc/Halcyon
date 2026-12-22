@@ -465,6 +465,37 @@ def test_a_wide_search_is_sent_back_once_and_never_when_no_folder_was_named():
     assert next(m["content"] for m in llm._history if m["role"] == "tool") == "found in C:/Users/me"
 
 
+@pytest.mark.parametrize("url", ["C:/work/app/settings.py", "C:\\work\\app\\settings.py", "file:///C:/work/app/settings.py"])
+def test_a_file_opened_as_a_web_page_is_sent_to_the_file_tool(url):
+    @tool
+    def fetch_webpage(url: str) -> str:
+        """Read a web page."""
+        raise AssertionError("a file is not fetched")
+
+    @tool
+    def read_file(file_path: str) -> str:
+        """Read a file."""
+        return "def parse_config(): ..."
+
+    shown = []
+    llm = make_llm([[tool_call("fetch_webpage", url=url)], [tool_call("read_file", file_path="C:/work/app/settings.py")],
+                    [text("settings.py")]], tools=[fetch_webpage, read_file])
+    llm.on_tool = lambda name, arguments: shown.append(name)
+    "".join(llm.stream("Where is parse_config defined?"))
+    results = [m["content"] for m in llm._history if m["role"] == "tool"]
+    assert "read_file with file_path=C:/work/app/settings.py" in results[0]
+    # The path was not named by the user: it is read because nothing from the web has come in.
+    assert results[1] == "def parse_config(): ..." and shown == ["read_file"]
+
+
+def test_a_web_address_is_still_fetched_and_still_guards_the_files():
+    from core.llm import fetched_from_disk
+
+    for url in ("https://example.com/C:/x", "http://a.b/c", "example.com", ""):
+        assert fetched_from_disk({"function": {"name": "fetch_webpage", "arguments": {"url": url}}}) == ""
+    assert fetched_from_disk({"function": {"name": "read_file", "arguments": {"url": "C:/x"}}}) == ""
+
+
 class MalformedCall(Exception):
     status_code = 500
 
@@ -500,6 +531,72 @@ def test_a_malformed_call_after_text_and_other_errors_are_not_repeated():
         assert len(llm._client.requests) == 1
 
 
+def test_a_stopped_turn_is_not_asked_for_again():
+    """Found in review of #35: Stop pressed before a malformed call failed started a second request."""
+    import threading
+
+    # Stopped while the request waits, and the turn ends before the request fails: the stop request
+    # is already forgotten by then, so the reader must know its turn is over.
+    asked, fail, failed = threading.Event(), threading.Event(), threading.Event()
+
+    def slow():
+        asked.set()
+        assert fail.wait(5)
+        failed.set()
+        raise MalformedCall()
+        yield
+
+    llm = make_llm([slow(), [text("again")]])
+    turn = threading.Thread(target=lambda: "".join(llm.stream("which port?")))
+    turn.start()
+    assert asked.wait(5)
+    readers = [t for t in threading.enumerate() if t.name == "halcyon-llm-read"]
+    llm.cancel()
+    turn.join(5)
+    assert not turn.is_alive() and not llm._cancel.is_set()
+    fail.set()
+    for reader in readers:
+        reader.join(5)
+    assert failed.is_set() and len(llm._client.requests) == 1
+
+    # Stopped, and the request fails before the turn has noticed.
+    llm = make_llm([_breaks(), [text("again")]])
+    llm._cancel.set()
+    assert list(llm._chat({"messages": [], "model": "m", "options": {}}, llm._turn)) == []
+    assert len(llm._client.requests) == 1
+
+
+def _search_call(path, text="parse_config"):
+    return {"function": {"name": "search_files", "arguments": {"text": text, "path": path}}}
+
+
+def test_a_named_folder_with_spaces_or_quotes_is_named_whole(monkeypatch):
+    """Both found in review of #35: a path ended at its first space, or kept the backtick after it."""
+    from core.attachments import request
+    from core.llm import searched_too_widely
+
+    folder = "C:/Users/John Smith/work/my project"
+    for asked in (request("Where is parse_config?", [folder]), f'In "{folder}", where is it?', f"'{folder}' içinde ara"):
+        assert searched_too_widely(_search_call("C:/Users"), asked) == folder
+    # Without quotes, what exists on the computer says where the path ends.
+    monkeypatch.setattr("core.llm.os.path.exists", lambda path: folder.startswith(path) and path.endswith(("Smith", "project")))
+    assert searched_too_widely(_search_call("C:/Users"), f"{folder} projesinde parse_config nerede?") == folder
+
+
+def test_a_path_that_is_itself_searched_for_does_not_narrow_the_search_call():
+    """Found in review of #35."""
+    from core.llm import searched_too_widely
+
+    file = "C:/Users/me/repo/src/generated/config.json"
+    asked = f"Search C:/Users/me/repo for references to {file}"
+    assert searched_too_widely(_search_call("C:/Users/me/repo", text="config.json"), asked) is None
+    assert searched_too_widely(_search_call("C:/Users/me/repo", text=file), f"Find references to {file} in C:/Users/me/repo") is None
+    assert searched_too_widely(_search_call("C:/Users/me", text=file), f"Where is {file} mentioned?") is None
+    # Searched too far up, the folder is the place to go, not the file sought in it (review of #36).
+    for asked in (asked, f"Find references to {file} in C:/Users/me/repo"):
+        assert searched_too_widely(_search_call("C:/Users", text=file), asked) == "C:/Users/me/repo"
+
+
 def _kept(before, after):
     """Did the next request start with every message of the one before? Then Ollama reads only the new part."""
     return after[:len(before)] == before
@@ -527,19 +624,43 @@ def test_mimo_is_told_how_to_answer_after_each_question_and_the_start_stays_the_
     from core.llm import TYPED_TOOL_ROUNDS
 
     llm = _mimo([[text("Ankara.")], [text("Yes.")], [text("Evet.")]])
-    "".join(llm.stream("Başkent neresi?", language="tr"))          # spoken, as the client starts
     llm.max_tool_rounds = TYPED_TOOL_ROUNDS
+    "".join(llm.stream("Başkent neresi?", language="tr"))
     "".join(llm.stream("Are you sure?", language="en"))
     "".join(llm.stream("Emin misin?"))                              # the language was not told
     # Without the system prompt, which names the language of the turn and so changes with it.
     first, second, third = (r["messages"][1:] for r in llm._client.requests)
     assert _kept(first, second) and _kept(second, third)
     asked = [m["content"] for m in third if m["role"] == "user"]
-    assert "Başkent neresi?\n\n(If the answer is in a file" in asked[0] and "out loud, in Turkish," in asked[0]
+    assert "Başkent neresi?\n\n(If the answer is in a file" in asked[0] and "When you answer: in Turkish," in asked[0]
     assert "When you answer: in English," in asked[1]
     assert "in the language of this message" in asked[2]
     assert all("style" not in m for m in third)
     assert llm._history[0]["content"] == "Başkent neresi?"          # what the user said is kept as it was
+
+
+def test_a_style_note_does_not_follow_the_chat_to_another_model_or_from_speaking_to_typing():
+    """Found in review of #35: deep mode read "a sentence or two, no headings" after every earlier question."""
+    from core.llm import TYPED_TOOL_ROUNDS
+
+    llm = _mimo([[text("Ankara.")], [text("Evet.")], [text("Uzun bir cevap.")], [text("Yes.")]])
+    "".join(llm.stream("Başkent neresi?", language="tr"))                       # spoken, as the client starts
+    assert "out loud, in Turkish," in str(llm._client.requests[0]["messages"])
+    llm.max_tool_rounds = TYPED_TOOL_ROUNDS
+    "".join(llm.stream("Emin misin?", language="tr"))                           # typed
+    typed = str(llm._client.requests[1]["messages"][1:])
+    assert "out loud" not in typed and typed.count("When you answer") == 1
+
+    llm.apply_mode(replace(DEFAULT_PROFILE, llm_model="gemma4:26b-a4b"), system="DEEP")
+    "".join(llm.stream("Uzun uzun anlat", language="tr"))
+    deep = llm._client.requests[2]["messages"]
+    assert "When you answer" not in str(deep)
+    assert deep[1]["content"].endswith("\nBaşkent neresi?")                     # the question itself is kept
+
+    llm.apply_mode(replace(DEFAULT_PROFILE, llm_model="mimo-v2.6:9b"))
+    "".join(llm.stream("Are you sure?", language="en"))
+    back = str(llm._client.requests[3]["messages"])
+    assert back.count("When you answer") == 1 and "style_for" not in back
 
 
 def test_mimo_is_not_told_to_be_brief_about_a_file_or_a_folder():

@@ -26,6 +26,7 @@ import sys
 import time
 import urllib.request
 
+from core.textonly import wire_name
 from core.vram import LLM_GIB
 
 OLLAMA = "http://localhost:11434"
@@ -121,11 +122,16 @@ def measure_whisper(names: list[str]) -> dict[str, float]:
     return results
 
 
+def to_measure(names: list[str]) -> list[str]:
+    """The installed models the planner has figures for, smallest first, by the name the window sends."""
+    known = sorted((n for n in names if n in LLM_GIB), key=lambda n: float(n.split(":")[1].rstrip("b")))
+    return [wire_name(n, set(names)) for n in known]
+
+
 def installed_llms() -> list[str]:
     with urllib.request.urlopen(OLLAMA + "/api/tags", timeout=30) as response:
         names = [m["name"] for m in json.load(response).get("models", [])]
-    return sorted((n for n in names if n in LLM_GIB),
-                  key=lambda n: float(n.split(":")[1].rstrip("b")))
+    return to_measure(names)
 
 
 def main() -> int:
@@ -163,7 +169,7 @@ def main() -> int:
             llms[model][ctx] = (needed, on_gpu)
             mark = "" if on_gpu >= needed - 0.01 else " (spilled)"
             row.append(f"{ctx // 1024:>2}k {needed:5.2f}/{on_gpu:5.2f}{mark}")
-        print(f"  {model:<12} " + " | ".join(row))
+        print(f"  {model:<18} " + " | ".join(row))
         unload_all()
 
     if args.json:

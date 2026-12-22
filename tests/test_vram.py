@@ -271,3 +271,11 @@ def test_the_microphone_after_an_idle_unload_keeps_room_for_the_model_to_come_ba
     assert speech_model_now("small", free_after_unload, nine, resident_gib=0.0) == "small"
     assert speech_model_now("small", 3.0, nine, resident_gib=nine) == "large-v3-turbo"
     assert speech_model_now("small", 3.0, None, resident_gib=nine) == "small"     # unknown model size
+
+
+def test_the_benchmark_measures_the_copy_the_window_uses():
+    """Found in review of #35: the full model was measured where its text-only copy is what runs."""
+    from bench.vram import to_measure
+
+    names = ["mimo-v2.6:9b-text", "mimo-v2.6:9b", "qwen3.5:4b", "bonsai-2:9b-text", "bonsai-2:9b"]
+    assert to_measure(names) == ["qwen3.5:4b", "mimo-v2.6:9b-text"]
