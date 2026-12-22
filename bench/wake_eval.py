@@ -3,6 +3,8 @@ Is "Hey Halcyon" heard when it is said, and only then?
 
     python -m bench.wake_eval --model small --model large-v3-turbo
 
+    python -m bench.wake_eval --model small --recordings     # your own voice (bench/record_voice.py)
+
 Synthesised sentences (no microphone), clean, far from the microphone and in noise, go through what
 the voice loop does while it sleeps: the first seconds of each are transcribed and voice/wake.py
 looks for the call. Some begin with the call, some are ordinary speech, some call another name.
@@ -18,7 +20,11 @@ import argparse
 import os
 import sys
 import time
+from pathlib import Path
 
+import numpy as np
+
+from bench.record_voice import FOLDER
 from bench.stt_eval import CONDITIONS, rng_for, speech_clip
 from voice.settings import SAMPLE_RATE, STTSettings
 from voice.stt import Transcriber
@@ -74,6 +80,64 @@ NAMES = [
 GROUPS = (("called", CALLS), ("other speech", OTHERS), ("another name", NAMES))
 
 
+def calls_in(signal, detector, transcriber, hint: str | None = HINT) -> tuple[bool, list[str], float]:  # noqa: ANN001
+    """
+    One microphone recording, through what the voice loop does while it sleeps: the detector finds
+    each utterance and its first seconds are written down. Returns whether a call was found, what
+    was written, and the seconds spent writing.
+    """
+    from voice.pipeline import CALL_SECONDS
+    from voice.settings import VAD_FRAME_SAMPLES
+
+    # Speech the recording ends in the middle of (music that never pauses) is looked at too: the voice
+    # loop would come to it later, once there is a pause or half a minute has passed.
+    signal = np.concatenate([signal, np.zeros(SAMPLE_RATE, dtype=np.int16)])
+    detector.reset()
+    written, called, spent = [], False, 0.0
+    for start in range(0, len(signal) - VAD_FRAME_SAMPLES + 1, VAD_FRAME_SAMPLES):
+        _, utterance = detector.push(signal[start:start + VAD_FRAME_SAMPLES])
+        if utterance is None:
+            continue
+        began = time.perf_counter()
+        heard = transcriber.transcribe(utterance.audio[:int(CALL_SECONDS * SAMPLE_RATE)], hint=hint, again=True).text
+        spent += time.perf_counter() - began
+        written.append(heard)
+        called = called or after_call(heard) is not None
+    return called, written, spent
+
+
+def own_voice(folder, models: list[str]) -> int:  # noqa: ANN001
+    from bench.record_voice import load, read_wav
+    from voice.vad import SpeechDetector
+
+    takes = load(folder)
+    if not takes:
+        print(f"No recordings in {folder}. Make them with: python -m bench.record_voice")
+        return 1
+    detector, lines = SpeechDetector(), []
+    for model in models:
+        os.environ["HALCYON_STT_MODEL"] = model
+        transcriber = Transcriber(STTSettings(model=model))
+        print(f"\n=== {transcriber.describe()} ===")
+        right, total, looks, spent, length = {}, {}, {}, {}, {}
+        for take in takes:
+            signal = read_wav(folder / take.file)
+            called, written, seconds = calls_in(signal, detector, transcriber)
+            for counts, add in ((right, called is take.called), (total, 1), (looks, len(written)),
+                                (spent, seconds), (length, len(signal) / SAMPLE_RATE)):
+                counts[take.part] = counts.get(take.part, 0) + add
+            if take.called and called and not take.noticed:
+                print(f"  [LATE] {take.file:14} the sound never paused, so the answer would have waited")
+            if called is not take.called:
+                why = "not noticed" if not written else " | ".join(written)
+                print(f"  [{'MISS' if take.called else 'FALSE'}] {take.file:14} {take.said!r} -> {why!r}")
+        for part in total:
+            lines.append(f"{model:15} {part:6} right {right[part]}/{total[part]}  Whisper ran {looks[part]} times, "
+                         f"{spent[part]:.1f} s for {length[part]:.0f} s of sound")
+    print("\n" + "\n".join(lines))
+    return 0
+
+
 def main() -> int:
     from voice.pipeline import CALL_SECONDS
 
@@ -82,8 +146,12 @@ def main() -> int:
     parser.add_argument("--model", action="append", help="Whisper model; may be given more than once")
     parser.add_argument("--rounds", type=int, default=1, help="how often each sentence is synthesised")
     parser.add_argument("--old-hint", action="store_true", help="expect the usual words in Turkish too")
+    parser.add_argument("--recordings", nargs="?", type=Path, const=FOLDER, metavar="FOLDER",
+                        help="the takes of bench/record_voice.py instead of synthetic voices")
     options = parser.parse_args()
     models = options.model or ["small"]
+    if options.recordings:
+        return own_voice(options.recordings, models)
     synth = Synthesizer()
     clips = []
     for group, sentences in GROUPS:

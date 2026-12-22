@@ -271,6 +271,14 @@ One look takes 0.35 s with small and 0.48 s with large-v3-turbo on that card.
 
 So it works close to the microphone and from across a quiet room, and hears about three Turkish calls in four in strong noise (3 dB). Calls to a similar name ("Hey Hakan", "Hey Halime") still wake it now and then, mostly in noise: 2 in 36 with small and 6 in 36 with large-v3-turbo in the last run; second looks did not add to them in the side-by-side run.
 
+**With your own voice.** `record_voice.bat` asks for 28 short sentences (close, from across the room, with music on, and some that are not calls) and a minute of ordinary talk, about five minutes in all. It goes on by itself after each beep, and after a stop it goes on where it was. The recordings stay in `workspace/recordings`, which git ignores. Then:
+
+```bash
+python -m bench.wake_eval --recordings --model small --model large-v3-turbo
+```
+
+This finds the speech in each recording the way the voice loop does, so a call that is never noticed counts as missed, and it says how long Whisper worked during the minute of talk.
+
 **Not measured yet:** a real voice, and what transcribing a talkative room costs in heat and battery.
 
 ## Choosing models for the GPU
