@@ -1282,6 +1282,9 @@ class SpeechLLM:
                         self._history.append({"role": "tool", "name": name, "content": STOPPED_NOTE})
                         continue
                     refused = self._guard(call, prompt, web_read, sources)
+                    local = "" if refused else fetched_from_disk(call)
+                    if local:
+                        refused = (call_name(call), NOT_A_PAGE_NOTE.format(path=local))
                     if not refused and not narrowed:
                         folder = searched_too_widely(call, prompt)
                         if folder:
@@ -1320,7 +1323,7 @@ class SpeechLLM:
                             changed = changed or outcome == "done"
                     self.last_tool_calls.append(name)
                     self._history.append({"role": "tool", "name": name, "content": result})
-                    if name in WEB_TOOLS:
+                    if name in WEB_TOOLS and not local:        # nothing came from the web then
                         sources.add("the web")
                     web_read = bool(sources)
 
@@ -1580,6 +1583,25 @@ def _named_paths(text: str) -> list[str]:
                 break
         found.append(path)
     return [path.rstrip("./ ") for path in found]
+
+
+_DISK_ADDRESS = re.compile(r"^(?:file:/{2,3})?([A-Za-z]:[\\/].*)$", re.I | re.S)
+NOT_A_PAGE_NOTE = ("Not opened: that is on this computer, not on the web. Use read_file with file_path={path}, "
+                   "or list_directory if it is a folder.")
+
+
+def fetched_from_disk(call: dict[str, Any]) -> str:
+    """
+    The path, when `fetch_webpage` is called with one instead of a web address; "" otherwise.
+
+    Measured on 21 and 22 December 2026: MiMo found the right file with list_directory, tried to open
+    it this way twice, was told of a bad address and ran out of rounds (1 in 10 spoken runs of
+    find_def_tr, 1 in 4 the day after).
+    """
+    if call_name(call) != "fetch_webpage":
+        return ""
+    found = _DISK_ADDRESS.match(str(call_arguments(call).get("url") or "").strip())
+    return found.group(1).replace("\\", "/") if found else ""
 
 
 SEARCH_THERE_NOTE = ("Not searched: that folder is far wider than the one the user named. "

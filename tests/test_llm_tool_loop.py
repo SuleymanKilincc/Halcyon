@@ -465,6 +465,37 @@ def test_a_wide_search_is_sent_back_once_and_never_when_no_folder_was_named():
     assert next(m["content"] for m in llm._history if m["role"] == "tool") == "found in C:/Users/me"
 
 
+@pytest.mark.parametrize("url", ["C:/work/app/settings.py", "C:\\work\\app\\settings.py", "file:///C:/work/app/settings.py"])
+def test_a_file_opened_as_a_web_page_is_sent_to_the_file_tool(url):
+    @tool
+    def fetch_webpage(url: str) -> str:
+        """Read a web page."""
+        raise AssertionError("a file is not fetched")
+
+    @tool
+    def read_file(file_path: str) -> str:
+        """Read a file."""
+        return "def parse_config(): ..."
+
+    shown = []
+    llm = make_llm([[tool_call("fetch_webpage", url=url)], [tool_call("read_file", file_path="C:/work/app/settings.py")],
+                    [text("settings.py")]], tools=[fetch_webpage, read_file])
+    llm.on_tool = lambda name, arguments: shown.append(name)
+    "".join(llm.stream("Where is parse_config defined?"))
+    results = [m["content"] for m in llm._history if m["role"] == "tool"]
+    assert "read_file with file_path=C:/work/app/settings.py" in results[0]
+    # The path was not named by the user: it is read because nothing from the web has come in.
+    assert results[1] == "def parse_config(): ..." and shown == ["read_file"]
+
+
+def test_a_web_address_is_still_fetched_and_still_guards_the_files():
+    from core.llm import fetched_from_disk
+
+    for url in ("https://example.com/C:/x", "http://a.b/c", "example.com", ""):
+        assert fetched_from_disk({"function": {"name": "fetch_webpage", "arguments": {"url": url}}}) == ""
+    assert fetched_from_disk({"function": {"name": "read_file", "arguments": {"url": "C:/x"}}}) == ""
+
+
 class MalformedCall(Exception):
     status_code = 500
 
