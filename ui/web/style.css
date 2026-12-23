@@ -633,7 +633,7 @@ button.mode-choice:hover { background: var(--panel-2); }
 .bubble a.link, .settings-foot a.link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .bubble .table { overflow-x: auto; margin: 8px 0; }
 .bubble table { border-collapse: collapse; font-size: 14px; }
-.bubble th, .bubble td { border: 1px solid var(--line); padding: 5px 10px; text-align: left; vertical-align: top; }
+.bubble th, .bubble td { border: 1px solid var(--line); padding: 5px 10px; text-align: left; vertical-align: top; overflow-wrap: break-word; }   /* not "anywhere": that lets a narrow column split "09:00" */
 .bubble th { background: var(--panel-2); font-weight: 600; }
 
 .code .copy-code {
