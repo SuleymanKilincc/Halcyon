@@ -21,7 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 # Development only: nothing Halcyon runs imports these (tests/test_setup_exe.py checks).
-LEFT_OUT = (".github/", ".gitattributes", ".gitignore", "bench/", "docs/archive/", "packaging/",
+LEFT_OUT = (".github/", ".gitattributes", ".gitignore", "bench/", "docs/archive/", "docs/images/", "packaging/",
             "pyproject.toml", "requirements-test.txt", "scripts/", "tests/")
 
 

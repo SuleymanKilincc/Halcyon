@@ -6,6 +6,12 @@
 
 Halcyon listens continuously, notices when you stop talking, transcribes your speech, thinks with a local language model, can call tools on your computer, and starts speaking its answer before it has finished generating it. You can interrupt it mid-sentence. It detects whether your laptop's discrete GPU is available and picks a matching set of models on its own.
 
+![Halcyon's window in its dark theme: it has read two files of a project and lists the two wrong sensor readings in a table](docs/images/window-answer.webp)
+
+![Halcyon's window in its light theme: before it creates a file it shows the new content and asks for permission](docs/images/window-asks-first.webp)
+
+<sub>The window as it is on the main branch, answering about a small sample project on an RTX 4060 Laptop GPU. The 0.3.0 installer still has the earlier look.</sub>
+
 **Why "Halcyon"?** It is pronounced *HAL-see-un*. In Greek myth the halcyon is a bird that calms the sea, and "halcyon days" means a calm, peaceful time, which is the manner the assistant aims for. The project was called Jarvis until October 2026.
 
 ## Highlights
@@ -18,6 +24,8 @@ Halcyon listens continuously, notices when you stop talking, transcribes your sp
 - **Tool calling** — reads files a part at a time with line numbers (the end of a long log, PDF and Word included), searches inside files and folders, shows a whole project in one listing, reports system temperatures, and searches the web with links it can open. Measured end to end through its own tool loop, before and after: [docs/TOOLS.md](docs/TOOLS.md).
 - **Conversation memory** — follow-up questions like *"how many were there?"* resolve against earlier turns.
 - **Remembers what you ask it to** — "remember that I use Python 3.10" is kept for every later chat, after a yes, on this computer only; the settings list every fact and delete it.
+- **A window of its own** — saved and searchable chats, a light and a dark theme, Turkish and English, files dropped on it ([docs/UI.md](docs/UI.md)).
+- **Asks before it changes anything** — a card shows the file's new content or the exact command, and nothing happens without a yes. Every question and answer is logged on this computer.
 - **Projects** — a folder, its chats and your own instructions: ask about `notes.txt` without saying where it is, and commands run in that folder.
 - **Connected programs (MCP)** — programs that lend their tools to other AI apps can lend them to Halcyon too. Every call is shown first and waits for a click ([docs/UI.md](docs/UI.md#connected-programs-mcp)).
 - **Knows its limits** — told exactly which actions are switched off and why, it declines them plainly and offers what it can do; it answers from tool results instead of filling gaps from memory. Measured before and after on 15 requests.
@@ -35,6 +43,8 @@ Measured on the development machine (AMD Ryzen 7 7735HS, 32 GB RAM, RTX 4060 Lap
 | **First audio** | best 1.8 s | **1.1–1.6 s** |
 | Turkish recognition accuracy | weak (small model) | good |
 
+The language model behind the GPU numbers was `qwen3.5:9b`. Since 21 December 2026 it is `mimo-v2.6:9b`, a fine-tune of it; the table has not been measured again with that one.
+
 Reproduce with `python -m bench.latency --llm` — the benchmark synthesises speech and feeds it through the real pipeline, so no microphone is needed. Recognition quality (word error rate in clean, far-field and noisy conditions, and hallucinations on non-speech) is measured with `python -m bench.stt_eval`; results are in [`docs/VOICE.md`](docs/VOICE.md#speech-recognition-quality).
 
 ## How it works
@@ -43,7 +53,7 @@ Reproduce with `python -m bench.latency --llm` — the benchmark synthesises spe
 flowchart TD
     MIC["Microphone<br/>16 kHz, 32 ms frames"] --> VAD["Silero VAD<br/>detects start / end of speech"]
     VAD --> STT["faster-whisper<br/>speech → text + language"]
-    STT --> LLM["qwen3.5 via Ollama<br/>streams the answer token by token"]
+    STT --> LLM["Local model via Ollama<br/>streams the answer token by token"]
     LLM <--> TOOLS["Tools<br/>files, system stats, web"]
     LLM <--> MEM["Memory<br/>last 8 turns"]
     LLM --> SPLIT["Sentence splitter<br/>releases each finished sentence"]
@@ -109,15 +119,15 @@ A few problems that shaped the design. Details and raw measurements are in [`doc
 
 | Layer | Technology |
 |---|---|
-| Language model | [Ollama](https://ollama.com) serving `qwen3.5` (2B / 4B / 9B) |
+| Language model | [Ollama](https://ollama.com) serving `mimo-v2.6:9b`, or `qwen3.5` (2B / 4B) on smaller cards ([why](docs/MODEL_SELECTION.md#mimo-as-the-everyday-model-21-december-2026)) |
 | Speech-to-text | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (CTranslate2) |
 | Voice activity detection | [Silero VAD](https://github.com/snakers4/silero-vad) |
 | Text-to-speech | [Piper](https://github.com/OHF-Voice/piper1-gpl) (ONNX Runtime) |
 | Audio I/O | sounddevice (PortAudio) |
 | GPU | PyTorch + CUDA 12.6 |
 | Text agent | LangChain / LangGraph |
-| Desktop UI | CustomTkinter |
-| Storage | SQLite + SQLAlchemy |
+| Desktop UI | [pywebview](https://pywebview.flowrl.com) over the system's web view; plain HTML, CSS and JavaScript |
+| Storage | SQLite (through SQLAlchemy in the text agent) |
 
 Python 3.10 to 3.12; setup prefers 3.12 ([docs/INSTALL.md](docs/INSTALL.md)). It does not install on 3.13 yet.
 
@@ -184,7 +194,7 @@ Stated plainly, because they matter if you try it:
 - **The configuration is chosen once at startup.** Unplugging mid-session does not switch it.
 - **Only the 8 GB GPU configuration has been run end to end**; the others are planned from measured sizes and verified at load time.
 - **Mixed-language sentences** (Turkish with English terms inside one sentence) are transcribed as a single language.
-- **Voice conversations are not persisted** yet; memory lasts for the session.
+- **Only the window saves conversations**, spoken ones included. The terminal voice loop forgets them when it closes.
 - A 9B local model is far weaker than frontier cloud models at multi-step reasoning, and can make things up.
 - **The Piper voices are non-commercial** (CC BY-NC-SA 4.0) and Piper's engine is GPL-licensed; see [docs/LICENSES.md](docs/LICENSES.md) before using this commercially.
 
@@ -193,7 +203,7 @@ Stated plainly, because they matter if you try it:
 Ordered by what unlocks the most next. Nothing here is promised for a date; items move up when the one before them is measured and tested. Where this is going as a product (the market, who would pay, licences to sort out first) is in [docs/PRODUCT.md](docs/PRODUCT.md).
 
 **Next**
-- [ ] **Wake word** ("Hey Halcyon") so it only listens when addressed. A setting does this close to the microphone; hearing the call in a noisy room is still to do ([measured](docs/VOICE.md#answering-only-after-hey-halcyon)).
+- [ ] **Wake word** ("Hey Halcyon") so it only listens when addressed. A setting does this: with synthetic voices it hears most Turkish calls from across a room and about three in four in strong noise. A real voice is still to be measured ([measured](docs/VOICE.md#answering-only-after-hey-halcyon)).
 - [ ] **Spoken confirmation layer + audit log.** Done in the window for the file tools: a card asks before a file is written or deleted, and `audit.jsonl` records each question, answer and result ([docs/UI.md](docs/UI.md#asking-before-a-change)). A spoken turn reads the question out and takes a spoken yes. Commands and downloads run after a click, never on a spoken yes; archives are extracted after a yes like a file change. Still to come: driving a browser.
 - [ ] **Long scenarios and more machines.** Deep mode and its two packs exist and are measured on one machine ([docs/MODES.md](docs/MODES.md)); a story that runs for hours needs a persistent world file kept outside the chat context, the packs for smaller and larger machines are estimates until someone runs them, and spoken code needs a screen channel so it can be shown while the voice describes it.
 - [ ] **Faster tool turns.** Tool-using replies currently take 3-4.5 s to first audio; speaking a short acknowledgement while the tool runs hides most of it.
