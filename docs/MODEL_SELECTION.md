@@ -41,6 +41,7 @@ Considered and **not tested**, with the reason they were not pursued:
 |---|---|
 | A dense 27B model (`qwen3.8:27b`, 18 GB) | Dense: every token touches every weight, so with most of it in system RAM it would run at CPU speed. A mixture-of-experts model of the same size is the better bet on this card. |
 | `nemotron-3.5-lightning:30b` (about 19 GB, mixture of experts) | Same size class as the chosen model; no evidence was found that it would beat it, and each download of this size costs about two hours on the connection used here. |
+| `muse-glimmer-1.5:30b` (19 GB, dense; looked at on 24 December 2026) | Meta reports the best agent scores of its size, but every token touches all 19 GB, so on 8 GB of VRAM most of the work falls to the processor. The smallest build found is still 11 GB. A candidate for cards with 24 GB, where it was not tried. |
 | `ornith-1.5:9b` | No licence could be found, and the only independent review found was sceptical. |
 | Community role-play fine-tunes | Unvetted licences and quality; the point of the story test is consistency, which these tend to trade for style. |
 | `mistral-nemo:12b` | Kept in reserve as the next candidate for stories if the Light model's rule-breaking proves to matter. |
@@ -105,6 +106,14 @@ Everyday Turkish is ten questions, two seeds each, checked by a script: not too 
 - **The English world prompt in `bench/world_session.py` is a cleaned version** (it states Captain Halle's gender, which the Turkish run did); the English probes are the ones that were run, the English world session has not been re-run with it.
 - **Other machines.** Nothing below 8 GB of VRAM with 32 GB of RAM, nothing with the model fully on a large card, nothing on non-NVIDIA hardware was run. The packs are estimates there, and `--info` says which are which.
 - **Quantisation.** Every model was run at Ollama's default; a different quantisation of the same model may behave differently.
+
+## Finding new candidates
+
+```bash
+python -m bench.new_models --days 30
+```
+
+It reads Ollama's list of the newest models and keeps those that can call tools and fit an 8 GB card, either whole (up to 7 GB) or as a mixture-of-experts model shared with the computer's memory (up to 20 GB). Once a week a GitHub job (`.github/workflows/new-models.yml`) runs it and opens an issue when it finds any. It downloads no model and judges no quality: a candidate still has to be measured as below.
 
 ## Re-running it
 
