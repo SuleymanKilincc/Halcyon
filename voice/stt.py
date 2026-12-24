@@ -45,6 +45,9 @@ class Transcript:
     # Full paths attached to a typed message (core/attachments.py). Apart from the text, so a
     # typed "yes" with a file is still a yes.
     files: tuple[str, ...] = ()
+    # Whisper's mean log-probability of the words, 0 at best: to compare two ways of writing the
+    # same audio, not a measure of being right.
+    confidence: float = 0.0
 
     @property
     def is_empty(self) -> bool:
@@ -232,7 +235,7 @@ class Transcriber:
         started = time.perf_counter()
         audio = np.asarray(audio, dtype=np.float32)
         forced = language or self.settings.language
-        text, info = self._decode(audio, forced, hint or self.settings.hotwords)
+        text, info, confidence = self._decode(audio, forced, hint or self.settings.hotwords)
 
         detected = getattr(info, "language", "") or ""
         final = detected
@@ -252,7 +255,7 @@ class Transcriber:
             final = max(candidates, key=lambda code: probs.get(code, 0.0))
             probability = probs.get(final, 0.0)
             if again:
-                text, _ = self._decode(audio, final, hint or self.settings.hotwords)
+                text, _, confidence = self._decode(audio, final, hint or self.settings.hotwords)
             elif self.settings.drop_other_languages and text:
                 text, dropped = "", "unintelligible"
 
@@ -261,7 +264,7 @@ class Transcriber:
 
         latency_ms = int((time.perf_counter() - started) * 1000)
         return Transcript(text, final, probability, duration_ms, latency_ms,
-                          detected_language=detected, dropped=dropped)
+                          detected_language=detected, dropped=dropped, confidence=confidence)
 
     def _decode(self, audio: np.ndarray, language: str | None, hotwords: str | None):  # noqa: ANN202
         segments, info = self._model.transcribe(
@@ -272,4 +275,7 @@ class Transcriber:
             hotwords=hotwords,
             condition_on_previous_text=False,  # stops cross-turn hallucination loops
         )
-        return " ".join(segment.text.strip() for segment in segments).strip(), info
+        segments = list(segments)
+        words = sum(len(segment.tokens) for segment in segments)
+        confidence = sum(segment.avg_logprob * len(segment.tokens) for segment in segments) / words if words else 0.0
+        return " ".join(segment.text.strip() for segment in segments).strip(), info, confidence

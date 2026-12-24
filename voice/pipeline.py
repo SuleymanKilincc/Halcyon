@@ -31,7 +31,7 @@ from voice.settings import DEFAULT, VoiceSettings
 from voice.stt import Transcriber, Transcript
 from voice.tts import SentenceStreamer, Synthesizer, is_closing_offer
 from voice.vad import BargeInDetector, SpeechDetector, VADEvent
-from voice.wake import HINT, after_call
+from voice.wake import after_call, listen
 
 if TYPE_CHECKING:
     # Only for type annotations. The audio module loads PortAudio at import
@@ -197,6 +197,13 @@ class VoiceLoop:
     def _awake(self) -> bool:
         return not self.wake_word or time.monotonic() < self._awake_until
 
+    def _window(self) -> str:
+        """The language a call is expected in."""
+        return self.settings.stt.language or self.called_in or self._language
+
+    def _listen(self, audio: np.ndarray) -> tuple[Transcript, str | None]:
+        return listen(self.transcriber, audio, self._window(), forced=bool(self.settings.stt.language))
+
     def _stay_awake(self) -> None:
         self._awake_until = time.monotonic() + FOLLOW_UP_SECONDS
 
@@ -230,18 +237,13 @@ class VoiceLoop:
         from voice.settings import SAMPLE_RATE
 
         head = audio[:int(CALL_SECONDS * SAMPLE_RATE)]
-        # Measured: the hint is what makes a Turkish call heard. An English one hardly needs it, and
-        # with it "Hey Allison" is written as the call (docs/VOICE.md).
-        hint = HINT if (self.called_in or self._language) == "tr" else None
         try:
-            heard = self.transcriber.transcribe(head, hint=hint, again=True)
-            request = after_call(heard.text)
+            heard, request = self._listen(head)
             if request is None:
                 return
             self.events.emit("on_speech_start")       # the model can wake while the rest is written down
             if len(audio) > len(head):
-                heard = self.transcriber.transcribe(audio, hint=hint, again=True)
-                again = after_call(heard.text)
+                heard, again = self._listen(audio)
                 request = heard.text if again is None else again
         except Exception as exc:  # noqa: BLE001
             self.events.emit("on_error", exc)
@@ -286,6 +288,15 @@ class VoiceLoop:
             # Awake after a reply, "Hey Halcyon" still calls: by itself it is answered "Efendim?",
             # and before a request it is not part of it (found in a live test).
             request = after_call(transcript.text)
+            if request and transcript.language != "tr" and self._window() == "tr":
+                # The call made Whisper take the sentence for English (voice/wake.py).
+                try:
+                    again, asked = self._listen(audio)
+                except Exception as exc:  # noqa: BLE001
+                    self.events.emit("on_error", exc)
+                    return
+                if asked:                          # a bare call here would lose what was asked
+                    transcript, request = again, asked
             if request == "":
                 self.say(CALLED.get(self.called_in or self._language, CALLED["en"]))
                 self.detector.reset()

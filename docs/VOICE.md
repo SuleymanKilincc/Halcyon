@@ -271,7 +271,55 @@ One look takes 0.35 s with small and 0.48 s with large-v3-turbo on that card.
 
 So it works close to the microphone and from across a quiet room, and hears about three Turkish calls in four in strong noise (3 dB). Calls to a similar name ("Hey Hakan", "Hey Halime") still wake it now and then, mostly in noise: 2 in 36 with small and 6 in 36 with large-v3-turbo in the last run; second looks did not add to them in the side-by-side run.
 
-**Not measured yet:** a real voice, and what transcribing a talkative room costs in heat and battery.
+**With your own voice.** `record_voice.bat` asks for 28 short sentences (close, from across the room, with music on, and some that are not calls) and a minute of ordinary talk, about five minutes in all. It goes on by itself after each beep, and after a stop it goes on where it was. The recordings stay in `workspace/recordings`, which git ignores. Then:
+
+```bash
+python -m bench.wake_eval --recordings --model small --model large-v3-turbo
+```
+
+This finds the speech in each recording the way the voice loop does, so a call that is never noticed counts as missed, and it says how long Whisper worked during the minute of talk.
+
+Measured on 24 December 2026 with one person's voice (Turkish, one laptop and its own microphone, the RTX 4060):
+
+| | Whisper small | Whisper large-v3-turbo |
+|---|---|---|
+| Calls heard, close | 8 / 8 | 8 / 8 |
+| Calls heard, 2-3 metres away | 6 / 6 | 6 / 6 |
+| Calls heard, music playing | 6 / 6 | 5 / 6 |
+| Not woken by other sentences, three of them calls to Hakan, Halime and Hilal | 8 / 8 | 8 / 8 |
+| Woken during a minute of ordinary talk | no | no |
+| One look | 0.27 s | 0.50 s |
+| Whisper's work in that minute (10 looks) | 2.5 s | 5.0 s |
+
+Three runs per model gave the same counts. The missed call was a bare "Hey Halcyon" over music, written as "See you". With the usual words in place of the hint, small heard 14 of the 20 calls and large-v3-turbo 18.
+
+It is few recordings of one voice. Between the words this microphone's signal is almost perfectly silent (below -83 dB without music), and from far away it is hardly quieter than close, so the laptop seems to clean up and level the sound itself. Another microphone may do worse.
+
+**The request after the call was the weaker part.** "Hey Halcyon, saat kaç?" came out of small as "Hey Halcyon, so how'd it go?": the English-sounding call makes Whisper take the sentence for English. So in a Turkish window it is now told that the sentence is Turkish (`listen` in `voice/wake.py`). Only when the name is in the text is the audio written down a second time, as English, and that is taken when Whisper is clearly surer of it (0.1 in mean log-probability), so an English request still works. With `HALCYON_STT_LANGUAGE` set, only that language is used. The table above is from before this change. The same recordings, before and after:
+
+| | small, before | small | large-v3-turbo, before | large-v3-turbo |
+|---|---|---|---|---|
+| Calls heard | 20 / 20 | 20 / 20 | 19 / 20 | 20 / 20 |
+| Woken by something else | 0 / 9 | 0 / 9 | 0 / 9 | 0 / 9 |
+| Requests written exactly | 3 / 17 | 4 / 17 | 12 / 17 | 12 / 17 |
+| Likeness to the right request | 0.63 | 0.79 | 0.96 | 0.98 |
+| Whisper's work in the minute of talk | 2.5 s | 1.8 s | 5.0 s | 3.0 s |
+
+The rule was chosen on these recordings, so they flatter it. Synthetic voices in a Turkish window, old and new on the same clips (clean, far and noisy together):
+
+| | small, before | small | large-v3-turbo, before | large-v3-turbo |
+|---|---|---|---|---|
+| Turkish calls heard | 56 / 72 | 56 / 72 | 63 / 72 | 63 / 72 |
+| English calls heard | 32 / 36 | 34 / 36 | 29 / 36 | 35 / 36 |
+| Likeness, English requests | 0.83 | 0.90 | 0.74 | 0.94 |
+| Woken by ordinary speech | 0 / 96 | 0 / 96 | 0 / 96 | 0 / 96 |
+| Woken by another name | 1 / 48 | 2 / 48 | 8 / 48 | 11 / 48 |
+
+Only the first 3 seconds of each synthetic sentence were written down in this run, so the end of a long request counts as wrong in both columns; `bench.wake_eval` has written down all of it since. Turkish requests in synthetic voices did not change. A call now takes longer to write down with small, because of the second look; other speech takes less, because it is never written down twice.
+
+**What is left.** Small still gets a short request from across the room wrong: none of the six "saat kaç?" came out right, and three were still taken for English. Large-v3-turbo wrote "Salat kaç?" for three of them. Giving Whisper "Hey Halcyon, saat kaç?" as the hint made all six right, but that is telling it the answer, and it made small wake to "Hey Hakan". A wider search (`--beam 5`) helped small a little and large-v3-turbo not at all.
+
+**Not measured yet:** more voices and microphones, and what transcribing a talkative room costs in heat and battery.
 
 ## Choosing models for the GPU
 
