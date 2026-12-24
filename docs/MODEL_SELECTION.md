@@ -42,6 +42,7 @@ Considered and **not tested**, with the reason they were not pursued:
 | A dense 27B model (`qwen3.8:27b`, 18 GB) | Dense: every token touches every weight, so with most of it in system RAM it would run at CPU speed. A mixture-of-experts model of the same size is the better bet on this card. |
 | `nemotron-3.5-lightning:30b` (about 19 GB, mixture of experts) | Same size class as the chosen model; no evidence was found that it would beat it, and each download of this size costs about two hours on the connection used here. |
 | `muse-glimmer-1.5:30b` (19 GB, dense; looked at on 24 December 2026) | Meta reports the best agent scores of its size, but every token touches all 19 GB, so on 8 GB of VRAM most of the work falls to the processor. The smallest build found is still 11 GB. A candidate for cards with 24 GB, where it was not tried. |
+| `nemotron-3.5-bolt:e2b` (4.1 GB; tried on 24 December 2026) | As the everyday model it did 6 of 15 tool tasks with a spoken turn's rounds, one seed. It is quick, but it often answers that it should look instead of looking. |
 | `ornith-1.5:9b` | No licence could be found, and the only independent review found was sceptical. |
 | Community role-play fine-tunes | Unvetted licences and quality; the point of the story test is consistency, which these tend to trade for style. |
 | `mistral-nemo:12b` | Kept in reserve as the next candidate for stories if the Light model's rule-breaking proves to matter. |
