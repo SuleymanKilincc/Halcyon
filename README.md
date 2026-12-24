@@ -25,7 +25,7 @@ Halcyon listens continuously, notices when you stop talking, transcribes your sp
 - **Conversation memory** — follow-up questions like *"how many were there?"* resolve against earlier turns.
 - **Remembers what you ask it to** — "remember that I use Python 3.10" is kept for every later chat, after a yes, on this computer only; the settings list every fact and delete it.
 - **A window of its own** — saved and searchable chats, a light and a dark theme, Turkish and English, files dropped on it ([docs/UI.md](docs/UI.md)).
-- **Asks before it changes anything** — a card shows the file's new content or the exact command, and nothing happens without a yes. Every question and answer is logged on this computer.
+- **Asks before it changes anything** — a card shows the file's new content or the exact command, and nothing happens without a yes. Every question and answer is logged on this computer, unless the window was started with `--no-history`.
 - **Projects** — a folder, its chats and your own instructions: ask about `notes.txt` without saying where it is, and commands run in that folder.
 - **Connected programs (MCP)** — programs that lend their tools to other AI apps can lend them to Halcyon too. Every call is shown first and waits for a click ([docs/UI.md](docs/UI.md#connected-programs-mcp)).
 - **Knows its limits** — told exactly which actions are switched off and why, it declines them plainly and offers what it can do; it answers from tool results instead of filling gaps from memory. Measured before and after on 15 requests.
