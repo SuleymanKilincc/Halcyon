@@ -15,7 +15,7 @@ from voice.pipeline import CALL_SECONDS, FOLLOW_UP_SECONDS, State, VoiceEvents, 
 from voice.settings import SAMPLE_RATE
 from voice.stt import Transcript
 from voice.vad import VADEvent
-from voice.wake import HINT, after_call
+from voice.wake import HINT, after_call, listen
 
 
 @pytest.mark.parametrize(("said", "request_"), [
@@ -79,11 +79,11 @@ def loop(monkeypatch):
     made.state = State.LISTENING
 
     def hear(text, seconds=1.0, head=None):
-        def transcribe(audio, hint=None, again=False):
+        def transcribe(audio, language=None, hint=None, again=False):
             made.hints.append(hint)
             made.lengths.append(len(audio) / SAMPLE_RATE)
             short = head is not None and len(audio) < seconds * SAMPLE_RATE
-            return Transcript(head if short else text, "tr", 1.0, 0, 0)
+            return Transcript(head if short else text, language or "tr", 1.0, 0, 0)
         made.transcriber = SimpleNamespace(transcribe=transcribe)
         mic = SimpleNamespace(drain=lambda: None)
         made._hear(("start",), mic)
@@ -114,7 +114,7 @@ def test_a_call_is_answered_without_the_call_in_it(loop):
     loop.hear("Hey Halcyon, saat kaç?")
     assert users(loop) == ["saat kaç?"] and ("prewarm",) in loop.seen and loop.said == ["ok."]
     loop.hear("peki yarın?")
-    assert loop.hints == [HINT, None]                 # told to expect the call only while asleep
+    assert loop.hints == [HINT, HINT, None]           # told to expect the call only while asleep
 
 
 def test_in_an_english_window_the_usual_words_are_expected(loop):
@@ -145,10 +145,58 @@ def test_a_bare_call_is_answered_and_waits_for_the_request(loop):
 def test_only_the_beginning_of_long_speech_is_transcribed_unless_it_is_a_call(loop):
     loop.wake_word = True
     loop.hear("uzun bir televizyon konuşması", seconds=20, head="uzun bir")
-    assert loop.lengths == [CALL_SECONDS]
+    assert loop.lengths == [CALL_SECONDS]             # and written down once: the name is not in it
     loop.lengths.clear()
     loop.hear("Hey Halcyon, bana uzun bir hikaye anlat", seconds=6, head="Hey Halcyon, bana")
-    assert loop.lengths == [CALL_SECONDS, 6.0] and users(loop) == ["bana uzun bir hikaye anlat"]
+    assert loop.lengths == [CALL_SECONDS] * 2 + [6.0] * 2 and users(loop) == ["bana uzun bir hikaye anlat"]
+
+
+def whisper(turkish, english, surer=0.0):
+    """Writes the audio down as told; `surer`: how much more certain the English is."""
+    def transcribe(audio, language=None, hint=None, again=False):
+        asked.append(language)
+        return Transcript(english if language == "en" else turkish, language or "en", 1.0, 0, 0,
+                          confidence=surer if language == "en" else 0.0)
+    asked = []
+    return SimpleNamespace(transcribe=transcribe, asked=asked)
+
+
+@pytest.mark.parametrize(("turkish", "english", "surer", "request_", "language"), [
+    # What Whisper small wrote for a real voice (docs/VOICE.md).
+    ("Hey Halcyon, bugün hava nasıl?", "Hey Halcyon, would you like to have a look?", -0.3, "bugün hava nasıl?", "tr"),
+    ("Hey Halcyon, saat kaç?", "Hey Halcyon, so how'd it go?", 0.05, "saat kaç?", "tr"),
+    ("Hey Halcyon, ne bu İstanbul'un population?", "Hey Halcyon, what is the population?", 0.6, "what is the population?", "en"),
+    ("Hey Halcyon, benim projeyi", "Show me the errors in my project", 0.6, "Show me the errors in my project", "en"),
+    # The large model writes English as English, whatever it is told.
+    ("Hey Halcyon, how many pictures are there?", "Hey Halcyon, how many pictures?", 0.0, "how many pictures are there?", "en"),
+    ("Halcyon.", "Hey Halcyon.", 0.0, "", "tr"),            # the greeting was heard in one of them only
+    ("Hey Halcyon.", "See you", 0.6, "", "tr"),             # a bare call over music
+    ("Hey Halcyon, the tea is ready", "Hey Allison, the tea is ready!", 0.6, None, "en"),      # somebody else
+    ("Halcyon diye bir program", "A program named Halcyon", 0.6, None, "tr"),
+])
+def test_in_a_turkish_window_the_surer_text_is_the_request(turkish, english, surer, request_, language):
+    heard, request = listen(whisper(turkish, english, surer), None, "tr")
+    assert request == request_
+    assert heard.language == (language if request else heard.language)
+
+
+def test_speech_without_the_name_is_written_down_once():
+    once = whisper("akşama ne yesek", "Hey Halcyon")
+    assert listen(once, None, "tr")[1] is None and once.asked == ["tr"]
+    english = whisper("Hey Halcyon, stop", "")
+    assert listen(english, None, "en")[1] == "stop" and english.asked == [None]
+
+
+def test_awake_a_call_taken_for_english_is_written_down_again(loop):
+    loop.wake_word, loop.called_in = True, "tr"
+    loop._stay_awake()
+    ears = whisper("Hey Halcyon, saat kaç?", "Hey Halcyon, so how'd it go?")
+
+    def first_guess(audio, language=None, **options):
+        return ears.transcribe(audio, language or "en")
+    loop.transcriber = SimpleNamespace(transcribe=first_guess)
+    loop._handle_turn(np.zeros(SAMPLE_RATE, dtype=np.float32), SimpleNamespace(drain=lambda: None))
+    assert users(loop) == ["saat kaç?"] and ears.asked == ["en", "tr", "en"]
 
 
 def test_the_setting_reaches_the_microphone_and_never_opens_it():

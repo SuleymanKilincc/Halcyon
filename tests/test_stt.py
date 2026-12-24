@@ -23,6 +23,8 @@ AUDIO = np.zeros(SAMPLE_RATE, dtype=np.float32)  # one second; long enough to be
 @dataclass
 class Segment:
     text: str
+    avg_logprob: float = -0.5
+    tokens: tuple = (1, 2)
 
 
 @dataclass
@@ -238,3 +240,14 @@ def test_setup_installs_faster_whisper_without_pyav_but_with_what_it_uses():
     usual, alone = names("requirements.txt"), names("requirements-no-deps.txt")
     assert alone == {"faster-whisper"} and "faster-whisper" not in usual and "av" not in usual
     assert {"ctranslate2", "huggingface-hub", "tokenizers", "onnxruntime", "tqdm"} <= usual
+
+
+def test_the_confidence_is_the_mean_over_the_words_of_all_segments():
+    class Whisper:
+        def transcribe(self, audio, **options):
+            return iter([Segment("Hey Halcyon,", -0.2, (1, 2, 3)), Segment("saat kaç?", -1.0, (4,))]), Info("tr", 1.0)
+
+    assert transcriber_with(Whisper()).transcribe(AUDIO, language="tr").confidence == pytest.approx(-0.4)
+    fake = FakeWhisper({"tr": ("", Info("tr", 1.0))})
+    fake.transcribe = lambda audio, **options: (iter([]), Info("tr", 1.0))
+    assert transcriber_with(fake).transcribe(AUDIO, language="tr").confidence == 0.0

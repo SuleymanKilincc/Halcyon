@@ -11,6 +11,7 @@ import pytest
 from bench import record_voice as rv
 from bench.wake_eval import calls_in
 from voice.settings import SAMPLE_RATE, VAD_FRAME_SAMPLES
+from voice.stt import Transcript
 from voice.vad import VADEvent
 
 PER_SECOND = SAMPLE_RATE / VAD_FRAME_SAMPLES
@@ -126,15 +127,15 @@ def test_a_recording_goes_through_what_the_voice_loop_does():
         def __init__(self, *texts):
             self.texts, self.lengths = list(texts), []
 
-        def transcribe(self, audio, hint, again):
+        def transcribe(self, audio, language, hint):
             self.lengths.append(len(audio) / SAMPLE_RATE)
-            return SimpleNamespace(text=self.texts.pop(0))
+            return Transcript(self.texts.pop(0), language, 1.0, 0, 0)
 
     signal = np.concatenate(frames(*[9000] * 200, 0, 9000, 0))
-    whisper = Whisper("Otobüs geldi.", "Hey Halsiyon")
-    called, written, _ = calls_in(signal, Detector(), whisper)
-    assert called and written == ["Otobüs geldi.", "Hey Halsiyon"]
+    whisper = Whisper("Otobüs geldi.", "Hey Halsiyon, saat kaç?", "Hey Halsiyon, so catch")
+    request, written, _ = calls_in(signal, Detector(), whisper)
+    assert request == "saat kaç?" and written == ["Otobüs geldi.", "Hey Halsiyon, saat kaç?"]
     assert whisper.lengths[0] == 3.0                              # only the beginning of a long one
-    assert calls_in(np.concatenate(SILENT), Detector(), Whisper())[:2] == (False, [])
+    assert calls_in(np.concatenate(SILENT), Detector(), Whisper())[:2] == (None, [])
     # Music that never pauses: what was said is still looked at.
-    assert calls_in(np.concatenate(frames(*[9000] * 50)), Detector(), Whisper("Hey Halcyon"))[0]
+    assert calls_in(np.concatenate(frames(*[9000] * 50)), Detector(), Whisper("Hey Halcyon", "Hey Halcyon"))[0] == ""

@@ -295,7 +295,29 @@ Three runs per model gave the same counts. The missed call was a bare "Hey Halcy
 
 It is few recordings of one voice. Between the words this microphone's signal is almost perfectly silent (below -83 dB without music), and from far away it is hardly quieter than close, so the laptop seems to clean up and level the sound itself. Another microphone may do worse.
 
-**The call is heard better than the request after it.** "Hey Halcyon, saat kaç?" came out of small as "Hey Halcyon, so how'd it go?": the English-sounding call makes Whisper take the sentence for English. Large-v3-turbo wrote 12 of the 17 requests exactly, small 3. Telling Whisper that the sentence is Turkish raised the average likeness to the right request from 0.63 to 0.79 with small (large-v3-turbo: 0.96 to 0.98, in 0.27 s in place of 0.48 s). That is not in the voice loop yet: what it does to an English request in a Turkish window has to be measured first.
+**The request after the call was the weaker part.** "Hey Halcyon, saat kaç?" came out of small as "Hey Halcyon, so how'd it go?": the English-sounding call makes Whisper take the sentence for English. So in a Turkish window it is now told that the sentence is Turkish (`listen` in `voice/wake.py`). Only when the name is in the text is the audio written down a second time, as English, and that is taken when Whisper is clearly surer of it (0.1 in mean log-probability), so an English request still works. The table above is from before this change. The same recordings, before and after:
+
+| | small, before | small | large-v3-turbo, before | large-v3-turbo |
+|---|---|---|---|---|
+| Calls heard | 20 / 20 | 20 / 20 | 19 / 20 | 20 / 20 |
+| Woken by something else | 0 / 9 | 0 / 9 | 0 / 9 | 0 / 9 |
+| Requests written exactly | 3 / 17 | 4 / 17 | 12 / 17 | 12 / 17 |
+| Likeness to the right request | 0.63 | 0.79 | 0.96 | 0.98 |
+| Whisper's work in the minute of talk | 2.5 s | 1.8 s | 5.0 s | 3.0 s |
+
+The rule was chosen on these recordings, so they flatter it. Synthetic voices in a Turkish window, old and new on the same clips (clean, far and noisy together):
+
+| | small, before | small | large-v3-turbo, before | large-v3-turbo |
+|---|---|---|---|---|
+| Turkish calls heard | 56 / 72 | 56 / 72 | 63 / 72 | 63 / 72 |
+| English calls heard | 32 / 36 | 34 / 36 | 29 / 36 | 35 / 36 |
+| Likeness, English requests | 0.83 | 0.90 | 0.74 | 0.94 |
+| Woken by ordinary speech | 0 / 96 | 0 / 96 | 0 / 96 | 0 / 96 |
+| Woken by another name | 1 / 48 | 2 / 48 | 8 / 48 | 11 / 48 |
+
+Turkish requests in synthetic voices did not change. A call now takes longer to write down with small, because of the second look; other speech takes less, because it is never written down twice.
+
+**What is left.** Small still gets a short request from across the room wrong: none of the six "saat kaç?" came out right, and three were still taken for English. Large-v3-turbo wrote "Salat kaç?" for three of them. Giving Whisper "Hey Halcyon, saat kaç?" as the hint made all six right, but that is telling it the answer, and it made small wake to "Hey Hakan". A wider search (`--beam 5`) helped small a little and large-v3-turbo not at all.
 
 **Not measured yet:** more voices and microphones, and what transcribing a talkative room costs in heat and battery.
 
