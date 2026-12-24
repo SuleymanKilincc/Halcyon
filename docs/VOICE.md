@@ -279,7 +279,25 @@ python -m bench.wake_eval --recordings --model small --model large-v3-turbo
 
 This finds the speech in each recording the way the voice loop does, so a call that is never noticed counts as missed, and it says how long Whisper worked during the minute of talk.
 
-**Not measured yet:** a real voice, and what transcribing a talkative room costs in heat and battery.
+Measured on 24 December 2026 with one person's voice (Turkish, one laptop and its own microphone, the RTX 4060):
+
+| | Whisper small | Whisper large-v3-turbo |
+|---|---|---|
+| Calls heard, close | 8 / 8 | 8 / 8 |
+| Calls heard, 2-3 metres away | 6 / 6 | 6 / 6 |
+| Calls heard, music playing | 6 / 6 | 5 / 6 |
+| Not woken by other sentences, three of them calls to Hakan, Halime and Hilal | 8 / 8 | 8 / 8 |
+| Woken during a minute of ordinary talk | no | no |
+| One look | 0.27 s | 0.50 s |
+| Whisper's work in that minute (10 looks) | 2.5 s | 5.0 s |
+
+Three runs per model gave the same counts. The missed call was a bare "Hey Halcyon" over music, written as "See you". With the usual words in place of the hint, small heard 14 of the 20 calls and large-v3-turbo 18.
+
+It is few recordings of one voice. Between the words this microphone's signal is almost perfectly silent (below -83 dB without music), and from far away it is hardly quieter than close, so the laptop seems to clean up and level the sound itself. Another microphone may do worse.
+
+**The call is heard better than the request after it.** "Hey Halcyon, saat kaç?" came out of small as "Hey Halcyon, so how'd it go?": the English-sounding call makes Whisper take the sentence for English. Large-v3-turbo wrote 12 of the 17 requests exactly, small 3. Telling Whisper that the sentence is Turkish raised the average likeness to the right request from 0.63 to 0.79 with small (large-v3-turbo: 0.96 to 0.98, in 0.27 s in place of 0.48 s). That is not in the voice loop yet: what it does to an English request in a Turkish window has to be measured first.
+
+**Not measured yet:** more voices and microphones, and what transcribing a talkative room costs in heat and battery.
 
 ## Choosing models for the GPU
 
