@@ -20,7 +20,7 @@ import threading
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parent / "web"
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 ICON = Path(__file__).resolve().parent / "halcyon.ico"
 # The taskbar groups windows by this name. Without one of its own the window is python.exe's,
 # and Windows shows Python's icon on the taskbar instead of Halcyon's.

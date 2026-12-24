@@ -1,0 +1,44 @@
+# Once a week: which new models on Ollama could run on an 8 GB card (bench/new_models.py)? When there
+# are some, it opens an issue with a checklist, and GitHub tells the owner. It downloads no model.
+name: new models
+
+on:
+  schedule:
+    - cron: "0 7 * * 1"        # Mondays, 07:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write            # to open the issue, in this job only
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"
+
+      # Standard library only. It fails when the page it reads has changed, so silence means nothing new.
+      # A model already in an earlier issue, open or closed, is not named again.
+      - name: Look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue list --state all --limit 500 --search '"New models to try" in:title' --json body --jq '.[].body' > reported.md
+          python -m bench.new_models --days 8 --markdown --reported reported.md > found.md
+
+      - name: Open an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -s found.md ]; then
+            printf '\nMeasure one with `python -m bench.task_eval` and `python -m bench.code_eval` before choosing it (docs/MODEL_SELECTION.md).\n' >> found.md
+            gh issue create --title "New models to try, $(date +%F)" --body-file found.md
+          fi
