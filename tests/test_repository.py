@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BINARY = {".pdf", ".docx", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".wav", ".mp3", ".onnx", ".db", ".zip"}
+BINARY = {".pdf", ".docx", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".wav", ".mp3", ".onnx", ".db", ".zip"}
 # Tab, line feed and carriage return are text; every other C0 control character is a mistake.
 CONTROL = {c for c in range(32) if c not in (9, 10, 13)}
 
