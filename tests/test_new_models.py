@@ -65,3 +65,32 @@ def test_a_changed_page_fails_instead_of_reporting_nothing_new():
         search({"?sort=newest": "<html>new design</html>"})
     with pytest.raises(nm.PageChanged):
         search({"?sort=newest": card("m", "Dec 20, 2026", "tools"), "/m/tags": "<html>new design</html>"})
+
+
+def test_neighbours_on_a_page_do_not_lend_each_other_anything():
+    page = card("mute", "Dec 23, 2026", "vision") + card("good", "Dec 20, 2026", "tools")
+    assert [m.can for m in nm.read_library(page)] == [("vision",), ("tools",)]
+    builds = '<a href="/library/m:cloud">m:cloud</a><p>-</p>' + tags("m", ("9b", "6.6GB"))
+    assert nm.read_builds("m", builds) == [nm.Build("9b", 6.6)]
+
+
+@pytest.mark.parametrize("tag", ["30b", "latest"])
+def test_experts_named_only_in_the_description_are_kept(tag):
+    pages = {"?sort=newest": card("bolt", "Dec 20, 2026", "tools", about="An open mixture-of-experts model.")
+             + card("dense", "Dec 20, 2026", "tools"),
+             "/bolt/tags": tags("bolt", (tag, "19GB")), "/dense/tags": tags("dense", (tag, "19GB"))}
+    assert [m.name for m, _ in search(pages)] == ["bolt"]
+
+
+def test_labels_that_are_no_longer_recognised_fail():
+    page = card("m", "Dec 20, 2026", "tools").replace("text-indigo-600", "text-sky-600")
+    with pytest.raises(nm.PageChanged):
+        search({"?sort=newest": page})
+
+
+def test_a_model_is_reported_once():
+    pages = {"?sort=newest": card("good", "Dec 20, 2026", "tools") + card("good-2", "Dec 20, 2026", "tools"),
+             "/good/tags": tags("good", ("9b", "6.6GB")), "/good-2/tags": tags("good-2", ("9b", "6.6GB"))}
+    first = nm.report([f for f in search(pages) if f[0].name == "good"], markdown=True)
+    again = nm.find(8, NOW, lambda url: pages[url.removeprefix(nm.LIBRARY)], reported=first)
+    assert [m.name for m, _ in again] == ["good-2"]

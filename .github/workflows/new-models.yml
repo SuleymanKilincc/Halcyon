@@ -26,8 +26,13 @@ jobs:
           python-version: "3.10"
 
       # Standard library only. It fails when the page it reads has changed, so silence means nothing new.
+      # A model already in an earlier issue, open or closed, is not named again.
       - name: Look
-        run: python -m bench.new_models --days 8 --markdown > found.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue list --state all --limit 500 --search '"New models to try" in:title' --json body --jq '.[].body' > reported.md
+          python -m bench.new_models --days 8 --markdown --reported reported.md > found.md
 
       - name: Open an issue
         env:
