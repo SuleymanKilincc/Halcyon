@@ -187,6 +187,24 @@ def test_speech_without_the_name_is_written_down_once():
     assert listen(english, None, "en")[1] == "stop" and english.asked == [None]
 
 
+def test_a_forced_language_is_never_changed():
+    ears = whisper("Hey Halcyon, benim projeyi", "Hey Halcyon, show me my project", surer=0.6)
+    heard, request = listen(ears, None, "tr", forced=True)
+    assert (heard.language, request, ears.asked) == ("tr", "benim projeyi", ["tr"])
+
+
+def test_awake_a_second_look_never_loses_the_request(loop):
+    loop.wake_word, loop.called_in = True, "tr"
+    loop._stay_awake()
+
+    def transcribe(audio, language=None, **options):
+        text = "Hey Halcyon, stop the music" if language is None else "Hey Halcyon"
+        return Transcript(text, language or "en", 1.0, 0, 0)
+    loop.transcriber = SimpleNamespace(transcribe=transcribe)
+    loop._handle_turn(np.zeros(SAMPLE_RATE, dtype=np.float32), SimpleNamespace(drain=lambda: None))
+    assert users(loop) == ["stop the music"]
+
+
 def test_awake_a_call_taken_for_english_is_written_down_again(loop):
     loop.wake_word, loop.called_in = True, "tr"
     loop._stay_awake()

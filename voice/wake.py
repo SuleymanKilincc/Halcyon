@@ -68,21 +68,22 @@ def names_it(text: str) -> bool:
     return any(_is_name(word) for word in words) or any(_is_name(a + b) for a, b in zip(words, words[1:]))
 
 
-def listen(transcriber, audio, window: str):  # noqa: ANN001, ANN201
+def listen(transcriber, audio, window: str, forced: bool = False):  # noqa: ANN001, ANN201
     """
     Write `audio` down, expecting that it may begin with the call. Returns the transcript and what
     was asked after the call ("" when nothing was), or None in its place when Halcyon was not called.
 
     "Hey Halcyon" sounds English, so Whisper, left to guess, took "Hey Halcyon, saat kaç?" for
     English and wrote "so how'd it go?". In a Turkish `window` it is told the language instead. Only
-    when the name is there is the audio written down as English too, for an English request.
+    when the name is there is the audio written down as English too, for an English request, and not
+    when the user `forced` the language (HALCYON_STT_LANGUAGE).
     """
     if window != "tr":
         heard = transcriber.transcribe(audio, again=True)
         return heard, after_call(heard.text)
     heard = transcriber.transcribe(audio, language="tr", hint=HINT)
-    if not names_it(heard.text):
-        return heard, None
+    if forced or not names_it(heard.text):
+        return heard, after_call(heard.text)
     request, english = after_call(heard.text), transcriber.transcribe(audio, language="en", hint=HINT)
     asked = after_call(english.text)
     if request is None and asked is None:

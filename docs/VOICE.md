@@ -295,7 +295,7 @@ Three runs per model gave the same counts. The missed call was a bare "Hey Halcy
 
 It is few recordings of one voice. Between the words this microphone's signal is almost perfectly silent (below -83 dB without music), and from far away it is hardly quieter than close, so the laptop seems to clean up and level the sound itself. Another microphone may do worse.
 
-**The request after the call was the weaker part.** "Hey Halcyon, saat kaç?" came out of small as "Hey Halcyon, so how'd it go?": the English-sounding call makes Whisper take the sentence for English. So in a Turkish window it is now told that the sentence is Turkish (`listen` in `voice/wake.py`). Only when the name is in the text is the audio written down a second time, as English, and that is taken when Whisper is clearly surer of it (0.1 in mean log-probability), so an English request still works. The table above is from before this change. The same recordings, before and after:
+**The request after the call was the weaker part.** "Hey Halcyon, saat kaç?" came out of small as "Hey Halcyon, so how'd it go?": the English-sounding call makes Whisper take the sentence for English. So in a Turkish window it is now told that the sentence is Turkish (`listen` in `voice/wake.py`). Only when the name is in the text is the audio written down a second time, as English, and that is taken when Whisper is clearly surer of it (0.1 in mean log-probability), so an English request still works. With `HALCYON_STT_LANGUAGE` set, only that language is used. The table above is from before this change. The same recordings, before and after:
 
 | | small, before | small | large-v3-turbo, before | large-v3-turbo |
 |---|---|---|---|---|
@@ -315,7 +315,7 @@ The rule was chosen on these recordings, so they flatter it. Synthetic voices in
 | Woken by ordinary speech | 0 / 96 | 0 / 96 | 0 / 96 | 0 / 96 |
 | Woken by another name | 1 / 48 | 2 / 48 | 8 / 48 | 11 / 48 |
 
-Turkish requests in synthetic voices did not change. A call now takes longer to write down with small, because of the second look; other speech takes less, because it is never written down twice.
+Only the first 3 seconds of each synthetic sentence were written down in this run, so the end of a long request counts as wrong in both columns; `bench.wake_eval` has written down all of it since. Turkish requests in synthetic voices did not change. A call now takes longer to write down with small, because of the second look; other speech takes less, because it is never written down twice.
 
 **What is left.** Small still gets a short request from across the room wrong: none of the six "saat kaç?" came out right, and three were still taken for English. Large-v3-turbo wrote "Salat kaç?" for three of them. Giving Whisper "Hey Halcyon, saat kaç?" as the hint made all six right, but that is telling it the answer, and it made small wake to "Hey Hakan". A wider search (`--beam 5`) helped small a little and large-v3-turbo not at all.
 

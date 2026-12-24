@@ -201,6 +201,9 @@ class VoiceLoop:
         """The language a call is expected in."""
         return self.settings.stt.language or self.called_in or self._language
 
+    def _listen(self, audio: np.ndarray) -> tuple[Transcript, str | None]:
+        return listen(self.transcriber, audio, self._window(), forced=bool(self.settings.stt.language))
+
     def _stay_awake(self) -> None:
         self._awake_until = time.monotonic() + FOLLOW_UP_SECONDS
 
@@ -235,12 +238,12 @@ class VoiceLoop:
 
         head = audio[:int(CALL_SECONDS * SAMPLE_RATE)]
         try:
-            heard, request = listen(self.transcriber, head, self._window())
+            heard, request = self._listen(head)
             if request is None:
                 return
             self.events.emit("on_speech_start")       # the model can wake while the rest is written down
             if len(audio) > len(head):
-                heard, again = listen(self.transcriber, audio, self._window())
+                heard, again = self._listen(audio)
                 request = heard.text if again is None else again
         except Exception as exc:  # noqa: BLE001
             self.events.emit("on_error", exc)
@@ -288,11 +291,11 @@ class VoiceLoop:
             if request and transcript.language != "tr" and self._window() == "tr":
                 # The call made Whisper take the sentence for English (voice/wake.py).
                 try:
-                    again, asked = listen(self.transcriber, audio, "tr")
+                    again, asked = self._listen(audio)
                 except Exception as exc:  # noqa: BLE001
                     self.events.emit("on_error", exc)
                     return
-                if asked is not None:
+                if asked:                          # a bare call here would lose what was asked
                     transcript, request = again, asked
             if request == "":
                 self.say(CALLED.get(self.called_in or self._language, CALLED["en"]))

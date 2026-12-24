@@ -89,13 +89,24 @@ def likeness(asked: str, wanted: str) -> float:
     return SequenceMatcher(None, plain(wanted), plain(asked)).ratio()
 
 
+def hear(transcriber, audio, window: str):  # noqa: ANN001, ANN201
+    """What the voice loop does with one utterance while it sleeps: the beginning, then all of a call."""
+    from voice.pipeline import CALL_SECONDS
+
+    head = audio[:int(CALL_SECONDS * SAMPLE_RATE)]
+    heard, request = listen(transcriber, head, window)
+    if request is not None and len(audio) > len(head):
+        heard, again = listen(transcriber, audio, window)
+        request = heard.text if again is None else again
+    return heard, request
+
+
 def calls_in(signal, detector, transcriber, window: str = "tr") -> tuple[str | None, list[str], float]:  # noqa: ANN001
     """
     One microphone recording, through what the voice loop does while it sleeps: the detector finds
     each utterance and its first seconds are written down. Returns what was asked after the call
     (None when no call was found), what was written, and the seconds spent writing.
     """
-    from voice.pipeline import CALL_SECONDS
     from voice.settings import VAD_FRAME_SAMPLES
 
     # Speech the recording ends in the middle of (music that never pauses) is looked at too: the voice
@@ -108,17 +119,14 @@ def calls_in(signal, detector, transcriber, window: str = "tr") -> tuple[str | N
         if utterance is None:
             continue
         began = time.perf_counter()
-        heard, asked = listen(transcriber, utterance.audio[:int(CALL_SECONDS * SAMPLE_RATE)], window)
-        if asked and len(utterance.audio) > CALL_SECONDS * SAMPLE_RATE:
-            heard, whole = listen(transcriber, utterance.audio, window)
-            asked = heard.text if whole is None else whole
+        heard, asked = hear(transcriber, utterance.audio, window)
         spent += time.perf_counter() - began
         written.append(heard.text)
         request = asked if request is None else request
     return request, written, spent
 
 
-def own_voice(folder, models: list[str], beam: int) -> int:  # noqa: ANN001
+def own_voice(folder, models: list[str], beam: int, window: str = "tr") -> int:  # noqa: ANN001
     from bench.record_voice import load, read_wav
     from voice.vad import SpeechDetector
 
@@ -134,7 +142,7 @@ def own_voice(folder, models: list[str], beam: int) -> int:  # noqa: ANN001
         right, total, looks, spent, length, like = {}, {}, {}, {}, {}, {}
         for take in takes:
             signal = read_wav(folder / take.file)
-            request, written, seconds = calls_in(signal, detector, transcriber)
+            request, written, seconds = calls_in(signal, detector, transcriber, window)
             called, wanted = request is not None, after_call(take.said)
             if take.called and wanted:
                 like.setdefault(take.part, []).append(likeness(request or "", wanted))
@@ -172,7 +180,7 @@ def main() -> int:
     options = parser.parse_args()
     models, beam = options.model or ["small"], options.beam
     if options.recordings:
-        return own_voice(options.recordings, models, options.beam)
+        return own_voice(options.recordings, models, beam, options.window or "tr")
     synth = Synthesizer()
     clips = []
     for group, sentences in GROUPS:
@@ -182,7 +190,7 @@ def main() -> int:
                 audio = speech_clip(synth, said, language)
                 for condition, change in CONDITIONS.items():
                     heard = change(audio, rng_for("wake", text, condition))
-                    clips.append((f"{group}, {language}", condition, said, heard[:int(CALL_SECONDS * SAMPLE_RATE)]))
+                    clips.append((f"{group}, {language}", condition, said, heard))
     lines = []
     for model in models:
         os.environ["HALCYON_STT_MODEL"] = model      # used as named, also without a graphics card
@@ -193,10 +201,10 @@ def main() -> int:
             called = group.startswith("called")
             started = time.perf_counter()
             if options.old_hint:
-                heard = transcriber.transcribe(audio).text
+                heard = transcriber.transcribe(audio[:int(CALL_SECONDS * SAMPLE_RATE)]).text
                 request = after_call(heard)
             else:                                        # as voice/pipeline.py does
-                heard, request = listen(transcriber, audio, options.window or group[-2:])
+                heard, request = hear(transcriber, audio, options.window or group[-2:])
                 heard = heard.text
             spent += time.perf_counter() - started
             ok = (request is not None) is called

@@ -139,3 +139,31 @@ def test_a_recording_goes_through_what_the_voice_loop_does():
     assert calls_in(np.concatenate(SILENT), Detector(), Whisper())[:2] == (None, [])
     # Music that never pauses: what was said is still looked at.
     assert calls_in(np.concatenate(frames(*[9000] * 50)), Detector(), Whisper("Hey Halcyon", "Hey Halcyon"))[0] == ""
+
+
+def test_a_request_that_comes_after_the_first_seconds_is_written_down_too():
+    asked = []
+
+    class Whisper:
+        def transcribe(self, audio, language=None, hint=None, again=False):
+            asked.append(language)
+            text = "Hey Halcyon" if len(audio) <= 3 * SAMPLE_RATE else "Hey Halcyon, saat kaç?"
+            return Transcript(text, language or "en", 1.0, 0, 0)
+
+    signal = np.concatenate(frames(*[9000] * 200))
+    assert calls_in(signal, Detector(), Whisper())[0] == "saat kaç?" and asked == ["tr", "en"] * 2
+    asked.clear()
+    assert calls_in(signal, Detector(), Whisper(), "en")[0] == "saat kaç?" and asked == [None] * 2
+
+
+@pytest.mark.parametrize(("works", "code"), [(True, 0), (False, 1)])
+def test_trying_the_microphone_says_whether_it_works(monkeypatch, works, code):
+    import contextlib
+    import sys
+
+    monkeypatch.setitem(sys.modules, "voice.audio", SimpleNamespace(MicStream=lambda device: contextlib.nullcontext()))
+    monkeypatch.setattr("voice.vad.SpeechDetector", lambda: None)
+    monkeypatch.setattr(rv, "check", lambda mic: works)
+    monkeypatch.setattr(sys, "argv", ["record_voice", "--check"])
+    monkeypatch.setattr(sys, "stdout", SimpleNamespace(reconfigure=lambda **k: None, write=lambda t: None, flush=lambda: None))
+    assert rv.main() == code

@@ -251,8 +251,10 @@ def main() -> int:
     detector = SpeechDetector()
     try:
         with MicStream(device=device) as mic:
-            if not check(mic) or args.check:
-                return 0 if args.check else 1
+            if not check(mic):
+                return 1
+            if args.check:
+                return 0
             if args.again:
                 save_without(args.folder, args.again)
             takes = run(args.folder, PARTS, mic, detector)
