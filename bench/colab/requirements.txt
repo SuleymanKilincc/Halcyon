@@ -1,0 +1,10 @@
+# What the measurements need on Colab, in an environment of their own: Colab's own numpy is newer
+# than Halcyon's. No torch, Whisper or Piper, since nothing here listens or speaks.
+-r ../../requirements-test.txt
+langchain>=1.3.0
+langgraph>=1.2.0
+requests>=2.31.0
+beautifulsoup4>=4.12.0
+lxml>=4.9.0
+psutil>=7.0.0
+python-dotenv>=1.0.0
