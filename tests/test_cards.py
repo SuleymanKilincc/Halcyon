@@ -29,6 +29,18 @@ def test_the_real_exams_still_print_what_is_read_here():
     assert cards.score("turkish", report([row, {**row, "how": "spoken", "faults": ["long"]}])) == [1, 2]
 
 
+def test_a_figure_far_below_the_files_is_taken_from_the_card_instead(monkeypatch):
+    import bench.vram as vram
+
+    used = iter([1000, 19000, 1000, 19100, 1000, 9000])          # MiB before and after each load
+    monkeypatch.setattr(cards, "_get", lambda _: {"models": [{"name": "moe:26b", "size": 17 * 2**30}]})
+    monkeypatch.setattr(vram, "unload_all", lambda: None)
+    monkeypatch.setattr(vram, "settle", lambda *_: next(used))
+    monkeypatch.setattr(vram, "ollama_footprint", lambda *_: (1.09, 1.09))
+    # The third load lands only partly on the card, so it gives no figure.
+    assert cards.measure_memory("moe:26b") == {"8192": 16.93, "16384": 17.03}
+
+
 def test_a_part_that_failed_is_run_again_and_a_finished_one_is_not(tmp_path, monkeypatch):
     ran, removed = [], []
 

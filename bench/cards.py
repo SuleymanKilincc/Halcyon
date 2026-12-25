@@ -31,7 +31,7 @@ import urllib.request
 from pathlib import Path
 
 from core.textonly import NotInspectable, text_name, text_only_modelfile
-from core.vram import DEFAULT_RESERVED_GIB, HEADROOM_GIB, WHISPER_GIB
+from core.vram import DEFAULT_RESERVED_GIB, HEADROOM_GIB, RUNNER_DEFAULT_GIB, WHISPER_GIB
 
 OLLAMA = "http://127.0.0.1:11434"
 CARDS_GB = (8, 10, 12, 16, 24, 32)
@@ -123,13 +123,33 @@ def without_vision(model: str, folder: Path) -> str:
     return text_name(model)
 
 
-def measure_memory(model: str) -> dict[str, float]:
-    from bench.vram import ollama_footprint, unload_all
+def believable(needed_gib: float, files_gib: float) -> bool:
+    """
+    Could a model with files this large need only this much? For a model that ships with a small draft
+    model beside it (gemma4:26b-a4b, muse-glimmer-1.5, inkling-2-mini, qwen3.5:0.8b), Ollama 0.40
+    gave 1 to 3 GiB for 17 GiB of files: about the draft's share alone.
+    """
+    return needed_gib >= 0.7 * files_gib
 
-    needed = {}
+
+def files_gib(model: str) -> float:
+    return next((entry["size"] / 2**30 for entry in _get("/api/tags").get("models", []) if entry["name"] == model), 0.0)
+
+
+def measure_memory(model: str) -> dict[str, float]:
+    from bench.vram import ollama_footprint, settle, unload_all
+
+    needed, files = {}, files_gib(model)
     for context in CONTEXTS:
         unload_all()
+        before = settle()
         size, on_gpu = ollama_footprint(model, context)
+        if not believable(size, files):
+            # What the card itself lost, less the runner's own part, which Ollama's figures leave out too.
+            size = on_gpu = (settle() - before) / 1024 - RUNNER_DEFAULT_GIB
+            if not believable(size, files):
+                print(f"  {context // 1024}k: not whole on this card", flush=True)
+                break
         print(f"  {context // 1024}k: needs {size:.2f} GiB, {on_gpu:.2f} on the card", flush=True)
         if on_gpu < size - 0.01:
             break                               # not whole on this card: the figure would be of another layout
@@ -149,6 +169,9 @@ def measure(model: str, folder: Path, keep: bool) -> dict:
     had = {entry["name"] for entry in _get("/api/tags").get("models", [])}
     _ollama("pull", model)
     name = without_vision(model, folder)
+
+    if any(not believable(gib, files_gib(name)) for gib in result.get("memory", {}).values()):
+        del result["memory"]                    # saved before believable() existed
 
     def save() -> None:
         record.write_text(json.dumps(result, indent=1), encoding="utf-8")
@@ -170,6 +193,8 @@ def measure(model: str, folder: Path, keep: bool) -> dict:
         found = score(exam, done.stdout) if done.returncode == 0 else None
         print(f"  {exam}: {'/'.join(map(str, found)) if found else 'NO RESULT, see the log'}"
               f" ({time.perf_counter() - started:.0f} s)", flush=True)
+        if not found:
+            print("    " + ((done.stderr or done.stdout).strip().splitlines() or ["it printed nothing"])[-1][:300], flush=True)
         if found:
             result[exam] = found
             if exam == "code":
