@@ -61,6 +61,34 @@ def test_right_answers_the_first_run_failed_are_clean():
     assert faults("Seçim yapmam gerekirse kahve derim.", known["kahve_cay"]) == []
 
 
+def test_the_english_exam_has_fifty_questions_none_shared_with_the_turkish():
+    questions = load("en")
+    assert len(questions) == len({q.id for q in questions}) == 50
+    assert all(q.lang == "en" and q.group and q.most >= 2 for q in questions)
+    assert not {q.id for q in questions} & {q.id for q in load()}      # --rescore finds a question by its id
+
+
+@pytest.mark.parametrize("question", [q for q in load("en") if q.must], ids=lambda q: q.id)
+def test_every_english_fact_can_be_met_and_an_answer_without_it_fails(question):
+    right = "I think the answer is this: " + ", ".join(fact[0] for fact in question.must) + "."
+    assert "fact" not in faults(right, question)
+    assert "fact" in faults("I do not know that right now.", question)
+
+
+@pytest.mark.parametrize("answer, found", [
+    ("I'm glad to hear it. What made it so nice?", []),
+    ("That sounds lovely. Let me know if you need anything.", ["offer"]),
+    ("That sounds lovely for a Friday.", ["date"]),
+    ("Bunu duyduğuma çok sevindim, bugün ne yaptın?", ["language"]),
+])
+def test_an_english_answer_is_judged_as_english(answer, found):
+    assert faults(answer, next(q for q in load("en") if q.id == "good_day")) == found
+
+
+def test_a_translation_into_turkish_may_be_in_turkish():
+    assert faults("Sınavında başarılar.", next(q for q in load("en") if q.id == "to_turkish")) == []
+
+
 def test_a_tool_call_is_a_fault_in_a_chat():
     assert faults("İyiyim, sağ ol.", calls=["search_web"]) == ["tool"]
 

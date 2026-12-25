@@ -55,13 +55,30 @@ def test_a_part_that_failed_is_run_again_and_a_finished_one_is_not(tmp_path, mon
     assert "tasks" not in first and first["code"] == [6, 8]
     second = cards.measure("mine:9b", tmp_path, keep=False)
     assert second["tasks"] == [28, 30]
-    assert ran == ["bench.turkish_eval", "bench.task_eval", "bench.code_eval", "bench.task_eval"]
+    assert ran == ["bench.turkish_eval", "bench.turkish_eval", "bench.task_eval", "bench.code_eval", "bench.task_eval"]
     assert set(removed) == {"mine:9b-text"}          # the model that was there before stays
     cards.measure("mine:9b", tmp_path, keep=False)
-    assert len(ran) == 4
+    assert len(ran) == 5
     assert json.loads((tmp_path / "mine_9b.json").read_text())["speed"] == 20.0
+
+
+def test_a_model_measured_before_the_english_exam_gets_only_that(tmp_path, monkeypatch):
+    old = {"model": "a:9b", "memory": {"8192": 5.1}, "turkish": [1, 2], "tasks": [1, 2], "code": [1, 2], "speed": 1.0}
+    (tmp_path / "a_9b.json").write_text(json.dumps(old))
+    ran = []
+
+    def fake_run(arguments, **_):
+        ran.append(arguments[2:5])
+        return type("Done", (), {"stdout": "40/50 clean\n41/50 clean", "stderr": "", "returncode": 0})
+
+    monkeypatch.setattr(cards.subprocess, "run", fake_run)
+    monkeypatch.setattr(cards, "_get", lambda _: {"models": []})
+    monkeypatch.setattr(cards, "_ollama", lambda *_: "")
+    monkeypatch.setattr(cards, "without_vision", lambda model, _: model)
+    assert cards.measure("a:9b", tmp_path, keep=False) == {**old, "english": [81, 100]}
+    assert ran == [["bench.turkish_eval", "--lang", "en"]]
 
 
 def test_the_table_shows_what_is_missing_as_missing():
     table = cards.report([{"model": "a:9b", "memory": {"8192": 5.1}, "turkish": [165, 200]}])
-    assert "| `a:9b` | 5.1 / - / - | 8 GB | 165/200 | - | - | - |" in table
+    assert "| `a:9b` | 5.1 / - / - | 8 GB | 165/200 | - | - | - | - |" in table

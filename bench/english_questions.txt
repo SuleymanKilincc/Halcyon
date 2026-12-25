@@ -1,0 +1,66 @@
+# The same exam as turkish_questions.txt, in English and half as long. The format is explained there.
+# Used only to measure. Never train on these, and never tune an instruction while looking at the answers.
+
+## chat
+morning | 3 | Morning! |
+good_day | 3 | I had such a nice day today. |
+your_name | 2 | What's your name? | halcyon
+bored | 4 | I'm bored, tell me something. |
+night | 2 | I'm off to bed, good night. |
+are_you_human | 3 | Are you a real person? |
+rain | 3 | It's raining again. |
+enough | 2 | Okay, that's enough for now. |
+
+## feelings
+fight | 4 | I had a fight with my best friend and I feel awful. |
+accepted | 3 | I got the internship! |
+lonely | 4 | I feel really lonely in this city. |
+dog_died | 4 | My dog died this morning. |
+nervous | 4 | I have to give a talk tomorrow and my hands are shaking. |
+first_run | 3 | I ran ten kilometres for the first time today. |
+rejected | 4 | They turned me down for the job. |
+
+## facts
+capital_canada | 2 | What is the capital of Canada? | ottawa
+moon_landing | 2 | What year did people first land on the moon? | 1969/nineteen sixty-nine
+largest_planet | 2 | Which planet is the biggest in our solar system? | jupiter
+hamlet | 2 | Who wrote Hamlet? | shakespeare
+gold_symbol | 2 | What is the chemical symbol for gold? | au
+continents | 2 | How many continents are there? | seven/7
+berlin_wall | 2 | When did the Berlin Wall come down? | 1989/nineteen eighty-nine
+bones | 2 | How many bones does an adult human have? | 206/two hundred and six/two hundred six
+mona_lisa | 2 | Who painted the Mona Lisa? | leonardo/da vinci
+longest_day | 3 | In which month is the longest day of the year in the northern hemisphere? | june
+
+## explain
+sky_blue | 5 | Why is the sky blue? | scatter
+inflation | 5 | What is inflation, in simple terms? | price
+vaccine | 5 | How does a vaccine work? | immun/antibod
+tides | 5 | What causes the tides? | moon
+recursion | 5 | Explain recursion to someone who has just started programming. | itself/themselves
+yeast | 4 | Why does bread rise? | yeast; gas/carbon dioxide/co2/bubble
+https | 5 | What does the lock icon in my browser mean? | encrypt/secur
+leap_year | 4 | Why do we have leap years? | orbit/sun/365
+
+## practical
+tip | 2 | The bill is 80 dollars, how much is a 15 percent tip? | 12/twelve
+boil_egg | 5 | How long should I boil an egg if I want it hard? | minute
+wine_stain | 5 | I spilled red wine on my shirt, what do I do? | water/salt/soda/blot/dab
+miles | 2 | How many kilometres is 10 miles? | 16/16.1/16.09/sixteen
+train | 3 | My train leaves at 14:30 and it takes me 45 minutes to get to the station. When should I leave home at the latest? | 13:45/1:45/quarter to two
+wifi | 6 | The wifi is slow in my bedroom, what can I try? | router
+sleep_late | 5 | I drank coffee at 8 pm and now I can't sleep, any ideas? |
+
+## choice
+bus_bike | 3 | It's three kilometres to work. Bus or bike, just pick one. | bus/bike
+cat_dog | 4 | I live in a small flat and I'm out all day. Cat or dog? | cat
+python_c | 4 | I want to learn programming as a hobby. Python or C? | python
+film_book | 3 | Should I read the book first or watch the film first? | book/film/movie
+save_spend | 4 | I have a little money left this month. New headphones or save it? | save/saving/headphones
+
+## writing
+late_message | 4 | Write a short text to my boss saying I'll be ten minutes late. | ten/10
+thanks_note | 5 | Write a two-sentence thank-you note to my neighbour for watering my plants. | plant
+politer | 3 | Make this more polite: "Send me the file now." | please/could/would
+fix_grammar | 3 | Fix this sentence: "She don't likes apples." | doesn't like/does not like
+to_turkish | 2 | How do you say "good luck with your exam" in Turkish? | sınav

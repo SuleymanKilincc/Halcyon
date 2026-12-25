@@ -11,7 +11,7 @@ runs on a borrowed 24 GB card (bench/colab/larger_cards.ipynb) and measures, for
 * memory: what Ollama needs for it at three context lengths, on a card where it fits whole. That
   figure belongs to the model, so the smallest card it fits is worked out from it, with the same
   allowances as core/vram.py (the large Whisper, the desktop, headroom). No smaller card is imitated;
-* everyday Turkish (bench/turkish_eval.py), technical tasks through the tool loop
+* everyday Turkish and English (bench/turkish_eval.py), technical tasks through the tool loop
   (bench/task_eval.py) and the hard code set (bench/code_eval.py);
 * speed, which belongs to the card it was measured on and says little about another one.
 
@@ -54,6 +54,7 @@ CANDIDATES = (
 
 EXAMS = {
     "turkish": (["bench.turkish_eval", "--how", "both", "--model"], r"(\d+)/(\d+) clean"),
+    "english": (["bench.turkish_eval", "--lang", "en", "--how", "both", "--model"], r"(\d+)/(\d+) clean"),
     "tasks": (["bench.task_eval", "--seeds", "7,8", "--model"], r": (\d+)/(\d+) task runs passed"),
     "code": (["bench.code_eval", "--set", "hard", "--max-tokens", "3000"], r"=> (\d+)/(\d+) passed"),
 }
@@ -77,8 +78,8 @@ def speed(output: str) -> float | None:
 
 
 def report(results: list[dict]) -> str:
-    lines = ["| Model | Memory at 8k / 16k / 32k (GiB) | Smallest card at 8k | Everyday Turkish | Tool tasks | Hard code | Speed here |",
-             "|---|---|---|---|---|---|---|"]
+    lines = ["| Model | Memory at 8k / 16k / 32k (GiB) | Smallest card at 8k | Everyday Turkish | Everyday English | Tool tasks | Hard code | Speed here |",
+             "|---|---|---|---|---|---|---|---|"]
     for result in results:
         memory = result.get("memory", {})
         needed = memory.get(str(CONTEXTS[0]))
@@ -162,8 +163,8 @@ def measure(model: str, folder: Path, keep: bool) -> dict:
             continue
         started = time.perf_counter()
         arguments = [sys.executable, "-m", *command, name]
-        if exam == "turkish":
-            arguments += ["--out", str(record.with_suffix(".turkish.json"))]
+        if exam in ("turkish", "english"):
+            arguments += ["--out", str(record.with_suffix(f".{exam}.json"))]
         done = subprocess.run(arguments, capture_output=True, text=True, encoding="utf-8", errors="replace")
         record.with_suffix(f".{exam}.log").write_text(done.stdout + done.stderr, encoding="utf-8")
         found = score(exam, done.stdout) if done.returncode == 0 else None
@@ -197,7 +198,7 @@ def main() -> int:
             except (RuntimeError, OSError) as exc:      # one model that will not load must not end the night
                 print(f"  {model} left out: {exc}", flush=True)
     results = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(args.out.glob("*.json"))
-               if not path.name.endswith(".turkish.json")]
+               if not path.name.endswith((".turkish.json", ".english.json"))]
     order = {model: i for i, model in enumerate(CANDIDATES)}
     print("\n" + report(sorted(results, key=lambda r: order.get(r["model"], len(order)))))
     return 0
