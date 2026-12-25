@@ -1279,7 +1279,7 @@ class SpeechLLM:
                         # Stopped between two calls: the rest do not run, and the model is told so,
                         # since every call it made expects an answer (found in review).
                         name = (call.get("function", {}) or {}).get("name", "")
-                        self._history.append({"role": "tool", "name": name, "content": STOPPED_NOTE})
+                        self._history.append({"role": "tool", "tool_name": name, "content": STOPPED_NOTE})
                         continue
                     refused = self._guard(call, prompt, web_read, sources)
                     local = "" if refused else fetched_from_disk(call)
@@ -1322,7 +1322,7 @@ class SpeechLLM:
                             outcomes.append((name, target, outcome == "done"))
                             changed = changed or outcome == "done"
                     self.last_tool_calls.append(name)
-                    self._history.append({"role": "tool", "name": name, "content": result})
+                    self._history.append({"role": "tool", "tool_name": name, "content": result})
                     if name in WEB_TOOLS and not local:        # nothing came from the web then
                         sources.add("the web")
                     web_read = bool(sources)

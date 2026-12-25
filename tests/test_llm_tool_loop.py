@@ -134,13 +134,24 @@ def test_a_failing_tool_does_not_crash_the_turn():
     assert "disk on fire" in tool_message["content"]
 
 
+def test_the_name_of_the_tool_reaches_the_model_with_its_result():
+    # The Ollama client drops a field it does not know. It dropped "name", and muse-glimmer-1.5
+    # refuses a tool result without one.
+    from ollama import Message
+
+    llm = make_llm([[tool_call("explode")], [text("Something went wrong, sir.")]], tools=[explode])
+    "".join(llm.stream("blow up"))
+    sent = Message(**next(m for m in llm._history if m["role"] == "tool")).model_dump(exclude_none=True)
+    assert sent["tool_name"] == "explode"
+
+
 def test_history_is_trimmed_and_never_starts_with_a_tool_result():
     llm = make_llm([], tools=[shout])
     llm.history_turns = 2  # keep at most 4 messages
     llm._history = [
         {"role": "user", "content": "1"},
         {"role": "assistant", "content": "", "tool_calls": []},
-        {"role": "tool", "name": "shout", "content": "X"},
+        {"role": "tool", "tool_name": "shout", "content": "X"},
         {"role": "assistant", "content": "a1"},
         {"role": "user", "content": "2"},
         {"role": "assistant", "content": "a2"},
