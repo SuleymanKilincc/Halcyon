@@ -91,6 +91,19 @@ def test_a_model_measured_before_the_english_exam_gets_only_that(tmp_path, monke
     assert ran == [["bench.turkish_eval", "--lang", "en"]]
 
 
+def test_an_exam_with_nothing_right_is_taken_again(tmp_path, monkeypatch):
+    (tmp_path / "a_9b.json").write_text(json.dumps(
+        {"model": "a:9b", "memory": {"8192": 5.1}, "turkish": [1, 2], "english": [1, 2], "tasks": [0, 30], "code": [1, 2]}))
+    done = type("Done", (), {"stdout": "summary: 28/30 task runs passed", "stderr": "", "returncode": 0})
+    monkeypatch.setattr(cards.subprocess, "run", lambda *_, **__: done)
+    monkeypatch.setattr(cards, "_get", lambda _: {"models": []})
+    monkeypatch.setattr(cards, "_ollama", lambda *_: "")
+    monkeypatch.setattr(cards, "without_vision", lambda model, _: model)
+    result = cards.measure("a:9b", tmp_path, keep=False)
+    # A model with every part on record is skipped without a look, so this one must not be.
+    assert result["tasks"] == [28, 30]
+
+
 def test_the_table_shows_what_is_missing_as_missing():
     table = cards.report([{"model": "a:9b", "memory": {"8192": 5.1}, "turkish": [165, 200]}])
     assert "| `a:9b` | 5.1 / - / - | 8 GB | 165/200 | - | - | - | - |" in table

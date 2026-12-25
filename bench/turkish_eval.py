@@ -171,13 +171,17 @@ def run(model: str | None, spoken: bool, questions: list[Question], seed: int) -
         llm.reset()
         calls.clear()
         started = time.perf_counter()
+        error = ""
         try:
             answer = "".join(str(piece) for piece in llm.stream(question.text, language=question.lang)).strip()
         except Exception as exc:  # noqa: BLE001
             # A server that stopped is not a model that failed: no score at all is better than a wrong one.
-            raise SystemExit(f"{llm.model} stopped answering at '{question.id}': {exc}") from exc
+            # A tool call the server cannot read is the model's own doing, and counts as no answer.
+            if "error parsing tool call" not in str(exc):
+                raise SystemExit(f"{llm.model} stopped answering at '{question.id}': {exc}") from exc
+            answer, error = "", str(exc)
         rows.append({"model": llm.model, "how": "spoken" if spoken else "typed", "seed": seed, "id": question.id,
-                     "group": question.group, "question": question.text, "answer": answer, "calls": list(calls),
+                     "group": question.group, "question": question.text, "answer": answer, "calls": list(calls), "error": error,
                      "faults": judge(question, answer, calls), "seconds": round(time.perf_counter() - started, 2)})
     return rows
 

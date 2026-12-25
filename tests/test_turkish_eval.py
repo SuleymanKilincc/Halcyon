@@ -119,6 +119,27 @@ def test_sentences_are_counted_across_lines_and_lists():
     assert sentences("**Kısa** bir cevap") == 1
 
 
+@pytest.mark.parametrize("message, stops", [("error parsing tool call: invalid character", False),
+                                            ("connection refused", True)])
+def test_a_broken_tool_call_is_the_models_fault_and_a_dead_server_is_not(monkeypatch, message, stops):
+    import bench.task_eval
+    from bench.turkish_eval import run
+
+    class Llm:
+        model, _options, _tools = "m", {}, {}
+        warmup = reset = lambda self: None
+
+        def stream(self, *_, **__):
+            raise RuntimeError(message)
+
+    monkeypatch.setattr(bench.task_eval, "build", lambda *_: Llm())
+    if stops:
+        with pytest.raises(SystemExit):
+            run("m", False, [CHAT], 1)
+    else:
+        assert run("m", False, [CHAT], 1)[0]["faults"] == ["empty"]
+
+
 def test_two_runs_are_compared_question_by_question():
     def row(key, *found):
         return {"model": "m", "how": "typed", "seed": 1, "id": key, "faults": list(found)}

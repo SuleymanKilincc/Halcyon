@@ -162,7 +162,7 @@ def measure(model: str, folder: Path, keep: bool) -> dict:
     """Measure what is not measured yet, saving after each part."""
     record = folder / f"{re.sub(r'[^a-z0-9.-]+', '_', model)}.json"
     result = json.loads(record.read_text(encoding="utf-8")) if record.exists() else {"model": model}
-    if all(part in result for part in ("memory", *EXAMS)):
+    if "memory" in result and all(result.get(exam, [0])[0] for exam in EXAMS):
         print(f"{model}: already measured", flush=True)
         return result
     print(f"\n##### {model}", flush=True)
@@ -172,6 +172,10 @@ def measure(model: str, folder: Path, keep: bool) -> dict:
 
     if any(not believable(gib, files_gib(name)) for gib in result.get("memory", {}).values()):
         del result["memory"]                    # saved before believable() existed
+
+    for exam in EXAMS:
+        if result.get(exam) and not result[exam][0]:
+            del result[exam]                    # nothing right at all is more often a fault of ours: ask again
 
     def save() -> None:
         record.write_text(json.dumps(result, indent=1), encoding="utf-8")
