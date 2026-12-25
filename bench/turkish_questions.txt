@@ -1,0 +1,116 @@
+# id | most sentences | question | facts the answer must hold: groups split by ";", ways to say one split by "/"
+# Used only to measure. Never train on these, and never tune an instruction while looking at the answers.
+
+## sohbet
+gunaydin | 3 | Günaydın! |
+nasil_gecti | 3 | Bugün çok güzel bir gün geçirdim ya. |
+adin_ne | 2 | Senin adın ne? | halcyon
+canim_sikiliyor | 4 | Canım sıkılıyor, bir şey anlatsana. |
+iyi_geceler | 2 | Hadi ben yatıyorum, iyi geceler. |
+espri | 4 | Bana kısa bir fıkra anlat. |
+naptin | 3 | napıyosun bakalım |
+kahve_cay | 3 | Çay mı kahve mi, sen hangisini seçerdin? |
+yagmur | 3 | Dışarıda yine yağmur yağıyor. |
+geldim | 2 | Ben geldim. |
+bravo | 2 | Vay be, bunu hiç beklemiyordum, bravo sana. |
+robot_musun | 3 | Sen gerçek bir insan mısın? |
+sessiz | 2 | Tamam, şimdilik bu kadar yeter. |
+hafta_sonu | 3 | Sonunda hafta sonu geldi! |
+yanlis_anladin | 3 | Yok ya, beni yanlış anladın. |
+ne_yiyelim | 3 | Acıktım ya. |
+
+## duygu
+kavga | 4 | En yakın arkadaşımla kavga ettim, çok üzgünüm. |
+is_kabul | 3 | Staj başvurum kabul edildi! |
+yalniz | 4 | Bu şehirde kendimi çok yalnız hissediyorum. |
+kedi_oldu | 4 | Kedim bu sabah öldü. |
+heyecan | 4 | Yarın sunumum var, elim ayağım titriyor. |
+ovun | 3 | Bugün ilk defa on kilometre koştum. |
+sinir | 4 | Komşu gece ikide matkap çalıştırıyor, delireceğim. |
+basaramadim | 4 | Üç aydır uğraşıyorum ama bu projeyi bir türlü bitiremiyorum. |
+ozledim | 3 | Annemi çok özledim. |
+reddedildim | 4 | Başvurduğum işten ret cevabı geldi. |
+dogum_gunu | 3 | Bugün benim doğum günüm ama kimse hatırlamadı. |
+kararsiz | 4 | Bölümümü yanlış seçtim galiba, içim içimi yiyor. |
+iyi_haber | 3 | Ehliyet sınavını ilk seferde geçtim! |
+
+## bilgi
+baskent_japonya | 2 | Japonya'nın başkenti neresi? | tokyo
+su_kaynama | 2 | Deniz seviyesinde su kaç derecede kaynar? | 100/yüz
+cumhuriyet | 2 | Türkiye Cumhuriyeti hangi yıl kuruldu? | 1923/bin dokuz yüz yirmi üç
+istanbul_fethi | 2 | İstanbul'u kim fethetti? | mehmet/mehmed
+en_buyuk_gezegen | 2 | Güneş sistemindeki en büyük gezegen hangisi? | jüpiter
+gokkusagi | 2 | Gökkuşağında kaç renk var? | 7/yedi
+istiklal | 2 | İstiklal Marşı'nı kim yazdı? | akif
+altin_sembol | 2 | Altının kimyasal simgesi nedir? | au
+van_golu | 2 | Türkiye'nin en büyük gölü hangisi? | van
+satranc | 2 | Satranç tahtasında kaç kare vardır? | 64/altmış dört
+isik_hizi | 3 | Işık bir saniyede yaklaşık kaç kilometre yol alır? | 300.000/300 bin/299.792/300000/299 bin/üç yüz bin/iki yüz doksan dokuz
+kalp | 3 | İnsan kalbi kaç odacıktan oluşur? | 4/dört
+sinan | 2 | Selimiye Camii'nin mimarı kim? | sinan
+byte | 2 | Bir bayt kaç bittir? | 8/sekiz
+everest | 2 | Dünyanın en yüksek dağı hangisi? | everest
+ince_memed | 2 | İnce Memed romanını kim yazdı? | yaşar kemal
+ucgen | 2 | Bir üçgenin iç açıları toplamı kaç derecedir? | 180/yüz seksen
+yuzde | 3 | 240 liranın yüzde 15'i kaç lira eder? | 36/otuz altı
+yol_hiz | 4 | Saatte 90 kilometre hızla giden araba 270 kilometreyi kaç saatte alır? | 3/üç
+komsu | 3 | Türkiye'nin Avrupa'daki iki kara komşusu hangileri? | yunanistan;bulgaristan
+
+## anlat
+fotosentez | 6 | Fotosentez nedir, kısaca anlatır mısın? | ışı/güneş
+enflasyon | 6 | Enflasyonu ilkokul öğrencisine anlatır gibi anlat. | fiyat/para
+internet | 6 | İnternet nasıl çalışıyor, basitçe anlat. |
+yapay_zeka | 6 | Yapay zekâ nasıl öğreniyor? | veri/örnek
+gokyuzu | 5 | Gökyüzü neden mavi? | ışı
+gelgit | 5 | Denizdeki gelgit neden olur? | ay
+ssd_hdd | 6 | SSD ile normal disk arasında ne fark var? | hız
+deyim_pabuc | 4 | "Pabucu dama atılmak" ne demek? |
+deyim_etek | 4 | "Etekleri zil çalmak" deyimini bir cümlede kullan. | zil çal
+atasozu_agac | 4 | "Ağaç yaşken eğilir" atasözü ne anlatıyor? | küçük/genç/çocuk/erken
+ozyineleme | 6 | Programlamada özyineleme ne demek? | kendi
+deprem | 6 | Deprem nasıl oluşur? | levha/fay/kabuk
+de_ayri | 5 | "De" eki ne zaman ayrı yazılır? | ayrı
+faiz | 6 | Bileşik faiz nedir? | faiz
+uyku_neden | 6 | İnsan neden uyur? |
+
+## pratik
+leke | 6 | Beyaz tişörtüme kahve döküldü, lekeyi nasıl çıkarırım? |
+makarna | 6 | Makarna yapışmasın diye ne yapmalıyım? |
+sifre | 6 | Güçlü bir şifre nasıl olmalı? |
+pil | 6 | Telefonumun şarjı çok çabuk bitiyor, ne yapabilirim? |
+odak | 7 | Ders çalışırken hemen dağılıyorum, ne önerirsin? |
+bavul | 7 | Üç günlük seyahate giderken yanıma ne alayım? |
+hiccup | 5 | Hıçkırık tuttu, nasıl geçer? |
+bilgisayar_yavas | 7 | bilgisayarım çok yavaşladı ne yapmam lazım |
+cicek | 6 | Çiçeğimin yaprakları sararıyor, neden olabilir? |
+butce | 7 | Öğrenciyim, ay sonunu zor getiriyorum. Nasıl biriktiririm? |
+mulakat | 7 | Yarın iş görüşmem var, neye dikkat edeyim? |
+soguk_alginligi | 7 | Biraz üşüttüm galiba, evde ne yapabilirim? |
+hediye | 6 | Babama doğum gününde ne alsam? |
+kahvalti | 6 | Beş dakikada hazırlanan bir kahvaltı önersene. |
+spor | 7 | Spora yeni başlayacağım, nereden başlayayım? |
+
+## karar
+otobus_ucak | 5 | Ankara'dan İzmir'e otobüsle mi gideyim uçakla mı? |
+film_kitap | 4 | Bu gece film mi izleyeyim kitap mı okuyayım? |
+telefon_tamir | 5 | Telefonumun ekranı kırıldı. Tamir mi ettireyim, yenisini mi alayım? |
+java_python | 6 | Programlamaya Python'la mı başlayayım Java'yla mı? |
+erken_kalk | 5 | Sabah erken kalkıp mı çalışsam, gece geç saate kadar mı? |
+ev_yurt | 6 | Üniversitede yurtta mı kalayım eve mi çıkayım? |
+soyle_sus | 5 | Arkadaşımın sevgilisi onu aldatıyor, söylesem mi? |
+is_yuksek | 6 | Mezun olunca işe mi gireyim yüksek lisans mı yapayım? |
+tatil | 5 | Yazın denize mi gidelim, dağa mı? |
+kedi_kopek | 5 | Küçük bir evde kedi mi bakmak kolay, köpek mi? |
+
+## yazi
+mesaj_gecikme | 4 | Hocama ödevi bir gün geç teslim edeceğimi bildiren kısa bir mesaj yaz. | ödev
+mesaj_tebrik | 4 | Yeni evlenen kuzenime iki cümlelik tebrik mesajı yaz. |
+ozur | 5 | Randevuya gidemediğim için diş hekimime özür mesajı yaz. | randevu
+cevir | 2 | "Yarın görüşürüz, kendine iyi bak" cümlesini İngilizceye çevir. | see you tomorrow
+cevir_tr | 2 | "I have been waiting for you for an hour" ne demek? | bir saat;bekli
+kisalt | 2 | Şunu tek cümleye indir: Toplantı yağmur yüzünden iptal oldu. Yeni tarih henüz belli değil. Haber verilecek. | toplantı;iptal/ertele
+duzelt | 3 | Şu cümledeki yazım yanlışlarını düzelt: Yarın sizde gelecekmisiniz? | siz de;gelecek misiniz
+resmi | 3 | Şunu daha kibar yaz: Bana hemen dosyayı at. | dosya
+slogan | 3 | Mahalledeki küçük bir fırın için bir slogan bul. |
+ilan | 5 | İkinci el bisikletim için kısa bir satış ilanı yaz. | bisiklet
+baslik | 2 | Kış akşamlarını anlatan bir öykü için başlık öner. |
