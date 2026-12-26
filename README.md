@@ -10,7 +10,7 @@ Halcyon listens continuously, notices when you stop talking, transcribes your sp
 
 ![Halcyon's window in its light theme: before it creates a file it shows the new content and asks for permission](docs/images/window-asks-first.webp)
 
-<sub>The window as it is on the main branch, answering about a small sample project on an RTX 4060 Laptop GPU. The 0.3.0 installer still has the earlier look.</sub>
+<sub>The window, answering about a small sample project on an RTX 4060 Laptop GPU.</sub>
 
 **Why "Halcyon"?** It is pronounced *HAL-see-un*. In Greek myth the halcyon is a bird that calms the sea, and "halcyon days" means a calm, peaceful time, which is the manner the assistant aims for. The project was called Jarvis until October 2026.
 
@@ -24,6 +24,7 @@ Halcyon listens continuously, notices when you stop talking, transcribes your sp
 - **Tool calling** — reads files a part at a time with line numbers (the end of a long log, PDF and Word included), searches inside files and folders, shows a whole project in one listing, reports system temperatures, and searches the web with links it can open. Measured end to end through its own tool loop, before and after: [docs/TOOLS.md](docs/TOOLS.md).
 - **Conversation memory** — follow-up questions like *"how many were there?"* resolve against earlier turns.
 - **Remembers what you ask it to** — "remember that I use Python 3.10" is kept for every later chat, after a yes, on this computer only; the settings list every fact and delete it.
+- **Addresses you the way you choose** — plain, casual, formal or by your name, asked at the first start and changeable in the settings ([docs/UI.md](docs/UI.md)).
 - **A window of its own** — saved and searchable chats, a light and a dark theme, Turkish and English, files dropped on it ([docs/UI.md](docs/UI.md)).
 - **Asks before it changes anything** — a card shows the file's new content or the exact command, and nothing happens without a yes. Every question and answer is logged on this computer, unless the window was started with `--no-history`.
 - **Projects** — a folder, its chats and your own instructions: ask about `notes.txt` without saying where it is, and commands run in that folder.
@@ -172,7 +173,7 @@ The tests were checked by deliberately breaking the code: a one-character change
 ```
 core/               hardware detection, VRAM planner, placement check, LLM client, voice tools, modes (rules + conversation), model packs, file and web tool logic
 voice/              the speech pipeline: VAD, STT, TTS, audio I/O, turn state machine, CLI
-bench/              latency, recognition quality, honesty about capabilities, memory per model, code and world-keeping evaluations for the deep-mode models, technical tasks through the tool loop
+bench/              latency, recognition quality, honesty about capabilities, memory per model, everyday Turkish and English, models for larger cards, code and world-keeping evaluations for the deep-mode models, technical tasks through the tool loop
 training/           programs that write examples for training the small model further; not installed
 tests/              automated tests (pytest)
 scripts/manual/     interactive checks that need a human (audio, windows, keyboard input)
