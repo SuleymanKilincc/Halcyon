@@ -118,6 +118,11 @@
       </div>
     </section>
     <section>
+      <h3 data-i18n="address.title">Form of address</h3>
+      <p class="settings-note" id="address-now"></p>
+      <div class="settings-actions"><button type="button" id="address-change" data-i18n="address.change">Change</button></div>
+    </section>
+    <section>
       <h3 data-i18n="settings.chats">Chats</h3>
       <p class="settings-note" id="settings-chats"></p>
       <div class="settings-actions">
@@ -198,6 +203,28 @@
         <button type="submit" class="primary" data-i18n="project.save">Save</button>
         <button type="button" class="danger" id="project-delete" data-i18n="project.delete">Delete the project</button>
       </div>
+    </form>
+  </dialog>
+
+  <dialog class="settings" id="address-dialog" aria-labelledby="address-heading">
+    <form id="address-form">
+      <div class="settings-head"><h2 id="address-heading" data-i18n="address.ask">How should Halcyon address you?</h2></div>
+      <p class="settings-note" data-i18n="address.note">You can change this in the settings at any time.</p>
+      <div class="address-kinds" role="radiogroup" aria-labelledby="address-heading">
+        <label><input type="radio" name="address" value="plain"><span><b data-i18n="address.plain">Plain</b><small data-i18n="address.plain.eg"></small></span></label>
+        <label><input type="radio" name="address" value="casual"><span><b data-i18n="address.casual">Casual</b><small data-i18n="address.casual.eg"></small></span></label>
+        <label><input type="radio" name="address" value="formal"><span><b data-i18n="address.formal">Formal</b><small data-i18n="address.formal.eg"></small></span></label>
+        <label><input type="radio" name="address" value="name"><span><b data-i18n="address.name">By name</b><small data-i18n="address.name.eg"></small></span></label>
+      </div>
+      <label class="field" id="address-name-field"><span data-i18n="address.yourName">Your name</span>
+        <input id="address-name" type="text" maxlength="40" autocomplete="off"></label>
+      <div class="field" id="address-title-field"><span id="address-title-label" data-i18n="address.inEnglish">In English</span>
+        <div class="choices" role="group" aria-labelledby="address-title-label">
+          <button type="button" data-lady="no">sir</button>
+          <button type="button" data-lady="yes">ma'am</button>
+        </div></div>
+      <p class="fact-problem" id="address-problem" role="status"></p>
+      <div class="settings-actions"><button type="submit" class="primary" data-i18n="address.save">Save</button></div>
     </form>
   </dialog>
 

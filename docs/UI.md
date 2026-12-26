@@ -34,6 +34,21 @@ The direction is a workspace in the spirit of Claude Code and Cursor, with Halcy
 
 **Language.** The labels are Turkish or English. The default is the first language in Windows Settings > Language. The web view's own choice was not used because it follows the display language, which was English on a machine whose user writes Turkish. The TR/EN switch at the bottom of the chat list changes it, and the choice is remembered.
 
+**Form of address.** The first start asks how Halcyon should address the user, and Settings > Form of address changes it at any time. The choice counts from the next message, in the voice command line from its next start.
+
+| Form | Turkish | English |
+|---|---|---|
+| Plain (the default) | "siz", no title | no title |
+| Casual | "sen", no title | no title, more relaxed |
+| Formal | "siz", now and then "efendim" | now and then "sir" or "ma'am" |
+| By name | "sen", now and then the name | now and then the name |
+
+- The choice is one small file, `address.json`, beside the chats (`core/address.py`). Closing the question with Esc keeps the plain form.
+- It is a line at the end of the system prompt, with only what the language of the turn needs. A model that gets a note after each question (MiMo) is reminded there of "siz" or "sen" too.
+- The sentences Halcyon says without the model, such as "Bunu tamamlayamadım.", hold no title and neither "siz" nor "sen", so they suit every form.
+- **It is not kept to every time.** `python -m bench.address_eval` counts it. On 26 December 2026, one run with MiMo: the form was right in 26 of 28 Turkish answers and in all 20 English ones. The two faults were one "siz" in a casual answer and one "sen" in a formal one. In English the name came in all four replies, more often than asked.
+- **It costs nothing measurable.** The code before and after it, measured on the same day with the same model (typed, answers without a fault): Turkish 54 and 59 of 100, English 56 and 58 of 100 (two seeds). All 15 file tasks passed. Results of an earlier day are no fair comparison: the old code had 37 of 50 in English the day before and 56 of 100 on this one.
+
 ## Starting
 
 Ollama runs the model, and it normally starts with Windows. When it is not running, the window starts it itself (`core/ollama_server.py`), without a console. A server that was already running is used and left running. One that the window started ends when the window closes, with the model's own process, so the graphics memory comes back. On Windows both are held in a job object, so they end even if Halcyon is killed.
@@ -252,8 +267,8 @@ The window can also run a command, after a click on its card.
   - The same command is not asked about again in the same turn, so the user never gets a second card for the same thing. Another command, or another file, is still asked about.
   - Whether a tool was declined, done or failed is read from how its result starts, never from words inside it. A command whose output says "cancelled by user" was not declined.
 - **After a no, for files too.** A reply that claims a file change the tool did not make, because it was declined or failed, is replaced:
-  - If nothing was changed, it becomes "Hiçbir şey değişmedi efendim: değişikliğe izin verilmedi ya da başarılamadı."
-  - If part of it was done, it is replaced with what the tools reported, file by file: "Yalnızca bir kısmı yapıldı efendim. Yapılan: a.txt (yazma). ..."
+  - If nothing was changed, it becomes "Hiçbir şey değişmedi: değişikliğe izin verilmedi ya da başarılamadı."
+  - If part of it was done, it is replaced with what the tools reported, file by file: "Yalnızca bir kısmı yapıldı. Yapılan: a.txt (yazma). ..."
   - A sentence that says something was not done, such as "No file was created.", is not a claim, and the reply stays.
 - **Where it lives.** `core/commands.py` runs the command and holds the refusal list. `tools.execute_terminal_command` asks first, and `core/approval.py` refuses before asking. The audit log records commands as it records files.
 

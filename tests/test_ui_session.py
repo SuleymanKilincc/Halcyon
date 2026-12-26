@@ -315,7 +315,7 @@ def test_the_page_sees_only_the_calls_it_needs():
                       "retry", "open_setup", "modes", "set_mode", "export_chat",
                       "facts", "add_fact", "delete_fact", "delete_all_facts",
                       "open_project", "save_project", "delete_project", "move_chat", "pick_folder", "connections", "save_connections", "set_wake_word", "set_theme", "approval_history",
-                      "set_attached"}
+                      "set_attached", "set_address"}
 
 
 def test_the_title_bar_takes_the_colours_of_the_page():

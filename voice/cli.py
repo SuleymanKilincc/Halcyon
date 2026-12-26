@@ -80,6 +80,12 @@ def make_llm_handler(profile, tools, *, modes=True, spoken=True, hardware=None, 
     model deep mode runs on follows from the hardware (core/packs.py).
     """
     llm = build_llm(profile, tools=tools)
+    from core import address
+    from ui.history import default_path
+
+    chosen = address.load(default_path().parent)      # picked in the window (core/address.py)
+    if chosen is not None:
+        llm.address = lambda: chosen
     if text_copy:
         llm.use_inventory(installed)   # the text-only copy of the model, when setup made one
     # Typing can wait for a deeper search; a spoken turn should not go silent for long.

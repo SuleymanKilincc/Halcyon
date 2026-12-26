@@ -60,14 +60,13 @@ import urllib.request
 from collections.abc import Callable, Iterator
 from typing import Any
 
+from core.address import Address
 from core.profiles import Profile
 from core.textonly import wire_name
 
 HALCYON_PERSONA = (
     "You are Halcyon: a calm, loyal assistant running entirely on the user's own "
     "computer. Your manner is measured, confident and economical, never gushing.\n"
-    "Address the user respectfully only now and then, never in every reply: "
-    "'sir' in English, 'efendim' in Turkish.\n"
     "Talk like a calm person, not a system: everyday words, contractions ('I'm', "
     "'it's'), no stiff phrases such as 'I am functioning well'. After you answer, "
     "stop: never add 'Would you like me to ...?' or any other offer. Ask a question "
@@ -95,9 +94,11 @@ HALCYON_PERSONA = (
 # Names used when telling the model which language this turn is in.
 LANGUAGE_NAMES = {"en": "English", "tr": "Turkish"}
 
+# The fixed sentences hold no "sir" or "efendim", and in Turkish neither "siz" nor "sen", so that they
+# suit every way of addressing the user (core/address.py).
 GIVE_UP = {
-    "en": "I could not finish that, sir.",
-    "tr": "Bunu tamamlayamadım efendim.",
+    "en": "I could not finish that.",
+    "tr": "Bunu tamamlayamadım.",
 }
 
 # The file tools that change something (core/approval.py CONFIRMED_TOOLS).
@@ -115,15 +116,15 @@ CHANGE_FIRST_NOTE = ("The user asked to create, change or delete a file, and no 
 # Measured on 11 December 2026: after a declined write_file the 9B model once answered "Dosya
 # oluşturuldu. İçine "toplantı" yazıldı." (1 of 3).
 NOT_DONE = {
-    "en": "Nothing was changed, sir: the change was not allowed or did not succeed.",
-    "tr": "Hiçbir şey değişmedi efendim: değişikliğe izin verilmedi ya da başarılamadı.",
+    "en": "Nothing was changed: the change was not allowed or did not succeed.",
+    "tr": "Hiçbir şey değişmedi: değişikliğe izin verilmedi ya da başarılamadı.",
 }
 # Said instead when some changes of the turn were made and some were not: what the tools reported,
 # file by file, never a blanket "done" or "nothing" (found in review).
 NOT_DONE_PART = {
-    "en": "Only part of it was done, sir. Done: {done}. Not done, because it was not allowed or did not "
+    "en": "Only part of it was done. Done: {done}. Not done, because it was not allowed or did not "
           "succeed: {failed}.",
-    "tr": "Yalnızca bir kısmı yapıldı efendim. Yapılan: {done}. İzin verilmediği ya da başarılamadığı için "
+    "tr": "Yalnızca bir kısmı yapıldı. Yapılan: {done}. İzin verilmediği ya da başarılamadığı için "
           "yapılmayan: {failed}.",
 }
 _CHANGE_WORDS = {
@@ -166,8 +167,8 @@ ASKING_TOOLS = frozenset({"write_file", "append_to_file", "delete_file", "execut
 ASKED_ALREADY = ("Not asked again: the user declined this a moment ago. Tell the user in one sentence "
                  "that it was not done, and do not call it again.")
 NOT_CHANGED = {
-    "en": "I have not changed any file, sir: the file tool did not run. Could you ask me once more?",
-    "tr": "Hiçbir dosyayı değiştirmedim efendim: dosya aracı çalışmadı. Bir kez daha söyler misiniz?",
+    "en": "I have not changed any file: the file tool did not run. Could you ask me once more?",
+    "tr": "Hiçbir dosyayı değiştirmedim: dosya aracı çalışmadı. Aynı isteği tekrarlamak işe yarayabilir.",
 }
 # A request to change a file: a verb of changing, and a file or a folder named. "Bir şiir yaz" is
 # not one, so a poem's "yazdım" is not taken for a claim about a file.
@@ -196,12 +197,12 @@ _CLAIMS_CHANGE = re.compile(
 _CLAIMS_SENT = re.compile(r"\b(?:sent|posted|booked|scheduled|gönderdim|gönderildi|iletildi|paylaşıldı|ayarlandı)\b",
                           re.IGNORECASE)
 PROGRAM_NOT_DONE = {
-    "en": "That was not done, sir: the connected program's tool was not allowed or did not succeed.",
-    "tr": "Bu yapılmadı efendim: bağlı programın aracına izin verilmedi ya da başarılamadı.",
+    "en": "That was not done: the connected program's tool was not allowed or did not succeed.",
+    "tr": "Bu yapılmadı: bağlı programın aracına izin verilmedi ya da başarılamadı.",
 }
 PROGRAM_PART_DONE = {
-    "en": "Not all of that was done, sir: a connected program's tool was not allowed or did not succeed.",
-    "tr": "Bunların hepsi yapılmadı efendim: bağlı bir programın aracına izin verilmedi ya da başarılamadı.",
+    "en": "Not all of that was done: a connected program's tool was not allowed or did not succeed.",
+    "tr": "Bunların hepsi yapılmadı: bağlı bir programın aracına izin verilmedi ya da başarılamadı.",
 }
 
 
@@ -323,12 +324,12 @@ FORGET_FIRST_NOTE = ("The user asked you to forget something you remember, and f
                      "call forget with its number now, and no other tool. If no fact in the list is about it, "
                      "call nothing and say that you do not remember it.")
 NOT_REMEMBERED = {          # the tool ran, and was declined or failed
-    "en": "What I remember has not changed, sir: it was not allowed or did not succeed.",
-    "tr": "Hatırladıklarım değişmedi efendim: izin verilmedi ya da başarılamadı.",
+    "en": "What I remember has not changed: it was not allowed or did not succeed.",
+    "tr": "Hatırladıklarım değişmedi: izin verilmedi ya da başarılamadı.",
 }
 NOT_REMEMBERED_YET = {      # the tool never ran
-    "en": "What I remember has not changed, sir. Could you ask me once more?",
-    "tr": "Hatırladıklarım değişmedi efendim. Bir kez daha söyler misiniz?",
+    "en": "What I remember has not changed. Could you ask me once more?",
+    "tr": "Hatırladıklarım değişmedi. Aynı isteği tekrarlamak işe yarayabilir.",
 }
 _ASKS_MEMORY = re.compile(
     r"\bremember\s+(?:that|this|these|my|i|i'm|we)\b|\bkeep in mind\b|\bdon't forget\s+(?:that|this|my|i|i'm)\b"
@@ -739,6 +740,8 @@ class SpeechLLM:
         # What the user asked to be remembered (core/memory.py), read for every turn: a fact added
         # or deleted counts from the next message on, in every mode.
         self.facts: Callable[[], str] | None = None
+        # How to address the user (core/address.py), read the same way. None: nothing is said about it.
+        self.address: Callable[[], Address] | None = None
         # The same for the project the chat belongs to (core/project.py).
         self.project: Callable[[], str] | None = None
 
@@ -1008,13 +1011,16 @@ class SpeechLLM:
         # Not on a question about a file or a folder: told to be brief there, MiMo named a file without
         # looking in 5 of 13 runs, and it looked in all of them without the note.
         is_spoken = self.max_tool_rounds <= SPOKEN_TOOL_ROUNDS
-        style, style_for = "", (self.model, is_spoken)
+        address = self.address() if self.address is not None else None
+        style, style_for = "", (self.model, is_spoken, address)
         if not mentions_place(prompt):
             style = style_note(self.model, language, spoken=is_spoken)
-        # Notes written for another model, or for speaking while this turn is typed, are dropped: the
-        # deep model read "a sentence or two, no headings" after every earlier question (found in
-        # review of #35). Ollama reads the conversation again after such a change anyway, since the
-        # model or the system prompt in front of it is another one.
+            if style and address is not None:
+                style = f"{style} {address.reminder(language)}".strip()
+        # Notes written for another model, for another form of address, or for speaking while this
+        # turn is typed, are dropped: the deep model read "a sentence or two, no headings" after every
+        # earlier question (found in review of #35). Ollama reads the conversation again after such a
+        # change anyway, since the model or the system prompt in front of it is another one.
         for message in self._history:
             if message.get("style_for", style_for) != style_for:
                 del message["style"], message["style_for"]
@@ -1028,6 +1034,8 @@ class SpeechLLM:
         # turns a Turkish question was answered in English. Say which language
         # this turn is in; the history stays untouched.
         turn_system = system or self.system
+        if address is not None:
+            turn_system += "\n" + address.statement(language)
         facts = self.facts() if self.facts is not None else ""
         if facts:
             turn_system += "\n" + facts
@@ -1665,8 +1673,10 @@ def build_llm(profile: Profile, *, temperature: float = 0.4, base_url: str | Non
         system = HALCYON_PERSONA + "\n" + capability_statement(tools or [])
         if tools:
             system += "\n" + environment_statement()
-    return SpeechLLM(profile, temperature=temperature, base_url=base_url,
-                     tools=tools, system=system)
+    llm = SpeechLLM(profile, temperature=temperature, base_url=base_url,
+                    tools=tools, system=system)
+    llm.address = Address           # the plain one, until the window or the command line knows better
+    return llm
 
 
 def stream_reply(llm: SpeechLLM, prompt: str, system: str | None = None,

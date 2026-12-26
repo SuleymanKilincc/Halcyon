@@ -17,6 +17,7 @@ import json
 import stat
 import sys
 import threading
+from dataclasses import asdict
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parent / "web"
@@ -139,7 +140,25 @@ class Bridge:
         """What the page cannot read from its own address (see page_url): its language, and demo or not."""
         memory = self._session is not None and self._session.memory is not None
         return {"memory": memory, "language": self._language, "demo": self._demo, "data_folder": self._data_folder,
-                "version": __version__}
+                "version": __version__, "address": self._address()}
+
+    def _address(self) -> dict | None:
+        """How the user is addressed (core/address.py), or None: not chosen yet, so the page asks."""
+        from core import address
+
+        chosen = address.load(self._data_folder) if self._data_folder else None
+        return asdict(chosen) if chosen is not None else None
+
+    def set_address(self, kind: str, name: str = "", lady: bool = False) -> bool:
+        """The form of address picked on the first start or in the settings. False: it was not kept."""
+        from core import address
+
+        chosen = address.checked(kind, name, lady)
+        if chosen is None:
+            return False
+        if self._session is not None:
+            self._session.address = chosen
+        return address.save(self._data_folder, chosen) if self._data_folder else False
 
     def set_theme(self, dark: bool, chosen: bool = False) -> bool:
         """The page is light or dark now, picked by the user or following Windows: the title bar follows it."""
@@ -510,6 +529,7 @@ def main() -> int:
     from functools import partial
 
     import config
+    from core import address
     from core.approval import AuditLog
     from core.mcp import Connections
     from ui.history import default_path
@@ -534,6 +554,8 @@ def main() -> int:
                                              history=history, audit=audit, memory=memory,
                                              connections=Connections(default_path().parent / "mcp.json",
                                                                      folder=Path(config.WORKSPACE_DIR)))
+    if session is not None:
+        session.address = address.load(default_path().parent) or address.Address()
     bridge._attach(window, session)
     window.events.shown += lambda: colour_title_bar(window, dark)      # before the page is there to say it
     # A file dropped on the window is attached to the next message, by its full path. The demo's

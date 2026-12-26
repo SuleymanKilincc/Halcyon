@@ -76,6 +76,13 @@
       "op.remember": "Remember this in every chat", "op.forget": "Forget this",
       "ask.title.remember": "Halcyon wants to remember something. Allow it?", "ask.title.forget": "Halcyon wants to forget something. Allow it?",
       "tool.remember": "Remembering", "tool.forget": "Forgetting",
+      "address.title": "Form of address", "address.change": "Change", "address.ask": "How should Halcyon address you?",
+      "address.note": "You can change this in the settings at any time.", "address.save": "Save",
+      "address.plain": "Plain", "address.plain.eg": "“I found the file.”",
+      "address.casual": "Casual", "address.casual.eg": "“Found it, here's your file.”",
+      "address.formal": "Formal", "address.formal.eg": "“I found your file, sir.”",
+      "address.name": "By name", "address.name.eg": "“I found your file, {name}.”", "address.someone": "Alex",
+      "address.yourName": "Your name", "address.inEnglish": "In English", "address.failed": "This could not be saved.",
       "theme.title": "Appearance", "theme.toggle": "Light or dark", "theme.system": "Same as Windows", "theme.light": "Light", "theme.dark": "Dark",
       "settings.title": "Settings", "settings.close": "Close", "settings.chats": "Chats",
       "settings.folder": "Show the folder", "settings.deleteAll": "Delete all chats",
@@ -179,6 +186,13 @@
       "op.remember": "Bunu her sohbette hatırla", "op.forget": "Bunu unut",
       "ask.title.remember": "Halcyon bir şeyi hatırlamak istiyor. İzin veriyor musun?", "ask.title.forget": "Halcyon bir şeyi unutmak istiyor. İzin veriyor musun?",
       "tool.remember": "Hatırlanıyor", "tool.forget": "Unutuluyor",
+      "address.title": "Hitap", "address.change": "Değiştir", "address.ask": "Halcyon sana nasıl hitap etsin?",
+      "address.note": "Bunu istediğin zaman ayarlardan değiştirebilirsin.", "address.save": "Kaydet",
+      "address.plain": "Sade", "address.plain.eg": "“Dosyayı buldum, açabilirsiniz.”",
+      "address.casual": "Samimi", "address.casual.eg": "“Dosyanı buldum, açabilirsin.”",
+      "address.formal": "Resmî", "address.formal.eg": "“Dosyanızı buldum efendim.”",
+      "address.name": "Adımla", "address.name.eg": "“Dosyanı buldum {name}.”", "address.someone": "Deniz",
+      "address.yourName": "Adın", "address.inEnglish": "İngilizce konuşurken", "address.failed": "Bu kaydedilemedi.",
       "theme.title": "Görünüm", "theme.toggle": "Açık ya da koyu", "theme.system": "Windows gibi", "theme.light": "Açık", "theme.dark": "Koyu",
       "settings.title": "Ayarlar", "settings.close": "Kapat", "settings.chats": "Sohbetler",
       "settings.folder": "Klasörü göster", "settings.deleteAll": "Tüm sohbetleri sil",
@@ -288,6 +302,7 @@
     setState(state, stateDetail);
     renderChats();
     renderAttached();
+    drawAddress();
   }
 
   document.querySelectorAll(".lang button").forEach((b) => b.addEventListener("click", () => {
@@ -296,6 +311,56 @@
     applyLanguage();
     call("set_wake_word", wakeWord, lang);
   }));
+
+  // ------------------------------------------------------ form of address
+  // One dialog, for the first start and for the settings (core/address.py).
+  const addressDialog = $("address-dialog");
+  const addressKinds = [...document.querySelectorAll('input[name="address"]')];
+  let address = null;       // {kind, name, lady}; null until it has been chosen
+  let lady = false;
+
+  function drawAddress() {
+    const kind = (addressKinds.find((r) => r.checked) || {}).value || "plain";
+    const called = $("address-name").value.trim() || t("address.someone");
+    document.querySelector('[data-i18n="address.name.eg"]').textContent = t("address.name.eg").replace("{name}", () => called);
+    if (lady && lang === "en") document.querySelector('[data-i18n="address.formal.eg"]').textContent = t("address.formal.eg").replace("sir", "ma'am");
+    else document.querySelector('[data-i18n="address.formal.eg"]').textContent = t("address.formal.eg");
+    $("address-name-field").hidden = kind !== "name";
+    $("address-name").required = kind === "name";
+    $("address-title-field").hidden = kind !== "formal";
+    document.querySelectorAll("[data-lady]").forEach((b) => b.setAttribute("aria-pressed", (b.dataset.lady === "yes") === lady ? "true" : "false"));
+    const now = address || { kind: "plain", name: "" };
+    $("address-now").textContent = t(`address.${now.kind}`) + (now.kind === "name" ? `: ${now.name}` : "");
+  }
+
+  function askAddress() {
+    const now = address || { kind: "plain", name: "", lady: false };
+    addressKinds.forEach((r) => { r.checked = r.value === now.kind; });
+    $("address-name").value = now.name;
+    lady = now.lady;
+    $("address-problem").textContent = "";
+    drawAddress();
+    if (!addressDialog.open) addressDialog.showModal();
+  }
+
+  async function setAddress(kind, name, isLady) {
+    if (!(await call("set_address", kind, name, isLady))) return false;
+    address = { kind, name: kind === "name" ? name : "", lady: kind === "formal" && isLady };
+    drawAddress();
+    return true;
+  }
+  addressKinds.forEach((r) => r.addEventListener("change", () => { drawAddress(); if (r.value === "name") $("address-name").focus(); }));
+  $("address-name").addEventListener("input", drawAddress);
+  document.querySelectorAll("[data-lady]").forEach((b) => b.addEventListener("click", () => { lady = b.dataset.lady === "yes"; drawAddress(); }));
+  $("address-change").addEventListener("click", askAddress);
+  $("address-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const kind = addressKinds.find((r) => r.checked).value;
+    if (await setAddress(kind, $("address-name").value.trim(), lady)) addressDialog.close();
+    else $("address-problem").textContent = t("address.failed");
+  });
+  // Closed with Esc on the first start: the plain one, and not asked again.
+  addressDialog.addEventListener("close", () => { if (!address) setAddress("plain", "", false); });
 
   // ---------------------------------------------------------------- theme
   // "light", "dark" or "system", which follows Windows, also when that changes while the window is open.
@@ -1647,7 +1712,7 @@
   // --------------------------------------------------------------- keyboard
   document.addEventListener("keydown", (e) => {
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && projectDialog.open) return;       // half-written: a shortcut must not act behind it
+    if (mod && (projectDialog.open || addressDialog.open)) return;       // half-written: a shortcut must not act behind it
     if (mod && e.key.toLowerCase() === "n") { e.preventDefault(); $("new-chat").click(); }
     else if (mod && e.key.toLowerCase() === "k") {
       e.preventDefault();
@@ -1714,6 +1779,7 @@
       return true;
     },
     open_data_folder: () => false,
+    set_address: (kind, name) => kind !== "name" || !!name,
     set_wake_word: (on) => { if (micOn) receive({ type: "awake", awake: !on }); return true; },
     facts: () => demoStore.facts,
     connections: () => ({ on: true, text: demoStore.mcp || "", problem: "", servers: demoStore.servers || [] }),
@@ -1870,6 +1936,9 @@
     }
     if (settings.demo) demoMode = true;
     windowSettings = settings;
+    address = settings.address || null;
+    drawAddress();
+    if (live() && !address) askAddress();
     if (live()) { call("set_wake_word", wakeWord, lang); api().ready(); } else demo();
   }
   window.addEventListener("pywebviewready", begin);

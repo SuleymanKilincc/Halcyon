@@ -185,6 +185,13 @@ body.side-hidden .sidebar { margin-left: calc(-1 * var(--side-width) - 24px); }
 .move-list button { font: inherit; font-size: 12px; padding: 4px 8px; text-align: left; color: var(--accent); background: transparent; border: 0; border-radius: 6px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .move-list button:hover, .move-list button:focus-visible { background: var(--panel-2); outline: none; }
 
+.address-kinds { display: grid; gap: 6px; margin-bottom: 12px; }
+.address-kinds label { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 11px; cursor: pointer; }
+.address-kinds label:hover, .address-kinds label:has(input:checked) { border-color: var(--accent); }
+.address-kinds input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.address-kinds b { display: block; font-size: 13px; font-weight: 600; }
+.address-kinds small { font-size: 12px; color: var(--text-2); }
+.field[hidden] { display: none; }
 .field { display: block; margin: 12px 0; font-size: 13px; }
 .field > span { display: block; margin-bottom: 5px; color: var(--muted); }
 .field small { display: block; margin-top: 5px; font-size: 12px; color: var(--muted); }

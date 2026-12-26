@@ -412,7 +412,7 @@ def test_an_empty_reply_is_sent_back_once_to_act():
 def test_an_empty_final_answer_says_it_could_not_finish_instead_of_nothing():
     llm = make_llm([[tool_call("shout", word="a")], [text("")]], tools=[shout])
     llm.max_tool_rounds = 1
-    assert "".join(llm.stream("go", language="tr")) == "Bunu tamamlayamadım efendim."
+    assert "".join(llm.stream("go", language="tr")) == "Bunu tamamlayamadım."
 
 
 # ------------------------------------------------- found in review of PR #3, and measured weak points
@@ -841,7 +841,7 @@ def test_an_announcement_repeated_after_nudges_is_not_said_and_then_admitted():
     llm = make_llm([[text(same)], [text(same)], [text(same)]], tools=[shout])
     reply = "".join(llm.stream("C:/docs/meeting.docx toplantı hangi gün?", language="tr"))
     assert reply.count(same) == 0
-    assert reply.strip() == "Bunu tamamlayamadım efendim."
+    assert reply.strip() == "Bunu tamamlayamadım."
 
 
 def test_a_nudged_round_that_answers_is_said():

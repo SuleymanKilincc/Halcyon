@@ -41,6 +41,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from core import attachments
+from core.address import Address
 from core.approval import ANSWER_SECONDS
 
 Emit = Callable[[dict], None]
@@ -168,6 +169,7 @@ class Session:
 
         self.history = history
         self.chat_id: int | None = None     # the saved chat on screen; None until its first message
+        self.address = Address()            # how the user is addressed, from the next message on
         self.project: dict | None = None    # the project of the chat on screen, or of the next one
         self._reply: list[str] = []         # the reply being written, to be saved when it is done
         self._reply_via = "text"
@@ -259,6 +261,8 @@ class Session:
             if assistant.close is not None:
                 assistant.close()
             return
+        if hasattr(assistant.llm, "address"):
+            assistant.llm.address = lambda: self.address
         if self.history is not None:
             from core import project
 

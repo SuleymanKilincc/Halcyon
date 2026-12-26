@@ -935,7 +935,7 @@ def test_when_part_of_it_was_done_the_reply_says_which_part():
                     [tool_call("write_file", file_path="C:/t/b.txt", content="x")],
                     [text("Both files have been written.")]], tools=mixed_tools())
     shown = "".join(llm.stream("Write the files C:/t/a.txt and C:/t/b.txt", language="en"))
-    assert shown.startswith("Only part of it was done, sir.")
+    assert shown.startswith("Only part of it was done.")
     assert "Done: a.txt (write)." in shown and "succeed: b.txt (write)." in shown
 
 
