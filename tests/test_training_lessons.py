@@ -50,6 +50,19 @@ def test_nothing_of_this_computer_is_in_a_lesson(assistants):
     assert "{environment}" not in whole and "Environment: Windows." in whole
 
 
+def test_a_lesson_made_on_linux_is_the_same(assistants, monkeypatch):
+    import platform
+    from types import SimpleNamespace
+
+    from core import voice_tools
+
+    here = lessons.lesson(TALK, assistants)[0]
+    monkeypatch.setattr(voice_tools, "sys", SimpleNamespace(platform="linux"))
+    monkeypatch.setattr(platform, "system", lambda: "Linux")
+    there = lessons.lesson(TALK, {})[0]
+    assert there == here and "PowerShell" in there["messages"][0]["content"]
+
+
 def test_a_file_task_keeps_its_call_and_its_result(assistants):
     made, why = lessons.lesson(TASK, assistants)
     assert why == "" and "home folder is C:/Users/deniz." in made["messages"][0]["content"]

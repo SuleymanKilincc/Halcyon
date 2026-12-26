@@ -26,6 +26,7 @@ import tempfile
 from collections import Counter
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from training.talk import saved
@@ -75,6 +76,7 @@ class Result:
 def assistant(spoken: bool) -> Any:  # noqa: ANN401
     """Halcyon in general mode as the window runs it, typed to or spoken to, with nothing behind it."""
     from core.llm import SPOKEN_TOOL_ROUNDS, TYPED_TOOL_ROUNDS, build_llm
+    from core import voice_tools
     from core.memory import Memory, memory_tools
     from core.profiles import PERFORMANCE
     from core.router import ModeController
@@ -86,7 +88,12 @@ def assistant(spoken: bool) -> Any:  # noqa: ANN401
     finally:
         memory.close()
     controller = ModeController(llm, spoken=spoken, installed=lambda: None, capabilities=lambda _model: {"tools"})
-    system = controller._system_for(controller.general, True)
+    # Halcyon runs on Windows and says so ("PowerShell"). The lessons may be made on Colab.
+    real, voice_tools.sys = voice_tools.sys, SimpleNamespace(platform="win32")
+    try:
+        system = controller._system_for(controller.general, True)
+    finally:
+        voice_tools.sys = real
     # The folders of this computer are in the prompt. A lesson gets those of a made-up user (see `home_of`).
     here = environment_statement()
     if here not in system:
@@ -176,6 +183,22 @@ def lesson(record: dict, assistants: dict[bool, Any]) -> tuple[dict | None, str]
             "messages": [*last["messages"], {"role": "assistant", "content": turns[-1]["content"]}]}, ""
 
 
+def in_order(schema: Any) -> Any:  # noqa: ANN401
+    """
+    A tool's parameters with their fields in the order Ollama writes them: type, items, required, properties,
+    description, enum. Compared on 26 December 2026 with what Ollama 0.40 renders for this model.
+    """
+    if not isinstance(schema, dict):
+        return schema
+    first = [key for key in ("type", "$defs", "items", "required", "properties", "description", "enum") if key in schema]
+    ordered = {key: schema[key] for key in [*first, *(key for key in schema if key not in first)]}
+    if isinstance(ordered.get("properties"), dict):
+        ordered["properties"] = {name: in_order(value) for name, value in ordered["properties"].items()}
+    if "items" in ordered:
+        ordered["items"] = in_order(ordered["items"])
+    return ordered
+
+
 def rendered(made: dict, template: str) -> str:
     """The lesson as the text the model reads, by the model's own template (chat_template.jinja)."""
     import jinja2
@@ -184,7 +207,9 @@ def rendered(made: dict, template: str) -> str:
     env.filters["tojson"] = lambda value, ensure_ascii=False: json.dumps(value, ensure_ascii=ensure_ascii)
     # "generation" only marks the answers for the trainer. `parts` finds them by their own signs.
     plain = re.sub(r"\{%-?\s*(?:end)?generation\s*-?%\}", "", template)
-    return env.from_string(plain).render(messages=made["messages"], tools=made["tools"], add_generation_prompt=False)
+    tools = [{"type": "function", "function": {**tool["function"], "parameters": in_order(tool["function"]["parameters"])}}
+             for tool in made["tools"] or []]
+    return env.from_string(plain).render(messages=made["messages"], tools=tools, add_generation_prompt=False)
 
 
 def parts(text: str) -> list[tuple[str, bool]]:

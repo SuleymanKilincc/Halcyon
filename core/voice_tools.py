@@ -18,6 +18,7 @@ confirmation is spoken and has to be answered out loud.
 from __future__ import annotations
 
 import platform
+import sys
 from pathlib import Path
 from typing import Any
 
