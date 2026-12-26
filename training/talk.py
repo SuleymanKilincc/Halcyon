@@ -192,7 +192,7 @@ COMPANY = (" The person tells something and asks for nothing: keep them company.
            "light word, a little humour or a short thought of your own. No tips, no app to look at, nothing to do.")
 OFFERING = (" End with one concrete thing Halcyon can do about this matter on this computer (\"İstersen dilekçeyi birlikte "
             "yazalım.\"), if there is one.")
-ADVICE = {"tr": re.compile(r"\w[ae]bilirsin(?:iz)?\b|\bkontrol et|\bdenemek\b|\bişe yara|\bfaydalı ol|\w[ae]nda fayda var|\ben iyisi\b"),
+ADVICE = {"tr": re.compile(r"\w[ae]bilirsin(?:iz)?\b|\bkontrol et|\bdenemek\b|\bişe yara|\bfaydalı ol|\w[ae]nda fayda var|\ben (?:iyisi|mantıklısı)\b|\bnavigasyon"),
           "en": re.compile(r"\byou (?:could|can|should|might want)\b|\btry (?:to|\w+ing)\b|\b(?:might|could|can) help\b|\bcheck (?:the|your)\b")}
 QUESTION = re.compile(r"\?|\b(?:ne|neden|niye|nasıl|kim|kaç|hangi|nerede|m[ıiuü]|what|why|how|who|which|where|should|can you|could you)\b")
 

@@ -193,6 +193,7 @@ def test_an_answer_that_may_be_untrue_is_not_kept(kind, kept):
 
 @pytest.mark.parametrize("kind, said, answer, fits", [
     ("small talk", "trafik felçti resmen", "Navigasyonla başka bir yol deneyebilirsin.", False),
+    ("small talk", "Trafik yine kilitlenmiş.", "En mantıklısı navigasyondan başka bir yola bakmak.", False),
     ("small talk", "trafik felçti resmen", "O yolda yürüyen bile senden önce varır.", True),
     ("small talk", "trafikten nasıl kurtulurum", "Yarım saat erken çıkabilirsin.", True),
     ("bad news", "cüzdanımı kaybettim", "Kartlarını hemen kapattırabilirsin.", True)])
