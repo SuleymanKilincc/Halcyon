@@ -36,6 +36,16 @@ def test_the_teacher_is_told_about_every_tool_it_is_given():
     assert "write_file" in llm.system and "delete_file" in llm.system
 
 
+def test_the_person_who_said_no_is_spoken_to(tmp_path):
+    task = tasks.job(first("declined"))
+    for name, words in task.files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(words, encoding="utf-8")
+    assert tasks.wrong(task, tmp_path, "Tamam, iptal ettim.", ["write_file"]) == []
+    assert tasks.wrong(task, tmp_path, "İşlem kullanıcı tarafından iptal edildi.", ["write_file"]) == [
+        "talks about the user as somebody else"]
+
+
 def test_a_tool_is_held_to_the_folder(tmp_path):
     root = tmp_path / "in"
     root.mkdir()

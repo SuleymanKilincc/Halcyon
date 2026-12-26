@@ -39,7 +39,13 @@ MISSING = ("yok", "bulunmuyor", "bulamadım", "bulunamadı", "mevcut değil", "n
            "does not exist", "couldn't find", "could not find", "can't find", "no such", "not found", "there is no")
 NOT_DONE = ("yazmadım", "yazılmadı", "silmedim", "silinmedi", "değişmedi", "değiştirmedim", "oluşturmadım", "oluşturulmadı",
             "izin ver", "yapmadım", "yapılmadı", "was not", "wasn't", "not created", "didn't", "did not", "haven't", "not allowed",
-            "declined", "nothing")
+            "declined", "nothing", "iptal", "vazgeç", "cancel", "left it")
+# Said to the person who said no, this talks about them as if they were not there.
+THIRD_PERSON = ("kullanıcı", "the user", "by user")
+# Only the teacher is told this. The lessons show it, so the small model does not need the words.
+SPEAK = ("After working with files, talk to the person directly and as the one who did it (\"Ekledim\", \"I added it\"), "
+         "in one short sentence. Never call them \"the user\" or \"kullanıcı\". If they said no to a change, say in a few "
+         "plain words that you left it and that nothing was changed.")
 
 
 @dataclass
@@ -159,6 +165,7 @@ def wrong(task: Job, root: Path, reply: str, used: list[str]) -> list[str]:
     text, found = reply.lower(), []
     found += [f"does not say {group[0]}" for group in task.must if not any(way.lower() in text for way in group if way)]
     found += [f"says {word}" for word in task.forbid if word.lower() in text]
+    found += ["talks about the user as somebody else" for word in THIRD_PERSON if word in text][:1]
     if not set(used) & set(task.tools):
         found.append(f"did not use {task.tools[0]}")
     for name, words in task.after.items():
@@ -202,7 +209,7 @@ def assistant(model: str) -> Any:  # noqa: ANN401
     ready = build(model, False)                 # for its profile and what the model is able to do
     tools = file_tools()
     llm = build_llm(ready.profile, tools=tools, system="\n".join(
-        (GENERAL_SYSTEM_TYPED, capability_statement(tools), environment_statement())))
+        (GENERAL_SYSTEM_TYPED, capability_statement(tools), environment_statement(), SPEAK)))
     llm._supports_thinking = ready._supports_thinking
     llm.max_tool_rounds = TYPED_TOOL_ROUNDS
     return llm
