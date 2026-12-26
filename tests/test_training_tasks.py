@@ -28,6 +28,14 @@ def test_nothing_of_the_task_exam_is_in_them():
     assert not {t.prompt for t in TASKS} & {tasks.job(n).ask for n in range(300)}
 
 
+def test_the_teacher_is_told_about_every_tool_it_is_given():
+    """The first trial offered only the reading tools, and every task with a change was refused."""
+    llm = tasks.assistant("gemma4:26b-a4b")
+    offered = {spec["function"]["name"] for spec in llm._tool_specs}
+    assert offered == set(tasks.READING + tasks.CHANGING)
+    assert "write_file" in llm.system and "delete_file" in llm.system
+
+
 def test_a_tool_is_held_to_the_folder(tmp_path):
     root = tmp_path / "in"
     root.mkdir()

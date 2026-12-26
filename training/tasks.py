@@ -192,11 +192,32 @@ def messages_of(history: list[dict], root: Path, home: str) -> list[dict]:
             for message in history]
 
 
+def assistant(model: str) -> Any:  # noqa: ANN401
+    """Halcyon as the window runs it for a typed message, with the file tools that ask first, and `model` in it."""
+    from bench.task_eval import build
+    from core.llm import TYPED_TOOL_ROUNDS, build_llm
+    from core.modes import GENERAL_SYSTEM_TYPED
+    from core.voice_tools import capability_statement, environment_statement
+
+    ready = build(model, False)                 # for its profile and what the model is able to do
+    tools = file_tools()
+    llm = build_llm(ready.profile, tools=tools, system="\n".join(
+        (GENERAL_SYSTEM_TYPED, capability_statement(tools), environment_statement())))
+    llm._supports_thinking = ready._supports_thinking
+    llm.max_tool_rounds = TYPED_TOOL_ROUNDS
+    return llm
+
+
+def file_tools() -> list[Any]:
+    from core.voice_tools import get_voice_tools
+
+    return [tool for tool in get_voice_tools(confirmed=True) if tool.name in READING + CHANGING]
+
+
 def attempt(llm: Any, number: int, seed: int) -> tuple[dict, list[str]]:  # noqa: ANN401
     """Do task `number` once. The record, and what is wrong with it."""
     import config
     from core.address import Address
-    from core.voice_tools import get_voice_tools
 
     task, rng = job(number), random.Random(f"task-{number}-form")
     form = rng.choices(list(FORMS), list(FORMS.values()))[0]
@@ -213,7 +234,7 @@ def attempt(llm: Any, number: int, seed: int) -> tuple[dict, list[str]]:  # noqa
             (root / name).parent.mkdir(parents=True, exist_ok=True)
             (root / name).write_text(text, encoding="utf-8")
         config.set_approval_callback(lambda _operation, _details: task.allow)
-        llm._tools = {t.name: Held(t, root, used) for t in get_voice_tools(confirmed=True) if t.name in READING + CHANGING}
+        llm._tools = {t.name: Held(t, root, used) for t in file_tools()}
         llm.address = lambda: Address(form, record["name"], record["lady"])
         llm._options["seed"] = seed
         llm.reset()
@@ -277,9 +298,7 @@ def main() -> int:
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     if not args.report:
-        from bench.task_eval import build
-
-        run(build(args.model, False), args.out, args.count)
+        run(assistant(args.model), args.out, args.count)
     print(report(saved(args.out)))
     return 0
 

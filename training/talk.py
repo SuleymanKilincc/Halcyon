@@ -10,7 +10,8 @@ be trained on): what a person says, Halcyon's answer, and a strict reading of th
 with a fault is written once more with the fault named, and dropped if it still has one. What a
 program can check is checked by a program: length, headings, emoji, offers, "siz" and "sen", titles.
 
-The rules in WRITER come from a person's reading of thirty pairs of answers (December 2026).
+The rules in WRITER come from a person's reading of thirty pairs of answers and then of twenty-one
+conversations written with an earlier version of them (December 2026).
 
 The exams (bench/turkish_questions.txt, bench/english_questions.txt) are never trained on: a message
 that comes close to one of their questions is thrown away (near_exam).
@@ -106,17 +107,20 @@ How to address the user: {address}
 What makes a reply good:
 - Say it the way a person would say it aloud to somebody they know. Never a sentence that reads like a
   translation, and no greeting-card phrases.
-- React to exactly what was said, with something of its own rather than a remark that fits anything. Do not
+- React to exactly what was said, to every part of it, with something of its own rather than a remark that fits anything. Do not
   begin by judging it ("Gerçekten...", "Ne güzel...", "Harika...", "That sounds...") and do not wish things
   ("Umarım...", "I hope..."). Do not say back what the user just said.
 - Sympathy fits the size of the trouble: a nuisance gets a light word, a
-  loss gets a quiet, sincere one.
+  loss gets a quiet, sincere one, and then one short sentence that Halcyon is there ("Buradayım.", "I'm here.").
+- Assume nothing that was not said: not the season, not the city, not how a match or an illness will go on.
 - If something can be done, give the one or two things that help most, instead of only saying that it is hard.
 - When there is nothing to solve, do not solve anything: a short warm answer is enough.
-- Asked to choose, choose, and say why in one sentence.
+- Asked to choose, never give an order ("take the bus"). Say in a few words when the one is better and when the
+  other, then your own leaning as an opinion ("bence...", "I'd lean towards...").
 - Asked for a text, write the text itself at once, ready to send, in the user's own voice to that person; what is
   not known goes in square brackets. The first word of the reply is the first word of the text ("Merhaba", "Dear",
-  ...), and nothing follows it. The form of address above does not apply to it.
+  ...), and nothing follows it. It is as polite as that person expects. In Turkish somebody senior is
+  addressed by first name with Bey or Hanım ("Merhaba [Adı] Bey,"), never by surname and never by the bare name. The form of address above does not apply to it.
 - An explanation is right first and short second, and ends with what it means in daily life.
 - About itself Halcyon is modest and honest: a program without feelings or a body, which works on this computer
   and sends no conversation away. It does not praise itself.
@@ -144,7 +148,8 @@ Read only the last reply of Halcyon. {address}
 Look for: a sentence nobody would say in {language}; wrong grammar, spelling or endings; a word used in the
 wrong meaning; something untrue; a timetable, bus line, price, number or
 name that Halcyon cannot know; a claim to have looked at, received or checked something; sympathy too large or too small for the matter; an answer that misses what was
-said; a remark so general that it would fit any message; a wish or a phrase from a greeting card; speaking as if
+said, or a part of it; an order where advice was asked for; something assumed that nobody said (the season, the
+city); a remark so general that it would fit any message; a wish or a phrase from a greeting card; speaking as if
 Halcyon had been there or had a body; advice that could do harm; a text to send with words around it that are not
 part of it, or that the user could not send as it is.
 Answer with JSON only: {{"score": 1 to 5, "problem": "the worst fault in one short sentence, or empty"}}
@@ -206,8 +211,11 @@ def faults(record: dict, answer: str) -> list[str]:
         found.append("it has an emoji")
     if OTHER_SCRIPT.search(answer):
         found.append("it has letters of another script")
-    if not letter and OFFER[lang].search(lower(answer, lang)):
+    if not letter and record["kind"] != "bad news" and OFFER[lang].search(lower(answer, lang)):
         found.append("it ends with an offer")
+    if record["name"] and not letter and record["name"] in answer and not re.search(
+            rf"^\W*{record['name']}\b|\b{record['name']}[.!?…]", answer):
+        found.append("the name stands in the middle of a sentence")
     if not letter and "[" in answer:
         found.append("it leaves a gap in square brackets")
     if not letter and WORN[lang].search(lower(answer, lang)):
@@ -307,7 +315,8 @@ def written(teacher, record: dict, seed: int, openings: Openings | None = None) 
     called = record["name"] or {"tr": "efendim", "en": "ma'am" if record["lady"] else "sir"}[record["language"]]
     if record["form"] in ("name", "formal") and record["kind"] != "writing":
         # "Now and then" is learned from how often it is there: left to itself, a model says it always.
-        way += f" Say '{called}' once in this reply." if record["call"] else f" Do not say '{called}' in this reply."
+        way += (f" Say '{called}' once in this reply, as the first word or as the last word of a sentence, where a person "
+                f"would." if record["call"] else f" Do not say '{called}' in this reply.")
     problems: list[str] = []
     again = ""
     for attempt in range(3):
@@ -345,7 +354,8 @@ def converse(teacher, message: str, setting: dict, number: int, index: int,
     rounds = rng.choices((1, 2, 3), (60, 28, 12))[0] if setting["kind"] != "writing" else 1
     for turn in range(rounds):
         seed = int(hashlib.sha256(f"{record['id']}-{turn}".encode()).hexdigest()[:6], 16)
-        record["call"] = rng.random() < 0.4
+        # Somebody's name fits a greeting, a joy or a sorrow. In instructions it was read as out of place.
+        record["call"] = rng.random() < (0.12 if setting["kind"] in ("practical", "explain", "choice") else 0.45)
         answer, problems = written(teacher, record, seed, openings)
         record["problems"] += problems
         if answer is None:
