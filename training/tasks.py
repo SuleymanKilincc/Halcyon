@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from training.talk import FORMS, NAMES, TEACHER, faults, saved
+from training.talk import FORMS, NAMES, TEACHER, end_line, faults, saved
 
 READING = ("read_file", "list_directory", "search_files")
 CHANGING = ("write_file", "append_to_file", "delete_file")
@@ -261,6 +261,7 @@ def attempt(llm: Any, number: int, seed: int) -> tuple[dict, list[str]]:  # noqa
 
 
 def run(llm: Any, path: Path, count: int, dry: int = 15) -> None:  # noqa: ANN401
+    end_line(path)
     records = saved(path)
     done = {record["batch"] for record in records if "batch" in record}
     good = sum("messages" in record for record in records)

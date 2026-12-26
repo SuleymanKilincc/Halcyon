@@ -126,3 +126,14 @@ def test_a_run_goes_on_where_it_was_stopped(tmp_path):
     good = [r for r in records if r.get("turns")]
     assert all(r["turns"][-1]["role"] == "assistant" or len(r["turns"]) % 2 for r in good)
     assert "conversations kept" in talk.report(records)
+
+
+def test_the_first_record_after_a_half_line_is_not_lost(tmp_path):
+    path = tmp_path / "talk.jsonl"
+    path.write_text('{"id": "99', encoding="utf-8")
+    talk.run(Varied(), path, 6)
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == '{"id": "99' and len(talk.saved(path)) == len(lines) - 1
+    assert talk.saved(path)[0]["id"] == "0-0"
+    talk.end_line(path)
+    assert path.read_text(encoding="utf-8").splitlines() == lines     # a whole line is left as it is

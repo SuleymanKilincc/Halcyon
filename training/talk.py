@@ -385,8 +385,18 @@ def saved(path: Path) -> list[dict]:
     return [r for r in records if "batch" in r or int(r["id"].split("-")[0]) in whole]
 
 
+def end_line(path: Path) -> None:
+    """End a line a stopped run left half written, or the next record is glued to it and both are lost."""
+    if path.exists() and path.stat().st_size:
+        with path.open("rb+") as file:
+            file.seek(-1, 2)
+            if file.read(1) != b"\n":
+                file.write(b"\n")
+
+
 def run(teacher, path: Path, count: int, jobs: int = 1, each: int = 8, take: int = 3) -> None:  # noqa: ANN001
     """Add conversations to `path` until it holds `count` good ones."""
+    end_line(path)
     records = saved(path)
     done = {record["batch"] for record in records if "batch" in record}
     seen = [words(turn["text"]) for record in records for turn in record.get("turns", [])[:1]]
