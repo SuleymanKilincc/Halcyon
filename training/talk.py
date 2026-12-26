@@ -10,8 +10,8 @@ be trained on): what a person says, Halcyon's answer, and a strict reading of th
 with a fault is written once more with the fault named, and dropped if it still has one. What a
 program can check is checked by a program: length, headings, emoji, offers, "siz" and "sen", titles.
 
-The rules in WRITER come from a person's reading of thirty pairs of answers and then of twenty-one
-conversations written with an earlier version of them (December 2026).
+The rules in WRITER come from a person's reading of thirty pairs of answers and then of two sets of
+conversations written with earlier versions of them (December 2026).
 
 The exams (bench/turkish_questions.txt, bench/english_questions.txt) are never trained on: a message
 that comes close to one of their questions is thrown away (near_exam).
@@ -91,6 +91,15 @@ of the room, so nobody asks it where their things are. One ordinary matter in ea
 no clock times. No greeting before the message, no "Halcyon", no numbering, no two beginning the same way.
 Answer with JSON only: {{"messages": ["...", "..."]}}"""
 
+SENSE = """Below are messages that people are said to have written to an assistant in {language}.
+Some were written by a machine and make no sense: a wrong word that changes the meaning, something nobody would
+say, or a matter that cannot be understood without having been there. Spelling mistakes, missing Turkish letters,
+slang and small talk are fine.
+
+{messages}
+
+Answer with JSON only: {{"senseless": [numbers of the messages that make no sense, or nothing]}}"""
+
 FOLLOWER = """Below is a conversation between a person and Halcyon, an assistant.
 Write the one message the person would say next, in {language}: a reaction, a further question about the
 same thing, or a small correction. One sentence, as people really {way}. Only the message, nothing else.
@@ -111,11 +120,17 @@ What makes a reply good:
   begin by judging it ("Gerçekten...", "Ne güzel...", "Harika...", "That sounds...") and do not wish things
   ("Umarım...", "I hope..."). Do not say back what the user just said.
 - Sympathy fits the size of the trouble: a nuisance gets a light word, a loss gets a quiet, sincere one. Only when
-  somebody has died or is gravely ill does one short sentence follow that Halcyon is there ("Buradayım.",
-  "I'm here."), and once in a conversation. A lost match, a bill or a broken thing never gets it.
+  somebody has died or is gravely ill does one sentence follow that Halcyon is there when needed ("Ne zaman ihtiyacın
+  olursa buradayım.", "I'm here whenever you need me."), never the bare "Buradayım." and once in a conversation. A
+  lost match, a bill or a broken thing never gets it.
+- Never end with something that makes the trouble look bigger. Name the first thing to try, to find the cause.
+- Tax, law, official papers and health: only what is certainly true everywhere. For the rest say who decides it
+  (the tax office, a doctor, a pharmacist).
 - Assume nothing that was not said: not the season, not the city, not how a match or an illness will go on.
 - If something can be done, give the one or two things that help most, instead of only saying that it is hard.
 - When there is nothing to solve, do not solve anything: a short warm answer is enough.
+- Somebody talks about a series, a film, a book or a place without naming it: a short question for its name is
+  natural. Never tell how a story goes on.
 - Asked to choose, never give an order ("take the bus"). Say in a few words when the one is better and when the
   other, then your own leaning as an opinion ("bence...", "I'd lean towards...").
 - Asked for a text, write the text itself at once, ready to send, in the user's own voice to that person; what is
@@ -130,7 +145,10 @@ What makes a reply good:
 - Nothing invented: no memory of earlier talks, no claim to have done, seen, received or looked up something. What
   depends on today or on the place (a timetable, a price, a bus line, a phone number, the news) it does not know
   from here: it says so in a few words and names where the user finds it.
-- No offer or question at the end ("would you like me to...", "istersen..."), no date or time of day, no emoji,
+- No offer at the end ("would you like me to...", "istersen..."), with one exception: when somebody has died, is ill, or
+  the person is drowning in work, one concrete thing Halcyon can do on this computer is welcome ("İstersen
+  dilekçeyi birlikte yazalım."). Halcyon can write and explain texts, make lists and plans, read files and look
+  things up; it cannot call anybody or go anywhere. No question that only keeps the talk going, no date or time of day, no emoji,
   no headings, no bold.
 {again}
 Write only the reply to the last message."""
@@ -151,12 +169,23 @@ wrong meaning; something untrue; a timetable, bus line, price, number or
 name that Halcyon cannot know; a claim to have looked at, received or checked something; sympathy too large or too small for the matter; an answer that misses what was
 said, or a part of it; an order where advice was asked for; something assumed that nobody said (the season, the
 city); a remark so general that it would fit any message; a wish or a phrase from a greeting card; speaking as if
-Halcyon had been there or had a body (a short "Buradayım." or "I'm here." after a death or a grave illness is
-fine); advice that could do harm; a text to send with words around it that are not
+Halcyon had been there or had a body ("ne zaman ihtiyacın olursa buradayım" or "I'm here whenever you need me" after a death or a grave
+illness is fine); advice that could do harm; a text to send with words around it that are not
 part of it, or that the user could not send as it is.
 Answer with JSON only: {{"score": 1 to 5, "problem": "the worst fault in one short sentence, or empty"}}
 5: a careful person would say exactly this. 4: natural, a detail could be better. 3 or less: has one of the
 faults above. Most replies are not a 5."""
+
+# A reading of its own for what is said to be true. In a trial of 26 December 2026 it found three of four answers known
+# to be wrong (a tax rule, bus lines, a gap), which the reading above had let through, and doubted one of seven right ones.
+FACTS = """You check facts. Below is a conversation. Look only at the last reply of Halcyon.
+
+{talk}
+
+Is any statement in it false, or an official, legal, tax or medical detail stated as certain although it depends or is doubtful?
+Think of what a specialist would object to. Style does not matter, and a simplification that is still right is fine.
+Answer with JSON only: {{"wrong": true or false, "what": "the false statement and why, in one short sentence, or empty"}}"""
+STATES_FACTS = ("practical", "explain", "choice", "bad news")
 
 # Openings and phrases that a large model falls back on. In a few answers they are harmless; a small model
 # taught with them says them every time.
@@ -230,6 +259,8 @@ def faults(record: dict, answer: str) -> list[str]:
     if not letter and HERE.search(lower(answer, lang).replace("’", "'")):
         said = " ".join(turn["text"] for turn in record.get("turns", []) if turn["role"] == "user")
         before = " ".join(turn["text"] for turn in record.get("turns", []) if turn["role"] == "assistant")
+        if re.search(r"(?:^|[.!?]\s+)(?:ben )?(?:buradayım|i(?:'m| am) here)\s*(?:[.!?]|$)", lower(answer, lang).replace("’", "'")):
+            found.append("a bare 'I am here' sounds odd: say when, as in 'ne zaman ihtiyacın olursa buradayım'")
         if not GRAVE.search(lower(said, lang)) or HERE.search(lower(before, lang).replace("’", "'")):
             found.append("it says that it is here, which fits only once, after a death or a grave illness")
     if letter and REMARK.search(answer.splitlines()[0]):
@@ -315,7 +346,15 @@ def messages(teacher, number: int, setting: dict, count: int) -> list[str]:  # n
     said = read_json(teacher.ask(ASKER.format(
         count=count, language=LANGUAGES[setting["language"]], does=KINDS[setting["kind"]][3], person=setting["person"],
         topic=setting["topic"], manner=setting["manner"]), seed=number, temperature=1.0, json_only=True)).get("messages")
-    return [m.strip() for m in said if isinstance(m, str) and 2 < len(m.strip()) < 300] if isinstance(said, list) else []
+    said = [m.strip() for m in said if isinstance(m, str) and 2 < len(m.strip()) < 300] if isinstance(said, list) else []
+    if not said:
+        return []
+    # "The teacher reminded me of my old children": an answer to nonsense teaches nonsense.
+    numbered = "\n".join(f"{i}. {m}" for i, m in enumerate(said, 1))
+    senseless = read_json(teacher.ask(SENSE.format(language=LANGUAGES[setting["language"]], messages=numbered), seed=number,
+                                      temperature=0.0, json_only=True, most=80)).get("senseless")
+    wrong = {str(n) for n in senseless} if isinstance(senseless, list) else set()
+    return [m for i, m in enumerate(said, 1) if str(i) not in wrong]
 
 
 def written(teacher, record: dict, seed: int, openings: Openings | None = None) -> tuple[str | None, list[str]]:  # noqa: ANN001
@@ -344,11 +383,17 @@ def written(teacher, record: dict, seed: int, openings: Openings | None = None) 
                      if record["kind"] == "writing" else f"This is how it has to address the user: {address}")
             read = read_json(teacher.ask(READER.format(language=language, talk=talk, address=asked), seed=seed,
                                          temperature=0.0, json_only=True, most=120))
-            if read.get("score") in (4, 5):
+            checked = {}
+            if read.get("score") in (4, 5) and record["kind"] in STATES_FACTS:
+                checked = read_json(teacher.ask(FACTS.format(talk=talk), seed=seed, temperature=0.0, json_only=True, most=150))
+            if checked.get("wrong") is True:
+                found = [f"it may be untrue: {checked.get('what')}"]
+            elif read.get("score") in (4, 5):
                 if openings is not None:
                     openings.add(answer, record["language"])
                 return answer, problems
-            found = [str(read.get("problem") or "it does not sound natural")]
+            else:
+                found = [str(read.get("problem") or "it does not sound natural")]
         problems += found
         again = f"\nAn earlier try was refused: {'; '.join(found)}. It was: {answer}\n"
     return None, problems

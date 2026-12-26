@@ -157,3 +157,35 @@ def test_i_am_here_is_kept_for_a_loss(language, said, answer, fits):
               "turns": turns}
     assert any("it is here" in fault for fault in talk.faults(record, answer)) is not fits
 
+
+
+@pytest.mark.parametrize("language, answer, bare", [
+    ("tr", "Başın sağ olsun. Buradayım.", True), ("tr", "Başın sağ olsun. Ne zaman ihtiyacın olursa buradayım.", False),
+    ("en", "I'm so sorry. I'm here.", True), ("en", "He mattered to you. I'm here whenever you need me.", False)])
+def test_a_bare_i_am_here_is_written_again(language, answer, bare):
+    said = "Dedem vefat etti." if language == "tr" else "my uncle passed away"
+    record = {"kind": "bad news", "language": language, "spoken": False, "form": "casual", "name": "", "lady": False,
+              "turns": [{"role": "user", "text": said}]}
+    assert any("bare" in fault for fault in talk.faults(record, answer)) is bare
+
+
+def test_a_message_that_makes_no_sense_is_left_out():
+    class Careful(Script):
+        def ask(self, prompt, *args, **more):
+            return '{"senseless": [1, "3"]}' if '"senseless"' in prompt else super().ask(prompt, *args, **more)
+
+    setting = {"kind": "small talk", "language": "tr", "topic": "x", "person": "y", "manner": "z"}
+    assert [m.split()[0] for m in talk.messages(Careful(), 1, setting, 8)] == ["1a1", "1a3", "1a4", "1a5", "1a6", "1a7"]
+    assert len(talk.messages(Script(), 1, setting, 8)) == 8          # an answer that is no list leaves all in
+
+
+@pytest.mark.parametrize("kind, kept", [("explain", False), ("small talk", True)])
+def test_an_answer_that_may_be_untrue_is_not_kept(kind, kept):
+    class Doubting(Script):
+        def ask(self, prompt, *args, **more):
+            return '{"wrong": true, "what": "salt"}' if '"wrong"' in prompt else super().ask(prompt, *args, **more)
+
+    record = {"id": "1-0", "kind": kind, "language": "tr", "topic": "x", "spoken": False, "form": "plain", "name": "", "lady": False,
+              "call": False, "turns": [{"role": "user", "text": "Neden?"}]}
+    answer, problems = talk.written(Doubting(), record, 1)
+    assert (answer is not None) is kept and any("untrue: salt" in p for p in problems) is not kept

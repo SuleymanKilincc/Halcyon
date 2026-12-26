@@ -20,10 +20,11 @@ been run yet: the training program has been tried from end to end only on a tiny
   `bench/english_questions.txt` is thrown away, and the file tasks share no file, name or question with
   `bench/task_eval.py`.
 - **What is kept.** A conversation passes the rules a program can check and a strict second reading by the
-  teacher. A file task is kept only when the answer holds the known fact and the folder is as it should be.
+  teacher. Answers that state facts are read once more for what may be untrue. A file task is kept only when the answer holds the known fact and the folder is as it should be.
 - **Tools stay in use.** An example is no lesson when the tool loop would have asked the model again, or when the
   answer says Halcyon cannot know what it could look up.
 - **People read samples.** The first sample of 21 Turkish conversations was read as 11 good, 8 passable and
-  2 bad, and the rules were changed after it. Passing the checks is not proof that an answer sounds natural.
+  2 bad, and the rules were changed after it. Of 19 new ones after two rounds of changes, 13 were good, 6 passable
+  and none bad. Passing the checks is not proof that an answer sounds natural.
 
 No model trained on these examples exists yet.
