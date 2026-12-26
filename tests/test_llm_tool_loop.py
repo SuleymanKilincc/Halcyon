@@ -1182,3 +1182,33 @@ def test_a_turkish_note_is_not_an_english_not():
     assert claims_change("Not dosyasını sildim.") and claims_change("Not defterinize ekledim efendim.")
     assert not claims_change("The note was not deleted.") and not claims_change("Hiçbir not silindi değil.")
     assert not claims_change("Not eklenemedi.") and not claims_change("No file was created.")
+
+
+@pytest.mark.parametrize("said", [
+    "Bugün berbere uğradım, saçları biraz kısalttım.", "valla bugün maç fena geçti ya", "Bu hafta çok yoruldum.",
+    "I finally paid off that student loan today.", "My sister got married this week."])
+def test_telling_about_the_day_is_no_reason_to_search(said):
+    from core.llm import needs_the_web
+
+    assert not needs_the_web(said)
+
+
+@pytest.mark.parametrize("asked", [
+    "Bugün hava nasıl?", "bugün maç var mı", "Bugünkü hava durumu", "Bugün maçı kim kazandı", "today's weather in Ankara",
+    "Who won the match today", "Dolar bugün kaç lira oldu", "En son sürüm çıktı", "Bugün altın fiyatları arttı",
+    "What happened this week?", "The latest iPhone was announced", "Bugün deprem oldu mu"])
+def test_a_question_about_the_day_still_needs_the_web(asked):
+    from core.llm import needs_the_web
+
+    assert needs_the_web(asked)
+
+
+def test_a_remark_about_today_is_answered_at_once():
+    @tool
+    def search_web(query: str) -> str:
+        """Search the web."""
+        return "nothing"
+
+    llm = make_llm([[text("Hafiflemişsindir.")]], tools=[search_web])
+    assert "".join(llm.stream("Bugün berbere uğradım, ferahladım.", language="tr")) == "Hafiflemişsindir."
+    assert len(llm._client.requests) == 1

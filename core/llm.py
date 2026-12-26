@@ -430,6 +430,27 @@ _TIME_SENSITIVE = re.compile(
     r"\b(?:latest|newest|most recent|current version|today|this week|news|prices?|right now)\b"
     r"|en son|en yeni|son sürüm|güncel|bugün|bu hafta|haber|fiyat",
     re.IGNORECASE)
+# "I paid off my loan today" tells something and asks nothing: the day alone is no reason to search. Found on
+# 26 December 2026, when training examples were played through the loop: every such remark was sent back with
+# "search the web first". Only a sentence in the past is let through. "Bugünkü hava durumu" has no question
+# word either, and does want a search.
+_DAY_ONLY = re.compile(r"\b(?:today|this week|right now)\b|bugün|bu hafta", re.IGNORECASE)
+_ASKS = re.compile(r"\?|\b(?:what|who|when|where|which|why|how|is there|are there|did|does|do|can|could|tell|show|find|search|look up"
+                   r"|ne|neler|neden|niye|nasıl|kim|kime|kimin|kaç|kaça|kaçta|hangi|nerede|nereye|nereden"
+                   r"|m[ıiuü](?:y?[dm]\w*|s[ıi]n\w*|y[ıiuü]z)?|söyle|göster|bul|ara|araştır|bak|anlat)\b", re.IGNORECASE)
+_TOLD = re.compile(r"\w[dt][ıiuü](?:m|k|n|n[ıiuü]z|l[ae]r)?\b"
+                   r"|\b(?:i|we|he|she|they|it|my \w+|our \w+) (?:\w+ )?(?:was|were|had|got|went|came|made|took|saw|ate|won|lost|paid"
+                   r"|bought|sold|found|met|felt|slept|left|finished|\w{2,}ed)\b", re.IGNORECASE)
+
+
+def needs_the_web(prompt: str) -> bool:
+    """Is the message about something that changes over time, so that memory is not enough?"""
+    text = prompt or ""
+    if not _TIME_SENSITIVE.search(text) or mentions_path(text):
+        return False
+    only_the_day = not _TIME_SENSITIVE.search(_DAY_ONLY.sub(" ", text))
+    return not (only_the_day and _TOLD.search(text) and not _ASKS.search(text))
+
 
 # What a tool is refused with, when web content tried to reach a local file (see _guard).
 WEB_THEN_LOCAL_NOTE = ("Not done: this request has read web content, and after that a local file or folder "
@@ -1059,8 +1080,7 @@ class SpeechLLM:
         web_read = False   # content from the web or a connected program has entered this turn (see _guard)
         sources: set[str] = set()      # where it came from: "the web", or the program's name
         # "The latest error in C:/logs/server.log" is about a file, not about the world (found in review).
-        needs_search = (bool(_TIME_SENSITIVE.search(prompt or "")) and "search_web" in self._tools
-                        and not mentions_path(prompt))
+        needs_search = needs_the_web(prompt) and "search_web" in self._tools
         searched_nudge = False
         page_nudged = False
         narrowed = False           # a search far above the folder the user named was sent back
