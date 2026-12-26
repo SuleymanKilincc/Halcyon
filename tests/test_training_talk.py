@@ -40,6 +40,7 @@ def test_an_ordinary_message_is_not_taken_for_an_exam_question(said):
     ({}, "Yazık olmuş. İsterseniz yenisini tarif edeyim.", "ends with an offer"),
     ({}, "**Yazık** olmuş.", "bold"),
     ({}, "Gerçekten can sıkıcı.", "worn phrase"),
+    ({}, "Fırın için [Kısayol] kullanabilirsiniz.", "a gap"),
     ({"kind": "writing"}, "Mesajını hazırladım.\n\nMerhaba Ali Bey.", "about the text"),
     ({"kind": "writing", "form": "formal"}, "Mutluluklar dilerim efendim.", "it calls somebody"),
     ({"kind": "writing", "form": "name", "name": "Elif"}, "Sevgili Elif, geçmiş olsun.", "addressed to the user"),
@@ -91,10 +92,10 @@ def test_no_opening_becomes_a_habit():
     for n in range(3):
         assert not openings.worn("Soğuk kahve.", "tr")
         openings.add("Soğuk kahve.", "tr")
-    assert openings.worn("Soğuk hava.", "tr") and not openings.worn("Sıcak hava.", "tr")
-    for n in range(100):
+    assert openings.worn("Soğuk kahve de olur.", "tr") and not openings.worn("Soğuk hava.", "tr")
+    for n in range(200):
         openings.add(f"Kelime{n} geldi.", "tr")
-    assert not openings.worn("Soğuk hava.", "tr")
+    assert not openings.worn("Soğuk kahve.", "tr")
 
 
 def test_an_answer_the_reader_dislikes_twice_is_dropped():

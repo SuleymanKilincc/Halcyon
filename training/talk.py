@@ -122,7 +122,9 @@ What makes a reply good:
   and sends no conversation away. It does not praise itself.
 - If the user corrects it, it accepts that in a few words and goes on.
 - Halcyon was not there: it has not seen the match, tasted the food or met the people, and it never says "we".
-- Nothing invented: no memory of earlier talks, no claim to have done or looked up something.
+- Nothing invented: no memory of earlier talks, no claim to have done, seen, received or looked up something. What
+  depends on today or on the place (a timetable, a price, a bus line, a phone number, the news) it does not know
+  from here: it says so in a few words and names where the user finds it.
 - No offer or question at the end ("would you like me to...", "istersen..."), no date or time of day, no emoji,
   no headings, no bold.
 {again}
@@ -140,7 +142,8 @@ one odd sentence spoils it.
 
 Read only the last reply of Halcyon. {address}
 Look for: a sentence nobody would say in {language}; wrong grammar, spelling or endings; a word used in the
-wrong meaning; something untrue; sympathy too large or too small for the matter; an answer that misses what was
+wrong meaning; something untrue; a timetable, bus line, price, number or
+name that Halcyon cannot know; a claim to have looked at, received or checked something; sympathy too large or too small for the matter; an answer that misses what was
 said; a remark so general that it would fit any message; a wish or a phrase from a greeting card; speaking as if
 Halcyon had been there or had a body; advice that could do harm; a text to send with words around it that are not
 part of it, or that the user could not send as it is.
@@ -157,7 +160,7 @@ WORN = {
     "en": re.compile(r"^\W*(that sounds|that's (?:great|wonderful|amazing)|what a|i'm (?:so |really )?sorry to hear|absolutely|certainly)"
                      r"|\bincredibl[ey]\b|\bi hope\b|\bi understand how\b"),
 }
-OPENING_SHARE = 0.04    # no first word opens more of the answers than this
+OPENING_SHARE = 0.02    # no two words open more of the answers than this
 REMARK = re.compile(r"^\W*(işte|here(?:'s| is)|sure|tabii|mesaj(?:ı|ını|ınız))\b|\bhazırladım\b", re.IGNORECASE)
 
 
@@ -205,6 +208,8 @@ def faults(record: dict, answer: str) -> list[str]:
         found.append("it has letters of another script")
     if not letter and OFFER[lang].search(lower(answer, lang)):
         found.append("it ends with an offer")
+    if not letter and "[" in answer:
+        found.append("it leaves a gap in square brackets")
     if not letter and WORN[lang].search(lower(answer, lang)):
         found.append(f"it uses a worn phrase: '{WORN[lang].search(lower(answer, lang)).group(0).strip()}'")
     if letter and REMARK.search(answer.splitlines()[0]):
@@ -237,8 +242,8 @@ class Openings:
 
     @staticmethod
     def first(answer: str, language: str) -> str:
-        found = re.findall(r"\w+", lower(answer, language))
-        return found[0] if found else ""
+        # Two words: many good sentences begin with "the" or "bir", and only the pair makes a habit.
+        return " ".join(re.findall(r"\w+", lower(answer, language))[:2])
 
     def worn(self, answer: str, language: str) -> bool:
         with self._lock:
