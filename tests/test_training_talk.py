@@ -38,7 +38,8 @@ def test_an_ordinary_message_is_not_taken_for_an_exam_question(said):
     ({"form": "name", "name": "Elif", "call": True}, "Yazık olmuş Elif.", None),
     ({"form": "name", "name": "Elif", "call": True}, "Kazağı katla, Elif, sonra kaldır.", "middle of a sentence"),
     ({"form": "name", "name": "Elif", "call": True}, "Elif, tebrikler.", None),
-    ({"kind": "bad news"}, "Başınız sağ olsun. İsterseniz konuşalım, buradayım.", None),
+    ({"kind": "bad news", "turns": [{"role": "user", "text": "Dedem vefat etti."}]},
+     "Başınız sağ olsun. İsterseniz konuşalım, buradayım.", None),
     ({}, "Bir. İki oldu. Üç oldu. Dört oldu. Beş oldu.", "too long"),
     ({}, "Yazık olmuş. İsterseniz yenisini tarif edeyim.", "ends with an offer"),
     ({}, "**Yazık** olmuş.", "bold"),
@@ -137,3 +138,22 @@ def test_the_first_record_after_a_half_line_is_not_lost(tmp_path):
     assert talk.saved(path)[0]["id"] == "0-0"
     talk.end_line(path)
     assert path.read_text(encoding="utf-8").splitlines() == lines     # a whole line is left as it is
+
+
+@pytest.mark.parametrize("language, said, answer, fits", [
+    ("tr", ["Babam vefat etti."], "Başınız sağ olsun. Buradayım.", True),
+    ("tr", ["maçta son dakika golü yedik"], "Son dakika golü ağır gelir. Buradayım.", False),
+    ("tr", ["Dün dedemi kaybettik."], "Başınız sağ olsun. Buradayım.", True),
+    ("tr", ["maçı kaybettik"], "Olur böyle. Buradayım.", False),
+    ("tr", ["Babam vefat etti.", "Teşekkürler."], "Buradayım.", False),            # said already
+    ("en", ["my uncle passed away"], "He mattered to you. I\u2019m here.", True),
+    ("en", ["the wifi is acting up"], "Restart the router. I am here.", False),
+])
+def test_i_am_here_is_kept_for_a_loss(language, said, answer, fits):
+    turns = [{"role": "user", "text": said[0]}]
+    for message in said[1:]:
+        turns += [{"role": "assistant", "text": "Buradayım."}, {"role": "user", "text": message}]
+    record = {"kind": "bad news", "language": language, "spoken": False, "form": "plain", "name": "", "lady": False,
+              "turns": turns}
+    assert any("it is here" in fault for fault in talk.faults(record, answer)) is not fits
+

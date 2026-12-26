@@ -110,8 +110,9 @@ What makes a reply good:
 - React to exactly what was said, to every part of it, with something of its own rather than a remark that fits anything. Do not
   begin by judging it ("Gerçekten...", "Ne güzel...", "Harika...", "That sounds...") and do not wish things
   ("Umarım...", "I hope..."). Do not say back what the user just said.
-- Sympathy fits the size of the trouble: a nuisance gets a light word, a
-  loss gets a quiet, sincere one, and then one short sentence that Halcyon is there ("Buradayım.", "I'm here.").
+- Sympathy fits the size of the trouble: a nuisance gets a light word, a loss gets a quiet, sincere one. Only when
+  somebody has died or is gravely ill does one short sentence follow that Halcyon is there ("Buradayım.",
+  "I'm here."), and once in a conversation. A lost match, a bill or a broken thing never gets it.
 - Assume nothing that was not said: not the season, not the city, not how a match or an illness will go on.
 - If something can be done, give the one or two things that help most, instead of only saying that it is hard.
 - When there is nothing to solve, do not solve anything: a short warm answer is enough.
@@ -150,7 +151,8 @@ wrong meaning; something untrue; a timetable, bus line, price, number or
 name that Halcyon cannot know; a claim to have looked at, received or checked something; sympathy too large or too small for the matter; an answer that misses what was
 said, or a part of it; an order where advice was asked for; something assumed that nobody said (the season, the
 city); a remark so general that it would fit any message; a wish or a phrase from a greeting card; speaking as if
-Halcyon had been there or had a body; advice that could do harm; a text to send with words around it that are not
+Halcyon had been there or had a body (a short "Buradayım." or "I'm here." after a death or a grave illness is
+fine); advice that could do harm; a text to send with words around it that are not
 part of it, or that the user could not send as it is.
 Answer with JSON only: {{"score": 1 to 5, "problem": "the worst fault in one short sentence, or empty"}}
 5: a careful person would say exactly this. 4: natural, a detail could be better. 3 or less: has one of the
@@ -166,6 +168,11 @@ WORN = {
                      r"|\bincredibl[ey]\b|\bi hope\b|\bi understand how\b"),
 }
 OPENING_SHARE = 0.02    # no two words open more of the answers than this
+# "I am here" was read as right after a death, and as absurd after a lost match.
+HERE = re.compile(r"\bburadayım\b|\byanındayım\b|\byanınızdayım\b|\bi(?:'m| am) (?:right )?here\b")
+GRAVE = re.compile(r"\bvefat|\brahmetli|\böldü|\bölüm|\bcenaze|\b(?:anne|baba|dede|nine|kardeş|abla|abi|ağabey|teyze|hala|amca|dayı|kuzen|eş|oğl|kız|arkadaş|dost|kedi|köpe)\w* (?:\w+ )?kaybett|\bkanser|\bhastane|\byoğun bakım|\bameliyat"
+                   r"|\bdied\b|\bdeath\b|\bfuneral|\bpassed away|\bcancer\b|\bhospital|\bsurgery|\blost my (?:mother|father|mom|mum|dad|"
+                   r"grand\w+|brother|sister|son|daughter|wife|husband|uncle|aunt|cousin|friend|cat|dog)\b")
 REMARK = re.compile(r"^\W*(işte|here(?:'s| is)|sure|tabii|mesaj(?:ı|ını|ınız))\b|\bhazırladım\b", re.IGNORECASE)
 
 
@@ -220,6 +227,11 @@ def faults(record: dict, answer: str) -> list[str]:
         found.append("it leaves a gap in square brackets")
     if not letter and WORN[lang].search(lower(answer, lang)):
         found.append(f"it uses a worn phrase: '{WORN[lang].search(lower(answer, lang)).group(0).strip()}'")
+    if not letter and HERE.search(lower(answer, lang).replace("’", "'")):
+        said = " ".join(turn["text"] for turn in record.get("turns", []) if turn["role"] == "user")
+        before = " ".join(turn["text"] for turn in record.get("turns", []) if turn["role"] == "assistant")
+        if not GRAVE.search(lower(said, lang)) or HERE.search(lower(before, lang).replace("’", "'")):
+            found.append("it says that it is here, which fits only once, after a death or a grave illness")
     if letter and REMARK.search(answer.splitlines()[0]):
         found.append("it says something about the text instead of only giving the text")
     if repeats(lower(answer, lang)):
