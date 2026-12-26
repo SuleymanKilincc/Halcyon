@@ -1,0 +1,84 @@
+"""Tests for the lessons (training/lessons.py): what the model learns is what Halcyon sends."""
+
+import json
+
+import pytest
+
+from core.modes import GENERAL_SYSTEM_TYPED
+from training import lessons
+
+TALK = {"id": "3-0", "kind": "small talk", "language": "tr", "spoken": False, "form": "casual", "name": "", "lady": False,
+        "turns": [{"role": "user", "text": "Dün kar yağdı."}, {"role": "assistant", "text": "Sokaklar sessizleşmiştir."},
+                  {"role": "user", "text": "Evet, çok sessiz."}, {"role": "assistant", "text": "Karın en güzel yanı o."}]}
+HOME = "C:/Users/deniz/Desktop/Ev"
+TASK = {"id": "4-0", "kind": "value", "language": "tr", "spoken": False, "form": "plain", "name": "", "lady": False, "home": HOME,
+        "messages": [
+            {"role": "user", "content": f"{HOME}/fiyatlar.txt dosyasına göre çadır ne kadar?"},
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"function": {"name": "read_file", "arguments": {"file_path": f"{HOME}/fiyatlar.txt"}}}]},
+            {"role": "tool", "tool_name": "read_file", "content": "1| çadır: 632 TL"},
+            {"role": "assistant", "content": "Çadır 632 TL."}]}
+# A short stand-in for the model's own template, with the same signs around an answer.
+TEMPLATE = ("{%- for m in messages -%}{%- if m.role == 'assistant' -%}{%- generation -%}"
+            "{{- '<|im_start|>assistant\\n<think></think>' ~ m.content -}}"
+            "{%- for c in m.tool_calls or [] -%}{{- '<tool_call>' ~ c.function.name -}}{%- endfor -%}"
+            "{{- '<|im_end|>' -}}{%- endgeneration -%}"
+            "{%- else -%}{{- '<|im_start|>' ~ m.role ~ '\\n' ~ m.content ~ '<|im_end|>' -}}{%- endif -%}{%- endfor -%}")
+
+
+@pytest.fixture(scope="module")
+def assistants():
+    return {}
+
+
+def test_a_conversation_is_put_where_halcyon_puts_it(assistants):
+    made, why = lessons.lesson(TALK, assistants)
+    assert why == ""
+    system, first = made["messages"][0]["content"], made["messages"][1]["content"]
+    assert system.startswith(GENERAL_SYSTEM_TYPED[:80]) and "never 'siz'" in system
+    assert first.startswith("(Now: ") and "Dün kar yağdı." in first
+    assert [m["role"] for m in made["messages"]] == ["system", "user", "assistant", "user", "assistant"]
+    assert {"read_file", "search_web", "write_file", "remember"} <= {t["function"]["name"] for t in made["tools"]}
+    assert lessons.lesson(TALK, assistants)[0] == made            # the same example always gives the same lesson
+
+
+def test_nothing_of_this_computer_is_in_a_lesson(assistants):
+    from pathlib import Path
+
+    whole = json.dumps([lessons.lesson(r, assistants)[0]["messages"] for r in (TALK, TASK)], ensure_ascii=False)
+    assert Path.home().as_posix() not in whole and str(Path.home()).replace("\\", "\\\\") not in whole
+    assert "{environment}" not in whole and "Environment: Windows." in whole
+
+
+def test_a_file_task_keeps_its_call_and_its_result(assistants):
+    made, why = lessons.lesson(TASK, assistants)
+    assert why == "" and "home folder is C:/Users/deniz." in made["messages"][0]["content"]
+    assert [m["role"] for m in made["messages"][1:]] == ["user", "assistant", "tool", "assistant"]
+    assert made["messages"][2]["tool_calls"][0]["function"]["name"] == "read_file"
+
+
+def test_a_spoken_lesson_has_the_spoken_setup(assistants):
+    typed = lessons.lesson(TALK, assistants)[0]["messages"][0]["content"]
+    spoken = lessons.lesson({**TALK, "spoken": True}, assistants)[0]["messages"][0]["content"]
+    assert typed != spoken
+
+
+@pytest.mark.parametrize("answer", [
+    "Otobüs saatleri hakkında güncel bilgiye sahip değilim.", "Sefer saatlerini belediyenin sitesinden kontrol edebilirsin.",
+    "I don't have access to live scores.", "Check the airline's website for that."])
+def test_not_knowing_what_could_be_looked_up_is_not_taught(assistants, answer):
+    record = {**TALK, "turns": [TALK["turns"][0], {"role": "assistant", "text": answer}]}
+    assert lessons.lesson(record, assistants) == (None, "says it cannot know what it could look up")
+
+
+def test_only_the_answers_are_learned(assistants):
+    text = lessons.rendered(lessons.lesson(TASK, assistants)[0], TEMPLATE)
+    pieces = lessons.parts(text)
+    assert "".join(piece for piece, _ in pieces) == text
+    assert [piece for piece, learned in pieces if learned] == ["<tool_call>read_file<|im_end|>", "Çadır 632 TL.<|im_end|>"]
+
+
+def test_a_refused_example_is_no_lesson_and_what_is_left_out_is_counted():
+    made, left_out = lessons.build([{**TALK, "turns": []}, TALK, {**TALK, "id": "5-0", "turns": [
+        TALK["turns"][0], {"role": "assistant", "text": "Bilmiyorum."}]}])
+    assert [one["id"] for one in made] == ["small talk-3-0"] and sum(left_out.values()) == 1
