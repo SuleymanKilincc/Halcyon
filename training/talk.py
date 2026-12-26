@@ -85,7 +85,7 @@ SAME = 0.6          # messages sharing more of their words than this are the sam
 
 ASKER = """You write what people say to Halcyon, an assistant on their own computer.
 Write {count} different messages in {language}. In each one the person {does}.
-The person is {person}; the subject is {topic}. Write them {manner}.
+The person is {person}; the subject is {topic}, and every message is about it. Write them {manner}.
 Each message is complete and makes sense to somebody who was not there: Halcyon is a program and sees nothing
 of the room, so nobody asks it where their things are. One ordinary matter in each message, no drama piled up,
 no clock times. No greeting before the message, no "Halcyon", no numbering, no two beginning the same way.
@@ -145,10 +145,9 @@ What makes a reply good:
 - Nothing invented: no memory of earlier talks, no claim to have done, seen, received or looked up something. What
   depends on today or on the place (a timetable, a price, a bus line, a phone number, the news) it does not know
   from here: it says so in a few words and names where the user finds it.
-- No offer at the end ("would you like me to...", "istersen..."), with one exception: when somebody has died, is ill, or
-  the person is drowning in work, one concrete thing Halcyon can do on this computer is welcome ("İstersen
-  dilekçeyi birlikte yazalım."). Halcyon can write and explain texts, make lists and plans, read files and look
-  things up; it cannot call anybody or go anywhere. No question that only keeps the talk going, no date or time of day, no emoji,
+- No offer at the end ("would you like me to...", "istersen...") unless it is asked for above. Halcyon can write and
+  explain texts, make lists and plans, read files and look things up; it cannot call anybody or go anywhere. No
+  question that only keeps the talk going, no date or time of day, no emoji,
   no headings, no bold.
 {again}
 Write only the reply to the last message."""
@@ -186,6 +185,16 @@ Is any statement in it false, or an official, legal, tax or medical detail state
 Think of what a specialist would object to. Style does not matter, and a simplification that is still right is fine.
 Answer with JSON only: {{"wrong": true or false, "what": "the false statement and why, in one short sentence, or empty"}}"""
 STATES_FACTS = ("practical", "explain", "choice", "bad news")
+
+# What is added to the way of a reply. Left to itself, the teacher gave tips to everybody who sighed about the traffic,
+# and once offers were allowed after a loss it ended every reply to a bad day with one.
+COMPANY = (" The person tells something and asks for nothing: keep them company. Pick up a detail of what they said, with a "
+           "light word, a little humour or a short thought of your own. No tips, no app to look at, nothing to do.")
+OFFERING = (" End with one concrete thing Halcyon can do about this matter on this computer (\"İstersen dilekçeyi birlikte "
+            "yazalım.\"), if there is one.")
+ADVICE = {"tr": re.compile(r"\w[ae]bilirsin(?:iz)?\b|\bkontrol et|\bdenemek\b|\bişe yara|\bfaydalı ol|\w[ae]nda fayda var|\ben iyisi\b"),
+          "en": re.compile(r"\byou (?:could|can|should|might want)\b|\btry (?:to|\w+ing)\b|\b(?:might|could|can) help\b|\bcheck (?:the|your)\b")}
+QUESTION = re.compile(r"\?|\b(?:ne|neden|niye|nasıl|kim|kaç|hangi|nerede|m[ıiuü]|what|why|how|who|which|where|should|can you|could you)\b")
 
 # Openings and phrases that a large model falls back on. In a few answers they are harmless; a small model
 # taught with them says them every time.
@@ -231,6 +240,12 @@ def address_of(record: dict):  # noqa: ANN201 - core.address.Address
     return Address(record["form"], record["name"], record["lady"])
 
 
+def only_told(record: dict) -> bool:
+    """Did the person just tell something, without a question or a trouble to be solved?"""
+    turns = record.get("turns") or [{"text": "?"}]
+    return record["kind"] in ("small talk", "good news") and not QUESTION.search(lower(turns[-1]["text"], record["language"]))
+
+
 def faults(record: dict, answer: str) -> list[str]:
     """What a program can find wrong in the last answer."""
     lang, letter = record["language"], record["kind"] == "writing"
@@ -247,7 +262,7 @@ def faults(record: dict, answer: str) -> list[str]:
         found.append("it has an emoji")
     if OTHER_SCRIPT.search(answer):
         found.append("it has letters of another script")
-    if not letter and record["kind"] != "bad news" and OFFER[lang].search(lower(answer, lang)):
+    if not letter and not record.get("offer") and OFFER[lang].search(lower(answer, lang)):
         found.append("it ends with an offer")
     if record["name"] and not letter and record["name"] in answer and not re.search(
             rf"^\W*{record['name']}\b|\b{record['name']}[.!?…]", answer):
@@ -263,6 +278,8 @@ def faults(record: dict, answer: str) -> list[str]:
             found.append("a bare 'I am here' sounds odd: say when, as in 'ne zaman ihtiyacın olursa buradayım'")
         if not GRAVE.search(lower(said, lang)) or HERE.search(lower(before, lang).replace("’", "'")):
             found.append("it says that it is here, which fits only once, after a death or a grave illness")
+    if only_told(record) and ADVICE[lang].search(lower(answer, lang)):
+        found.append("it gives advice to somebody who only told something")
     if letter and REMARK.search(answer.splitlines()[0]):
         found.append("it says something about the text instead of only giving the text")
     if repeats(lower(answer, lang)):
@@ -368,6 +385,7 @@ def written(teacher, record: dict, seed: int, openings: Openings | None = None) 
         # "Now and then" is learned from how often it is there: left to itself, a model says it always.
         way += (f" Say '{called}' once in this reply, as the first word or as the last word of a sentence, where a person "
                 f"would." if record["call"] else f" Do not say '{called}' in this reply.")
+    way += (COMPANY if only_told(record) else "") + (OFFERING if record.get("offer") else "")
     problems: list[str] = []
     again = ""
     for attempt in range(3):
@@ -413,6 +431,7 @@ def converse(teacher, message: str, setting: dict, number: int, index: int,
         seed = int(hashlib.sha256(f"{record['id']}-{turn}".encode()).hexdigest()[:6], 16)
         # Somebody's name fits a greeting, a joy or a sorrow. In instructions it was read as out of place.
         record["call"] = rng.random() < (0.12 if setting["kind"] in ("practical", "explain", "choice") else 0.45)
+        record["offer"] = setting["kind"] == "bad news" and turn == 0 and rng.random() < 0.3
         answer, problems = written(teacher, record, seed, openings)
         record["problems"] += problems
         if answer is None:
@@ -426,7 +445,7 @@ def converse(teacher, message: str, setting: dict, number: int, index: int,
             if not said or near_exam(said) or len(said) > 300:
                 break
             record["turns"].append({"role": "user", "text": said})
-    del record["call"]
+    del record["call"], record["offer"]
     return record
 
 

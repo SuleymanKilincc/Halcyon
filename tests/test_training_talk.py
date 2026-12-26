@@ -38,7 +38,7 @@ def test_an_ordinary_message_is_not_taken_for_an_exam_question(said):
     ({"form": "name", "name": "Elif", "call": True}, "Yazık olmuş Elif.", None),
     ({"form": "name", "name": "Elif", "call": True}, "Kazağı katla, Elif, sonra kaldır.", "middle of a sentence"),
     ({"form": "name", "name": "Elif", "call": True}, "Elif, tebrikler.", None),
-    ({"kind": "bad news", "turns": [{"role": "user", "text": "Dedem vefat etti."}]},
+    ({"kind": "bad news", "offer": True, "turns": [{"role": "user", "text": "Dedem vefat etti."}]},
      "Başınız sağ olsun. İsterseniz konuşalım, buradayım.", None),
     ({}, "Bir. İki oldu. Üç oldu. Dört oldu. Beş oldu.", "too long"),
     ({}, "Yazık olmuş. İsterseniz yenisini tarif edeyim.", "ends with an offer"),
@@ -87,8 +87,8 @@ class Varied(Script):
 def test_a_refused_answer_is_written_again_with_its_fault_named():
     teacher = Script(bad=["Yenisini yapabilirsin."])
     answer, problems = talk.written(teacher, record(), 1)
-    assert answer == "Güzel." and "'sen'" in problems[0]
-    assert "An earlier try was refused: it says 'sen'" in teacher.asked[1]
+    assert answer == "Güzel." and any("'sen'" in problem for problem in problems)
+    assert "An earlier try was refused: " in teacher.asked[1] and "it says 'sen'" in teacher.asked[1]
 
 
 def test_no_opening_becomes_a_habit():
@@ -189,3 +189,22 @@ def test_an_answer_that_may_be_untrue_is_not_kept(kind, kept):
               "call": False, "turns": [{"role": "user", "text": "Neden?"}]}
     answer, problems = talk.written(Doubting(), record, 1)
     assert (answer is not None) is kept and any("untrue: salt" in p for p in problems) is not kept
+
+
+@pytest.mark.parametrize("kind, said, answer, fits", [
+    ("small talk", "trafik felçti resmen", "Navigasyonla başka bir yol deneyebilirsin.", False),
+    ("small talk", "trafik felçti resmen", "O yolda yürüyen bile senden önce varır.", True),
+    ("small talk", "trafikten nasıl kurtulurum", "Yarım saat erken çıkabilirsin.", True),
+    ("bad news", "cüzdanımı kaybettim", "Kartlarını hemen kapattırabilirsin.", True)])
+def test_who_only_tells_something_gets_no_advice(kind, said, answer, fits):
+    record = {"kind": kind, "language": "tr", "spoken": False, "form": "casual", "name": "", "lady": False,
+              "turns": [{"role": "user", "text": said}]}
+    assert any("advice" in fault for fault in talk.faults(record, answer)) is not fits
+
+
+def test_an_offer_is_the_exception_after_bad_news():
+    record = {"kind": "bad news", "language": "tr", "spoken": False, "form": "casual", "name": "", "lady": False,
+              "turns": [{"role": "user", "text": "Yine işleri üstüme yıktı."}]}
+    offer = "Bu kadarı haksızlık. İstersen birlikte bir liste yapalım."
+    assert "it ends with an offer" in talk.faults(record, offer)
+    assert "it ends with an offer" not in talk.faults({**record, "offer": True}, offer)
