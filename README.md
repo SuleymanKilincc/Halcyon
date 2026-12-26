@@ -173,6 +173,7 @@ The tests were checked by deliberately breaking the code: a one-character change
 core/               hardware detection, VRAM planner, placement check, LLM client, voice tools, modes (rules + conversation), model packs, file and web tool logic
 voice/              the speech pipeline: VAD, STT, TTS, audio I/O, turn state machine, CLI
 bench/              latency, recognition quality, honesty about capabilities, memory per model, code and world-keeping evaluations for the deep-mode models, technical tasks through the tool loop
+training/           programs that write examples for training the small model further; not installed
 tests/              automated tests (pytest)
 scripts/manual/     interactive checks that need a human (audio, windows, keyboard input)
 installer/          setup (install.bat): the plan from the card and the downloads with their sizes, then each step, skipped when done

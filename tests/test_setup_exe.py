@@ -26,7 +26,7 @@ LIST = "halcyon-files.txt"
 # ------------------------------------------------------------------ the package
 
 def test_nothing_halcyon_runs_imports_what_is_left_out():
-    left_out = {"bench", "scripts", "tests", "packaging"}
+    left_out = {"bench", "scripts", "tests", "packaging", "training"}
     for name in build_setup.shipped_files():
         if name.endswith(".py"):
             for node in ast.walk(ast.parse((ROOT / name).read_text(encoding="utf-8"))):
