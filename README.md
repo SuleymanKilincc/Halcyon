@@ -10,7 +10,7 @@ Halcyon listens continuously, notices when you stop talking, transcribes your sp
 
 ![Halcyon's window in its light theme: before it creates a file it shows the new content and asks for permission](docs/images/window-asks-first.webp)
 
-<sub>The window as it is on the main branch, answering about a small sample project on an RTX 4060 Laptop GPU. The 0.3.0 installer still has the earlier look.</sub>
+<sub>The window, answering about a small sample project on an RTX 4060 Laptop GPU.</sub>
 
 **Why "Halcyon"?** It is pronounced *HAL-see-un*. In Greek myth the halcyon is a bird that calms the sea, and "halcyon days" means a calm, peaceful time, which is the manner the assistant aims for. The project was called Jarvis until October 2026.
 
@@ -172,7 +172,7 @@ The tests were checked by deliberately breaking the code: a one-character change
 ```
 core/               hardware detection, VRAM planner, placement check, LLM client, voice tools, modes (rules + conversation), model packs, file and web tool logic
 voice/              the speech pipeline: VAD, STT, TTS, audio I/O, turn state machine, CLI
-bench/              latency, recognition quality, honesty about capabilities, memory per model, code and world-keeping evaluations for the deep-mode models, technical tasks through the tool loop
+bench/              latency, recognition quality, honesty about capabilities, memory per model, everyday Turkish and English, models for larger cards, code and world-keeping evaluations for the deep-mode models, technical tasks through the tool loop
 tests/              automated tests (pytest)
 scripts/manual/     interactive checks that need a human (audio, windows, keyboard input)
 installer/          setup (install.bat): the plan from the card and the downloads with their sizes, then each step, skipped when done

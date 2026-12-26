@@ -97,6 +97,32 @@ Rules at the end of the system prompt changed little. The same rules as a line a
 
 Everyday Turkish is ten questions, two seeds each, checked by a script: not too long, no heading, no emoji, no offer of help, no date, no tool, in Turkish. It does not judge whether the Turkish is good: both models still write odd sentences. Differences of two or three runs are noise. Memory use is the same for both. So MiMo is the default for new installations. A machine that has `qwen3.5:9b` and not MiMo goes on using it and downloads nothing (`PREDECESSOR` in `core/vram.py`).
 
+## Larger cards (25 and 26 December 2026)
+
+Halcyon is developed on an 8 GB card. To see what a larger one could run, ten models were measured on a rented NVIDIA L4 (24 GB) with `bench/colab/larger_cards.ipynb`, which runs `python -m bench.cards`.
+
+| Model | Memory at 8k / 16k / 32k (GiB) | Smallest card at 8k | Everyday Turkish | Everyday English | Tool tasks | Hard code | Speed here |
+|---|---|---|---|---|---|---|---|
+| `mimo-v2.6:9b` | 5.2 / 5.5 / 6.0 | 8 GB | 137/200 | 65/100 | 29/30 | 2/8 | 45 tok/s |
+| `gemma4:12b-it-qat` | 7.3 / 7.4 / 7.4 | 10 GB | 127/200 | 70/100 | 29/30 | 5/8 | 32 tok/s |
+| `bonsai-2:27b` | 7.7 / 8.2 / 9.2 | 12 GB | 114/200 | 70/100 | 27/30 | 5/8 | 28 tok/s |
+| `gpt-oss:20b` | 12.0 / 12.0 / 12.0 | 16 GB | 123/200 | 77/100 | 30/30 | 6/8 | 59 tok/s |
+| `gemma4:26b-a4b` | 16.7 / 16.6 / 17.0 | 24 GB | 146/200 | 84/100 | 30/30 | 6/8 | 107 tok/s |
+| `qwen3.5:27b` | 15.5 / 16.0 / 17.0 | 24 GB | 176/200 | 89/100 | 30/30 | 5/8 | 14 tok/s |
+| `qwen3.6:27b` | 15.3 / 15.4 / 15.5 | 24 GB | 116/200 | 66/100 | 30/30 | 6/8 | 38 tok/s |
+| `inkling-2-mini:26b-a5b` | 17.5 / 17.8 / 18.4 | 24 GB | 109/200 | 61/100 | 26/30 | 6/8 | 61 tok/s |
+| `muse-glimmer-1.5:30b` | 16.5 / 16.6 / 16.3 | 24 GB | 145/200 | 79/100 | 30/30 | 7/8 | 50 tok/s |
+| `qwen3.6:35b-a3b` | 20.1 / 20.2 / 20.2 | 24 GB | 122/200 | 78/100 | 30/30 | 5/8 | 87 tok/s |
+
+- **Memory** is what the model needs when it fits whole. The smallest card is worked out from it, with room for the large Whisper, the desktop and some headroom (`core/vram.py`). No smaller card was tried.
+- **Everyday Turkish and English** count answers without a fault a script can find: too long, an offer at the end, a wrong fact, another language and so on (`bench/turkish_eval.py`). Turkish is 100 questions and English 50, each typed and spoken, one seed.
+- **Tool tasks** are the 15 of `bench/task_eval.py` with two seeds, and **hard code** the eight of `bench/code_eval.py`.
+- **The score is not naturalness.** Of 30 pairs of Turkish answers read without knowing which model wrote them, one reader who speaks Turkish as a mother tongue found `gemma4:26b-a4b` more natural in 18 and `qwen3.5:27b` in 4, though the second scored 176 against 146: its answers are brief, and stiff.
+- **What stands out.** For 8 GB, MiMo holds its place in Turkish but is weak at code. On 10 to 16 GB nothing measured beat it in everyday Turkish; what such a card buys is code and, with `gpt-oss:20b`, all the tool tasks. Only `gemma4:26b-a4b`, `qwen3.5:27b` and `muse-glimmer-1.5:30b` on 24 GB did better in Turkish.
+- The speed belongs to the L4, which is slower than many desktop cards. Differences of a few answers are noise.
+
+The installer does not use these figures yet.
+
 ## What this evidence does not show
 
 - **One machine, one run per model.** Differences of one task are noise; only the large gaps (the 26B model against everything else on the hard set and on facts) mean something. Variation between runs of the same model was not measured.
@@ -105,7 +131,7 @@ Everyday Turkish is ten questions, two seeds each, checked by a script: not too 
 - **The Light model was measured with a 1200-token cap** and all four of its hard-set failures hit it; it was not re-run with a larger cap, so its hard-set score is a floor.
 - **Worlds were five turns long.** Consistency over an hour is untested and needs a persistent world file (see "Not done yet" in [MODES.md](MODES.md)).
 - **The English world prompt in `bench/world_session.py` is a cleaned version** (it states Captain Halle's gender, which the Turkish run did); the English probes are the ones that were run, the English world session has not been re-run with it.
-- **Other machines.** Nothing below 8 GB of VRAM with 32 GB of RAM, nothing with the model fully on a large card, nothing on non-NVIDIA hardware was run. The packs are estimates there, and `--info` says which are which.
+- **Other machines.** Nothing below 8 GB of VRAM with 32 GB of RAM, the deep-mode tests with the model fully on a large card were not run, nothing on non-NVIDIA hardware was run. The packs are estimates there, and `--info` says which are which.
 - **Quantisation.** Every model was run at Ollama's default; a different quantisation of the same model may behave differently.
 
 ## Finding new candidates
