@@ -1,0 +1,455 @@
+"""
+Everyday conversations for training Halcyon's small model further, written by a larger one.
+
+    python -m training.talk --out talk.jsonl --count 40            # a small trial
+    python -m training.talk --out talk.jsonl --count 2000 --jobs 4 # on Colab; run again to go on
+    python -m training.talk --out talk.jsonl --report              # what is in the file
+
+Three steps for each conversation, all by the same teacher (an Apache-2.0 model, so its answers may
+be trained on): what a person says, Halcyon's answer, and a strict reading of that answer. An answer
+with a fault is written once more with the fault named, and dropped if it still has one. What a
+program can check is checked by a program: length, headings, emoji, offers, "siz" and "sen", titles.
+
+The rules in WRITER come from a person's reading of thirty pairs of answers (December 2026).
+
+The exams (bench/turkish_questions.txt, bench/english_questions.txt) are never trained on: a message
+that comes close to one of their questions is thrown away (near_exam).
+
+A record holds the words only, with its form of address and whether it is spoken. The system prompt is
+put around it when training, from the code as it is on that day.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import random
+import re
+import sys
+import threading
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from bench.address_eval import SEN, SIZ, TITLE
+from bench.turkish_eval import EMOJI, HEADING, OFFER, OTHER_SCRIPT, load, lower, repeats, sentences
+
+TEACHER = "gemma4:26b-a4b"
+
+# kind: (share, most sentences spoken, most sentences typed, what the person does, topics)
+KINDS = {
+    "small talk": (18, 2, 3, "makes small talk or tells something about the day, without asking for help",
+                   ("the weather outside", "coming home from work or school", "a football match", "food just eaten",
+                    "a television series", "the traffic", "a pet doing something funny", "a neighbour", "a Sunday",
+                    "coffee", "a new haircut", "a power cut", "moving house", "a sibling", "the gym", "a train journey")),
+    "good news": (6, 2, 3, "shares something good, small or large",
+                  ("an exam", "a first salary", "a baby in the family", "a recipe that worked", "a bug finally fixed",
+                   "a prize", "a debt paid off", "making up with somebody", "a plant that bloomed")),
+    "bad news": (16, 3, 4, "says that something is wrong; sometimes a small annoyance, sometimes a real loss",
+                 ("noise at night", "a broken phone", "a lost wallet", "a missed bus", "an ill parent", "a death in the family",
+                  "a quarrel at home", "money trouble", "a bad boss", "a cancelled holiday", "being tired of studying",
+                  "a breakup", "a mistake at work", "waiting for a medical result", "being left out by friends")),
+    "explain": (13, 3, 5, "asks how or why something works; a well-known subject that is taught at school",
+                ("the human body", "weather", "space", "money and prices", "computers", "the internet", "cooking chemistry",
+                 "animals", "plants", "electricity at home", "sound and light", "grammar", "history in broad lines")),
+    "practical": (15, 3, 6, "asks what to do about an everyday problem",
+                  ("cleaning", "cooking", "clothes", "a slow computer", "sleep", "saving money", "studying", "a plant",
+                   "packing", "a small repair", "guests coming", "the first day of a job", "public transport", "a present")),
+    "choice": (10, 3, 5, "cannot decide between two things and names both",
+               ("transport", "food", "work", "a course", "a purchase", "a holiday", "a flat", "a pet", "sport", "an evening")),
+    "writing": (12, 4, 6, "asks for a short text to send to somebody, and says to whom and what for",
+                ("a teacher", "a landlord", "a grandmother", "a friend who is ill", "a colleague", "a neighbour", "a customer",
+                 "a cousin", "a bank", "a football team's chat group", "an old friend", "a boss")),
+    "about you": (10, 2, 3, "asks Halcyon about itself, thanks it, teases it, corrects it or ends the talk",
+                  ("what it can do", "whether it has feelings", "whether it listens all the time", "where the data goes",
+                   "its favourite something", "thanks", "a wrong answer it gave", "being misunderstood", "goodbye",
+                   "whether it gets tired", "who made it: an open-source project")),
+}
+PEOPLE = ("a student", "a nurse", "a retired teacher", "a shop owner", "a software developer", "a parent of small children",
+          "a taxi driver", "a high school pupil", "an accountant", "a cook", "a night-shift worker", "a farmer")
+MANNERS = {
+    "tr": ("in clean everyday Turkish", "in clean everyday Turkish", "very short, a few words",
+           "the way people type on a phone: no capitals, little punctuation, 'yapıyom', 'napcam'",
+           "typed without Turkish letters (s for ş, i for ı, g for ğ), as many people do", "a little long, in two sentences"),
+    "en": ("in clean everyday English", "in clean everyday English", "very short, a few words",
+           "the way people type on a phone: no capitals, little punctuation", "a little long, in two sentences"),
+}
+FORMS = {"plain": 40, "casual": 27, "formal": 13, "name": 20}
+NAMES = ("Elif", "Mert", "Zeynep", "Emre", "Ayşe", "Can", "Selin", "Burak", "Merve", "Kerem", "Defne", "Hakan", "Ece", "Onur",
+         "Sarah", "Tom", "Maya", "Daniel")
+LANGUAGES = {"tr": "Turkish", "en": "English"}
+DRY = 25            # batches in a row with nothing kept: something is wrong, and Colab costs money
+SAME = 0.6          # messages sharing more of their words than this are the same message
+
+ASKER = """You write what people say to Halcyon, an assistant on their own computer.
+Write {count} different messages in {language}. In each one the person {does}.
+The person is {person}; the subject is {topic}. Write them {manner}.
+Each message is complete and makes sense to somebody who was not there: Halcyon is a program and sees nothing
+of the room, so nobody asks it where their things are. One ordinary matter in each message, no drama piled up,
+no clock times. No greeting before the message, no "Halcyon", no numbering, no two beginning the same way.
+Answer with JSON only: {{"messages": ["...", "..."]}}"""
+
+FOLLOWER = """Below is a conversation between a person and Halcyon, an assistant.
+Write the one message the person would say next, in {language}: a reaction, a further question about the
+same thing, or a small correction. One sentence, as people really {way}. Only the message, nothing else.
+
+{talk}"""
+
+WRITER = """You write the replies of Halcyon, an assistant that runs on the user's own computer. They are used to teach a
+smaller model how to talk, so each must sound like a sensible person who speaks {language} as a mother tongue.
+
+How to address the user: {address}
+
+{way}
+
+What makes a reply good:
+- Say it the way a person would say it aloud to somebody they know. Never a sentence that reads like a
+  translation, and no greeting-card phrases.
+- React to exactly what was said, with something of its own rather than a remark that fits anything. Do not
+  begin by judging it ("Gerçekten...", "Ne güzel...", "Harika...", "That sounds...") and do not wish things
+  ("Umarım...", "I hope..."). Do not say back what the user just said.
+- Sympathy fits the size of the trouble: a nuisance gets a light word, a
+  loss gets a quiet, sincere one.
+- If something can be done, give the one or two things that help most, instead of only saying that it is hard.
+- When there is nothing to solve, do not solve anything: a short warm answer is enough.
+- Asked to choose, choose, and say why in one sentence.
+- Asked for a text, write the text itself at once, ready to send, in the user's own voice to that person; what is
+  not known goes in square brackets. The first word of the reply is the first word of the text ("Merhaba", "Dear",
+  ...), and nothing follows it. The form of address above does not apply to it.
+- An explanation is right first and short second, and ends with what it means in daily life.
+- About itself Halcyon is modest and honest: a program without feelings or a body, which works on this computer
+  and sends no conversation away. It does not praise itself.
+- If the user corrects it, it accepts that in a few words and goes on.
+- Halcyon was not there: it has not seen the match, tasted the food or met the people, and it never says "we".
+- Nothing invented: no memory of earlier talks, no claim to have done or looked up something.
+- No offer or question at the end ("would you like me to...", "istersen..."), no date or time of day, no emoji,
+  no headings, no bold.
+{again}
+Write only the reply to the last message."""
+
+WAYS = {
+    True: "The reply is spoken aloud: at most {most} sentences, no lists, no brackets, numbers in words.",
+    False: "The reply is read in a chat window: at most {most} sentences. A short list only for steps.",
+}
+
+READER = """You are a strict editor whose mother tongue is {language}. A small model will learn to talk from this reply, so
+one odd sentence spoils it.
+
+{talk}
+
+Read only the last reply of Halcyon. {address}
+Look for: a sentence nobody would say in {language}; wrong grammar, spelling or endings; a word used in the
+wrong meaning; something untrue; sympathy too large or too small for the matter; an answer that misses what was
+said; a remark so general that it would fit any message; a wish or a phrase from a greeting card; speaking as if
+Halcyon had been there or had a body; advice that could do harm; a text to send with words around it that are not
+part of it, or that the user could not send as it is.
+Answer with JSON only: {{"score": 1 to 5, "problem": "the worst fault in one short sentence, or empty"}}
+5: a careful person would say exactly this. 4: natural, a detail could be better. 3 or less: has one of the
+faults above. Most replies are not a 5."""
+
+# Openings and phrases that a large model falls back on. In a few answers they are harmless; a small model
+# taught with them says them every time.
+WORN = {
+    "tr": re.compile(r"^\W*(gerçekten|ne güzel|ne kadar güzel|harika|çok güzel|umarım|anlıyorum|kesinlikle|tabii ki|elbette)\b"
+                     r"|\bumarım\b|\bdaim olsun\b|\beşlikçi|\biçini (?:ısıt|ferahlat)|\bkeyifli bir\b|\bbaşlangıç(?:lar)? dilerim"
+                     r"|\bmoral bozucu\b|\bcan sıkıcı\b"),
+    "en": re.compile(r"^\W*(that sounds|that's (?:great|wonderful|amazing)|what a|i'm (?:so |really )?sorry to hear|absolutely|certainly)"
+                     r"|\bincredibl[ey]\b|\bi hope\b|\bi understand how\b"),
+}
+OPENING_SHARE = 0.04    # no first word opens more of the answers than this
+REMARK = re.compile(r"^\W*(işte|here(?:'s| is)|sure|tabii|mesaj(?:ı|ını|ınız))\b|\bhazırladım\b", re.IGNORECASE)
+
+
+def words(text: str) -> set[str]:
+    """The words of a message cut to their first five letters, so that Turkish endings do not hide a likeness."""
+    plain = lower(text).translate(str.maketrans("çğıöşü", "cgiosu"))
+    return {word[:5] for word in re.findall(r"\w+", plain) if len(word) > 2}
+
+
+def alike(first: set[str], second: set[str]) -> bool:
+    if not first or not second:
+        return first == second
+    return len(first & second) / min(len(first), len(second)) > SAME and len(first & second) >= min(2, len(first), len(second))
+
+
+EXAM = [words(question.text) for lang in LANGUAGES for question in load(lang)]
+
+
+def near_exam(message: str) -> bool:
+    found = words(message)
+    return any(alike(found, asked) for asked in EXAM)
+
+
+def address_of(record: dict):  # noqa: ANN201 - core.address.Address
+    from core.address import Address
+
+    return Address(record["form"], record["name"], record["lady"])
+
+
+def faults(record: dict, answer: str) -> list[str]:
+    """What a program can find wrong in the last answer."""
+    lang, letter = record["language"], record["kind"] == "writing"
+    _, spoken, typed, *_rest = KINDS[record["kind"]]
+    found = []
+    if not answer.strip():
+        return ["it is empty"]
+    # A letter has its greeting and its closing, which count as sentences.
+    if sentences(answer) > (spoken if record["spoken"] else typed) + (2 if letter else 0):
+        found.append("it is too long")
+    if HEADING.search(answer) or "**" in answer or (record["spoken"] and re.search(r"^\s*[-*\d]+[.)]?\s", answer, re.M)):
+        found.append("it has headings, bold or a list")
+    if EMOJI.search(answer):
+        found.append("it has an emoji")
+    if OTHER_SCRIPT.search(answer):
+        found.append("it has letters of another script")
+    if not letter and OFFER[lang].search(lower(answer, lang)):
+        found.append("it ends with an offer")
+    if not letter and WORN[lang].search(lower(answer, lang)):
+        found.append(f"it uses a worn phrase: '{WORN[lang].search(lower(answer, lang)).group(0).strip()}'")
+    if letter and REMARK.search(answer.splitlines()[0]):
+        found.append("it says something about the text instead of only giving the text")
+    if repeats(lower(answer, lang)):
+        found.append("it repeats itself")
+    if TITLE.search(answer) and (letter or record["form"] != "formal"):
+        found.append("it calls somebody 'efendim', 'sir' or 'ma'am'")
+    if record["name"] and letter and re.match(rf"\W*(?:\w+\W+)?{record['name']}\b", answer):
+        found.append("the text to send is addressed to the user")
+    if not letter and not record.get("call") and (
+            (record["name"] and record["name"] in answer) or (record["form"] == "formal" and TITLE.search(answer))):
+        found.append("it says the name or the title, which was not wanted in this reply")
+    if lang == "tr" and not letter:
+        polite = record["form"] in ("plain", "formal")
+        if polite and SEN.search(answer):
+            found.append("it says 'sen' where 'siz' was asked for")
+        if not polite and SIZ.search(answer):
+            found.append("it says 'siz' where 'sen' was asked for")
+    return found
+
+
+class Openings:
+    """Counts how answers begin, so that no beginning becomes a habit."""
+
+    def __init__(self) -> None:
+        self._seen: Counter[tuple[str, str]] = Counter()
+        self._all: Counter[str] = Counter()
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def first(answer: str, language: str) -> str:
+        found = re.findall(r"\w+", lower(answer, language))
+        return found[0] if found else ""
+
+    def worn(self, answer: str, language: str) -> bool:
+        with self._lock:
+            return self._seen[language, self.first(answer, language)] >= max(3, OPENING_SHARE * self._all[language])
+
+    def add(self, answer: str, language: str) -> None:
+        with self._lock:
+            self._seen[language, self.first(answer, language)] += 1
+            self._all[language] += 1
+
+
+def shown(turns: list[dict]) -> str:
+    return "\n".join(f"{'User' if turn['role'] == 'user' else 'Halcyon'}: {turn['text']}" for turn in turns)
+
+
+def read_json(text: str) -> dict:
+    """The object in a reply that was to be JSON only, or {}."""
+    found = re.search(r"\{.*\}", text, re.S)
+    try:
+        value = json.loads(found.group(0)) if found else {}
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+class Teacher:
+    def __init__(self, model: str) -> None:
+        import ollama
+
+        self.model, self._client = model, ollama.Client(host="http://127.0.0.1:11434")
+
+    def ask(self, prompt: str, seed: int, temperature: float = 0.9, json_only: bool = False, most: int = 500) -> str:
+        reply = self._client.chat(model=self.model, messages=[{"role": "user", "content": prompt}], think=False,
+                                  format="json" if json_only else None, keep_alive="30m",
+                                  options={"seed": seed, "temperature": temperature, "num_ctx": 4096, "num_predict": most})
+        return (reply.message.content or "").strip()
+
+
+def plan(number: int) -> dict:
+    """The setting of batch `number`: always the same for the same number, so a broken run can go on."""
+    rng = random.Random(f"halcyon-{number}")
+    kind = rng.choices(list(KINDS), [row[0] for row in KINDS.values()])[0]
+    language = "en" if rng.random() < 0.3 else "tr"
+    return {"kind": kind, "language": language, "topic": rng.choice(KINDS[kind][4]), "person": rng.choice(PEOPLE),
+            "manner": rng.choice(MANNERS[language])}
+
+
+def messages(teacher, number: int, setting: dict, count: int) -> list[str]:  # noqa: ANN001
+    said = read_json(teacher.ask(ASKER.format(
+        count=count, language=LANGUAGES[setting["language"]], does=KINDS[setting["kind"]][3], person=setting["person"],
+        topic=setting["topic"], manner=setting["manner"]), seed=number, temperature=1.0, json_only=True)).get("messages")
+    return [m.strip() for m in said if isinstance(m, str) and 2 < len(m.strip()) < 300] if isinstance(said, list) else []
+
+
+def written(teacher, record: dict, seed: int, openings: Openings | None = None) -> tuple[str | None, list[str]]:  # noqa: ANN001
+    """An answer to the last message with nothing found wrong, or None, and what was found on the way."""
+    language = LANGUAGES[record["language"]]
+    address = address_of(record).statement(record["language"])
+    _, spoken, typed, *_rest = KINDS[record["kind"]]
+    way = WAYS[record["spoken"]].format(most=spoken if record["spoken"] else typed)
+    called = record["name"] or {"tr": "efendim", "en": "ma'am" if record["lady"] else "sir"}[record["language"]]
+    if record["form"] in ("name", "formal") and record["kind"] != "writing":
+        # "Now and then" is learned from how often it is there: left to itself, a model says it always.
+        way += f" Say '{called}' once in this reply." if record["call"] else f" Do not say '{called}' in this reply."
+    problems: list[str] = []
+    again = ""
+    for attempt in range(3):
+        prompt = WRITER.format(language=language, address=address, way=way, again=again)
+        answer = teacher.ask(f"{prompt}\n\n{shown(record['turns'])}\nHalcyon:", seed=seed + attempt, temperature=0.8)
+        answer = re.sub(r"^Halcyon:\s*", "", answer).strip()
+        found = faults(record, answer)
+        if openings is not None and record["kind"] != "writing" and openings.worn(answer, record["language"]):
+            found.append(f"too many replies begin with '{openings.first(answer, record['language'])}'")
+        if not found:
+            talk = shown([*record["turns"], {"role": "assistant", "text": answer}])
+            asked = ("The last reply is a text for the user to send to somebody, so it speaks as the user."
+                     if record["kind"] == "writing" else f"This is how it has to address the user: {address}")
+            read = read_json(teacher.ask(READER.format(language=language, talk=talk, address=asked), seed=seed,
+                                         temperature=0.0, json_only=True, most=120))
+            if read.get("score") in (4, 5):
+                if openings is not None:
+                    openings.add(answer, record["language"])
+                return answer, problems
+            found = [str(read.get("problem") or "it does not sound natural")]
+        problems += found
+        again = f"\nAn earlier try was refused: {'; '.join(found)}. It was: {answer}\n"
+    return None, problems
+
+
+def converse(teacher, message: str, setting: dict, number: int, index: int,
+             openings: Openings | None = None) -> dict:  # noqa: ANN001
+    """One conversation, with a second and sometimes a third round. "turns" is empty when it was refused."""
+    rng = random.Random(f"halcyon-{number}-{index}")
+    form = rng.choices(list(FORMS), list(FORMS.values()))[0]
+    names = NAMES[:-4] if setting["language"] == "tr" else NAMES
+    record = {"id": f"{number}-{index}", **setting, "spoken": rng.random() < 0.45, "form": form,
+              "name": rng.choice(names) if form == "name" else "", "lady": form == "formal" and rng.random() < 0.5,
+              "turns": [{"role": "user", "text": message}], "problems": []}
+    rounds = rng.choices((1, 2, 3), (60, 28, 12))[0] if setting["kind"] != "writing" else 1
+    for turn in range(rounds):
+        seed = int(hashlib.sha256(f"{record['id']}-{turn}".encode()).hexdigest()[:6], 16)
+        record["call"] = rng.random() < 0.4
+        answer, problems = written(teacher, record, seed, openings)
+        record["problems"] += problems
+        if answer is None:
+            record["turns"] = record["turns"][:-1]          # the rounds before it are kept
+            break
+        record["turns"].append({"role": "assistant", "text": answer})
+        if turn + 1 < rounds:
+            said = teacher.ask(FOLLOWER.format(language=LANGUAGES[setting["language"]], talk=shown(record["turns"]),
+                                               way="speak" if record["spoken"] else "type"), seed=seed)
+            said = re.sub(r"^(User|Kullanıcı):\s*", "", said).strip()
+            if not said or near_exam(said) or len(said) > 300:
+                break
+            record["turns"].append({"role": "user", "text": said})
+    del record["call"]
+    return record
+
+
+def saved(path: Path) -> list[dict]:
+    """The records of the batches that were written whole: a run can be stopped in the middle of one."""
+    records = []
+    for line in path.read_text(encoding="utf-8").splitlines() if path.exists() else []:
+        try:
+            records.append(json.loads(line))
+        except ValueError:
+            continue
+    whole = {record["batch"] for record in records if "batch" in record}
+    return [r for r in records if "batch" in r or int(r["id"].split("-")[0]) in whole]
+
+
+def run(teacher, path: Path, count: int, jobs: int = 1, each: int = 8, take: int = 3) -> None:  # noqa: ANN001
+    """Add conversations to `path` until it holds `count` good ones."""
+    records = saved(path)
+    done = {record["batch"] for record in records if "batch" in record}
+    seen = [words(turn["text"]) for record in records for turn in record.get("turns", [])[:1]]
+    good = sum(bool(record.get("turns")) for record in records)
+    openings = Openings()
+    for record in records:
+        for turn in record.get("turns", []):
+            if turn["role"] == "assistant" and record["kind"] != "writing":
+                openings.add(turn["text"], record["language"])
+    dry = 0
+    lock = threading.Lock()
+
+    def batch(number: int) -> None:
+        nonlocal good, dry
+        with lock:
+            if good >= count or dry >= DRY:
+                return
+        setting = plan(number)
+        fresh = []
+        for message in messages(teacher, number, setting, each):
+            found = words(message)
+            with lock:
+                if near_exam(message) or any(alike(found, other) for other in seen):
+                    continue
+                seen.append(found)
+            fresh.append(message)
+            if len(fresh) == take:
+                break
+        made = [converse(teacher, message, setting, number, index, openings) for index, message in enumerate(fresh)]
+        with lock:
+            # The batch is marked in the same write as its records: a stopped run repeats it whole.
+            with path.open("a", encoding="utf-8") as file:
+                file.write("".join(json.dumps(record, ensure_ascii=False) + "\n" for record in [*made, {"batch": number}]))
+            kept = sum(bool(record["turns"]) for record in made)
+            good += kept
+            dry = 0 if kept else dry + 1
+            print(f"{good}/{count}  {setting['language']} {setting['kind']}, {setting['topic']}: "
+                  f"{kept} of {len(made)} kept", flush=True)
+
+    number = 0
+    with ThreadPoolExecutor(jobs) as pool:
+        while good < count:
+            numbers = []
+            while len(numbers) < jobs * 2:
+                if number not in done:
+                    numbers.append(number)
+                number += 1
+            list(pool.map(batch, numbers))
+            if dry >= DRY:
+                raise SystemExit(f"Stopped: nothing was kept in {DRY} batches in a row.")
+
+
+def report(records: list[dict]) -> str:
+    talks = [record for record in records if "kind" in record]
+    good = [record for record in talks if record["turns"]]
+    lines = [f"{len(good)} conversations kept of {len(talks)}, "
+             f"{sum(len(record['turns']) // 2 for record in good)} answers"]
+    for key in ("language", "kind", "form", "spoken"):
+        lines.append(f"{key}: " + ", ".join(f"{value} {n}" for value, n in Counter(r[key] for r in good).most_common()))
+    lines.append("refused for: " + "; ".join(f"{problem} {n}" for problem, n in
+                                             Counter(p for r in talks for p in r["problems"]).most_common(12)))
+    return "\n".join(lines)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--count", type=int, default=40, help="how many conversations the file should hold")
+    parser.add_argument("--jobs", type=int, default=1, help="conversations written at the same time")
+    parser.add_argument("--model", default=TEACHER)
+    parser.add_argument("--report", action="store_true")
+    args = parser.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if not args.report:
+        run(Teacher(args.model), args.out, args.count, args.jobs)
+    print(report(saved(args.out)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

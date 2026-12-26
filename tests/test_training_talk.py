@@ -1,0 +1,124 @@
+"""Tests for the training conversations (training/talk.py), with a teacher that answers from a script."""
+
+import json
+
+import pytest
+
+from bench.turkish_eval import load
+from training import talk
+
+
+def record(**more):
+    return {"id": "0-0", "kind": "small talk", "language": "tr", "topic": "coffee", "person": "a cook", "manner": "",
+            "spoken": False, "form": "plain", "name": "", "lady": False, "call": False,
+            "turns": [{"role": "user", "text": "Kahvem yine soğumuş."}], "problems": [], **more}
+
+
+@pytest.mark.parametrize("lang", ["tr", "en"])
+def test_no_question_of_the_exams_can_be_trained_on(lang):
+    for question in load(lang):
+        assert talk.near_exam(question.text), question.text
+        assert talk.near_exam(question.text.upper() if lang == "en" else question.text + " ya"), question.text
+
+
+@pytest.mark.parametrize("said", ["Otobüsü iki dakikayla kaçırdım, yarım saat bekleyeceğim.", "Kiracımla anlaşamıyoruz.",
+                                  "The landlord raised the rent again.", "Çamaşır makinesi su akıtıyor, ne yapmalıyım?"])
+def test_an_ordinary_message_is_not_taken_for_an_exam_question(said):
+    assert not talk.near_exam(said)
+
+
+@pytest.mark.parametrize("more, answer, problem", [
+    ({}, "Soğuk kahve de içiliyor ama tadı başka, haklısınız.", None),
+    ({}, "Yenisini yapabilirsin.", "it says 'sen'"),
+    ({"form": "casual"}, "Yenisini yapabilirsiniz.", "it says 'siz'"),
+    ({}, "Yazık olmuş efendim.", "it calls somebody"),
+    ({"form": "formal", "call": True}, "Yazık olmuş efendim.", None),
+    ({"form": "formal"}, "Yazık olmuş efendim.", "which was not wanted"),
+    ({"form": "name", "name": "Elif"}, "Yazık olmuş Elif.", "which was not wanted"),
+    ({"form": "name", "name": "Elif", "call": True}, "Yazık olmuş Elif.", None),
+    ({}, "Bir. İki oldu. Üç oldu. Dört oldu. Beş oldu.", "too long"),
+    ({}, "Yazık olmuş. İsterseniz yenisini tarif edeyim.", "ends with an offer"),
+    ({}, "**Yazık** olmuş.", "bold"),
+    ({}, "Gerçekten can sıkıcı.", "worn phrase"),
+    ({"kind": "writing"}, "Mesajını hazırladım.\n\nMerhaba Ali Bey.", "about the text"),
+    ({"kind": "writing", "form": "formal"}, "Mutluluklar dilerim efendim.", "it calls somebody"),
+    ({"kind": "writing", "form": "name", "name": "Elif"}, "Sevgili Elif, geçmiş olsun.", "addressed to the user"),
+    ({"kind": "writing", "form": "name", "name": "Elif"}, "Ali Hocam, yarın gelemiyorum.\nElif", None),
+    ({"kind": "writing"}, "Canım, sen iyileşince görüşebilirsin herkesle.", None),
+])
+def test_what_a_program_can_find_wrong(more, answer, problem):
+    found = talk.faults(record(**more), answer)
+    assert (not found) if problem is None else any(problem in f for f in found), found
+
+
+class Script:
+    """Answers each kind of request the way the teacher would; `bad` answers come first."""
+
+    def __init__(self, bad=(), score=5):
+        self.bad, self.score, self.asked, self.batch = list(bad), score, [], 0
+
+    def ask(self, prompt, seed, temperature=0.9, json_only=False, most=500):
+        self.asked.append(prompt)
+        if '"messages"' in prompt:
+            self.batch += 1
+            return json.dumps({"messages": [f"{self.batch}a{i} {self.batch}b{i} {self.batch}c{i} aldım" for i in range(8)]})
+        if '"score"' in prompt:
+            return json.dumps({"score": self.score, "problem": "" if self.score > 3 else "odd"})
+        if "message the person would say next" in prompt:
+            return "Tamam, peki sonra?"
+        return self.bad.pop(0) if self.bad else self.good()
+
+    def good(self):
+        return "Güzel."
+
+
+class Varied(Script):
+    """Never begins twice the same way."""
+
+    def good(self):
+        return f"Kelime{len(self.asked)} güzel."
+
+
+def test_a_refused_answer_is_written_again_with_its_fault_named():
+    teacher = Script(bad=["Yenisini yapabilirsin."])
+    answer, problems = talk.written(teacher, record(), 1)
+    assert answer == "Güzel." and "'sen'" in problems[0]
+    assert "An earlier try was refused: it says 'sen'" in teacher.asked[1]
+
+
+def test_no_opening_becomes_a_habit():
+    openings = talk.Openings()
+    for n in range(3):
+        assert not openings.worn("Soğuk kahve.", "tr")
+        openings.add("Soğuk kahve.", "tr")
+    assert openings.worn("Soğuk hava.", "tr") and not openings.worn("Sıcak hava.", "tr")
+    for n in range(100):
+        openings.add(f"Kelime{n} geldi.", "tr")
+    assert not openings.worn("Soğuk hava.", "tr")
+
+
+def test_an_answer_the_reader_dislikes_twice_is_dropped():
+    answer, problems = talk.written(Script(score=2), record(), 1)
+    assert answer is None and problems == ["odd"] * 3
+
+
+def test_a_teacher_that_gives_nothing_usable_does_not_run_for_ever(tmp_path):
+    with pytest.raises(SystemExit, match="nothing was kept"):
+        talk.run(Script(score=1), tmp_path / "talk.jsonl", 5)
+
+
+def test_a_run_goes_on_where_it_was_stopped(tmp_path):
+    path = tmp_path / "talk.jsonl"
+    talk.run(Varied(), path, 6)
+    first = talk.saved(path)
+    path.write_text(path.read_text(encoding="utf-8") + '{"id": "99-0", "turns": [{}]}\n{"id": "99', encoding="utf-8")
+    assert talk.saved(path) == first                          # half a batch and half a line count for nothing
+    teacher = Varied()
+    teacher.batch = 50
+    talk.run(teacher, path, 12, jobs=3)
+    records = talk.saved(path)
+    ids = [r["id"] for r in records if "id" in r]
+    assert len(ids) == len(set(ids)) and sum(bool(r.get("turns")) for r in records) >= 12
+    good = [r for r in records if r.get("turns")]
+    assert all(r["turns"][-1]["role"] == "assistant" or len(r["turns"]) % 2 for r in good)
+    assert "conversations kept" in talk.report(records)
