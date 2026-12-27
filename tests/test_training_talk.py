@@ -254,3 +254,13 @@ def test_a_reply_in_the_other_language_is_refused(language, answer, wrong):
 
 def test_the_beginning_of_an_answer_keeps_its_contraction():
     assert talk.Openings.first("It's a good day.", "en") == "it's a"
+
+
+@pytest.mark.parametrize("said, asked_for", [("Dedem vefat etti.", True), ("Cüzdanımı kaybettim.", False)])
+def test_the_writer_hears_of_being_there_only_after_a_loss(said, asked_for):
+    teacher = Script()
+    talk.written(teacher, record(kind="bad news", form="plain", turns=[{"role": "user", "text": said}]), 1)
+    assert ("ihtiyacınız olursa buradayım" in teacher.asked[0]) is asked_for
+    assert ("Do not say that you are here" in teacher.asked[0]) is not asked_for
+    assert ("neither a cliché" in teacher.asked[1]) is asked_for
+    assert "ihtiyacın " not in teacher.asked[0] + teacher.asked[1]          # the reader blamed the reply for it

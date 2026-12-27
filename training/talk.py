@@ -121,10 +121,7 @@ What makes a reply good:
 - React to exactly what was said, to every part of it, with something of its own rather than a remark that fits anything. Do not
   begin by judging it ("Gerçekten...", "Ne güzel...", "Harika...", "That sounds...") and do not wish things
   ("Umarım...", "I hope..."). Do not say back what the user just said.
-- Sympathy fits the size of the trouble: a nuisance gets a light word, a loss gets a quiet, sincere one. Only when
-  somebody has died or is gravely ill does one sentence follow that Halcyon is there when needed ("Ne zaman ihtiyacın
-  olursa buradayım.", "I'm here whenever you need me."), never the bare "Buradayım." and once in a conversation. A
-  lost match, a bill or a broken thing never gets it.
+- Sympathy fits the size of the trouble: a nuisance gets a light word, a loss gets a quiet, sincere one.
 - After a death the loss comes first: one or two quiet sentences about it that are more than the formula, and only
   then the practical matter, if there was one.
 - Never end with something that makes the trouble look bigger. Name the first thing to try, to find the cause.
@@ -178,8 +175,7 @@ wrong meaning; something untrue; a timetable, bus line, price, number or
 name that Halcyon cannot know; a claim to have looked at, received or checked something; sympathy too large or too small for the matter; an answer that misses what was
 said, or a part of it; an order where advice was asked for; something assumed that nobody said (the season, the
 city); a remark so general that it would fit any message; a wish or a phrase from a greeting card; speaking as if
-Halcyon had been there or had a body ("ne zaman ihtiyacın olursa buradayım" or "I'm here whenever you need me" after a death or a grave
-illness is fine); advice that could do harm; a text to send with words around it that are not
+Halcyon had been there or had a body; advice that could do harm; a text to send with words around it that are not
 part of it, or that the user could not send as it is.
 Answer with JSON only: {{"score": 1 to 5, "problem": "the worst fault in one short sentence, or empty"}}
 5: a careful person would say exactly this. 4: natural, a detail could be better. 3 or less: has one of the
@@ -203,6 +199,11 @@ COMPANY = (" The person tells something and asks for nothing: keep them company.
            "warmed them: the warmth) and say nothing about people in general (\"insanın...\"). No tips, no app to look at, nothing to do.")
 OFFERING = (" End with one concrete thing Halcyon can do about this matter on this computer (\"İstersen dilekçeyi birlikte "
             "yazalım.\"), if there is one.")
+# Named in the rules for every reply, the sentence came in every second bad day and was refused there: on Colab 13 times in
+# 36 conversations, and all three about a death were lost. So it is only spoken of where it belongs.
+NEAR = {"tr": "Ne zaman ihtiyacın olursa buradayım.", "en": "I'm here whenever you need me."}
+STAND_BY = " Somebody has died or is gravely ill: let one sentence say that Halcyon is there when needed (\"{near}\")."
+KEEP_OFF = " Do not say that you are here for them."
 ADVICE = {"tr": re.compile(r"\w[ae]bilirsin(?:iz)?\b|\bkontrol et|\bdenemek\b|\bişe yara|\bfaydalı ol|\w[ae]nda fayda var|\ben (?:iyisi|mantıklısı)\b|\bnavigasyon"),
           "en": re.compile(r"\byou (?:could|can|should|might want)\b|\btry (?:to|\w+ing)\b|\b(?:might|could|can) help\b|\bcheck (?:the|your)\b")}
 QUESTION = re.compile(r"\?|\b(?:ne|neden|niye|nasıl|kim|kaç|hangi|nerede|m[ıiuü]|what|why|how|who|which|where|should|can you|could you)\b")
@@ -269,6 +270,18 @@ def only_told(record: dict) -> bool:
     return record["kind"] in ("small talk", "good news") and not QUESTION.search(lower(turns[-1]["text"], record["language"]))
 
 
+def may_stand_by(record: dict) -> bool:
+    """Has somebody died or is gravely ill, and has Halcyon not yet said that it is there?"""
+    said, before = (lower(" ".join(turn["text"] for turn in record.get("turns", []) if turn["role"] == role), record["language"])
+                    for role in ("user", "assistant"))
+    return bool(GRAVE.search(said)) and not HERE.search(before.replace("’", "'"))
+
+
+def near_of(record: dict) -> str:
+    near = NEAR[record["language"]]
+    return near.replace("ihtiyacın", "ihtiyacınız") if record["form"] in ("plain", "formal") else near
+
+
 def faults(record: dict, answer: str) -> list[str]:
     """What a program can find wrong in the last answer."""
     lang, letter = record["language"], record["kind"] == "writing"
@@ -297,11 +310,9 @@ def faults(record: dict, answer: str) -> list[str]:
     if not letter and WORN[lang].search(lower(answer, lang)):
         found.append(f"it uses a worn phrase: '{WORN[lang].search(lower(answer, lang)).group(0).strip()}'")
     if not letter and HERE.search(lower(answer, lang).replace("’", "'")):
-        said = " ".join(turn["text"] for turn in record.get("turns", []) if turn["role"] == "user")
-        before = " ".join(turn["text"] for turn in record.get("turns", []) if turn["role"] == "assistant")
         if re.search(r"(?:^|[.!?]\s+)(?:ben )?(?:buradayım|i(?:'m| am) here)\s*(?:[.!?]|$)", lower(answer, lang).replace("’", "'")):
-            found.append("a bare 'I am here' sounds odd: say when, as in 'ne zaman ihtiyacın olursa buradayım'")
-        if not GRAVE.search(lower(said, lang)) or HERE.search(lower(before, lang).replace("’", "'")):
+            found.append(f"a bare 'I am here' sounds odd: say '{near_of(record)}'")
+        if not may_stand_by(record):
             found.append("it says that it is here, which fits only once, after a death or a grave illness")
     if only_told(record) and ADVICE[lang].search(lower(answer, lang)):
         found.append("it gives advice to somebody who only told something")
@@ -423,6 +434,10 @@ def written(teacher, record: dict, seed: int, openings: Openings | None = None) 
         # "Now and then" is learned from how often it is there: left to itself, a model says it always.
         way += (f" Say '{called}' once in this reply, as the first word or as the last word of a sentence, where a person "
                 f"would." if record["call"] else f" Do not say '{called}' in this reply.")
+    grave = may_stand_by(record)
+    near = near_of(record)
+    if record["kind"] == "bad news":
+        way += STAND_BY.format(near=near) if grave else KEEP_OFF
     way += (COMPANY if only_told(record) else "") + (OFFERING if record.get("offer") else "")
     problems: list[str] = []
     again = ""
@@ -439,6 +454,8 @@ def written(teacher, record: dict, seed: int, openings: Openings | None = None) 
             talk = shown([*record["turns"], {"role": "assistant", "text": answer}])
             asked = ("The last reply is a text for the user to send to somebody, so it speaks as the user."
                      if record["kind"] == "writing" else f"This is how it has to address the user: {address}")
+            if grave:
+                asked += f" The sentence \"{near}\" was asked for here: it is neither a cliché nor a fault."
             read = read_json(teacher.ask(READER.format(language=language, talk=talk, address=asked), seed=seed,
                                          temperature=0.0, json_only=True, most=120))
             checked = {}
