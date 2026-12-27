@@ -1,6 +1,7 @@
 """Tests for the training conversations (training/talk.py), with a teacher that answers from a script."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -264,3 +265,41 @@ def test_the_writer_hears_of_being_there_only_after_a_loss(said, asked_for):
     assert ("Do not say that you are here" in teacher.asked[0]) is not asked_for
     assert ("neither a cliché" in teacher.asked[1]) is asked_for
     assert "ihtiyacın " not in teacher.asked[0] + teacher.asked[1]          # the reader blamed the reply for it
+
+
+class Client:
+    """Ollama's client: raises the errors it is given, then answers."""
+
+    def __init__(self, *errors):
+        self.errors, self.options = list(errors), []
+
+    def chat(self, **request):
+        self.options.append(request["options"])
+        if self.errors:
+            raise self.errors.pop(0)
+        return SimpleNamespace(message=SimpleNamespace(content=" Güzel. "))
+
+
+def teacher_with(*messages):
+    teacher = object.__new__(talk.Teacher)
+    teacher.model, teacher._error, teacher._client = "m", RuntimeError, Client(*map(RuntimeError, messages))
+    return teacher
+
+
+LOOPED = "prediction aborted, token repeat limit reached (status code: 500)"
+
+
+def test_a_reply_that_went_round_in_circles_is_asked_for_again():
+    teacher = teacher_with(LOOPED)
+    assert teacher.ask("p", seed=7, temperature=0.0) == "Güzel."
+    first, second = teacher._client.options
+    assert first["seed"] != second["seed"] and first["temperature"] == 0.0 < second["temperature"]
+
+
+def test_a_reply_that_never_ends_well_is_empty_and_does_not_stop_the_run():
+    assert teacher_with(LOOPED, LOOPED, LOOPED).ask("p", seed=7) == ""
+
+
+def test_any_other_error_of_ollama_is_not_hidden():
+    with pytest.raises(RuntimeError, match="not found"):
+        teacher_with("model not found").ask("p", seed=7)

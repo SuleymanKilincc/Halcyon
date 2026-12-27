@@ -390,13 +390,22 @@ class Teacher:
     def __init__(self, model: str) -> None:
         import ollama
 
-        self.model, self._client = model, ollama.Client(host="http://127.0.0.1:11434")
+        self.model, self._client, self._error = model, ollama.Client(host="http://127.0.0.1:11434"), ollama.ResponseError
 
     def ask(self, prompt: str, seed: int, temperature: float = 0.9, json_only: bool = False, most: int = 500) -> str:
-        reply = self._client.chat(model=self.model, messages=[{"role": "user", "content": prompt}], think=False,
-                                  format="json" if json_only else None, keep_alive="30m",
-                                  options={"seed": seed, "temperature": temperature, "num_ctx": 4096, "num_predict": most})
-        return (reply.message.content or "").strip()
+        """The teacher's reply, or "" where it said one word over and over three times: Ollama ends such a reply with
+        an error, and one of them stopped the large run on Colab after 321 conversations."""
+        for attempt in range(3):
+            try:
+                reply = self._client.chat(model=self.model, messages=[{"role": "user", "content": prompt}], think=False,
+                                          format="json" if json_only else None, keep_alive="30m",
+                                          options={"seed": seed + 1000 * attempt, "num_ctx": 4096, "num_predict": most,
+                                                   "temperature": max(temperature, 0.3) if attempt else temperature})
+                return (reply.message.content or "").strip()
+            except self._error as error:
+                if "aborted" not in str(error):
+                    raise
+        return ""
 
 
 def plan(number: int) -> dict:
