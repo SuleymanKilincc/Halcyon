@@ -209,3 +209,48 @@ def test_an_offer_is_the_exception_after_bad_news():
     offer = "Bu kadarı haksızlık. İstersen birlikte bir liste yapalım."
     assert "it ends with an offer" in talk.faults(record, offer)
     assert "it ends with an offer" not in talk.faults({**record, "offer": True}, offer)
+
+
+def test_no_turn_of_phrase_becomes_a_habit():
+    openings = talk.Openings()
+    for start in ("Bu", "Şu"):
+        assert not openings.fond(f"{start} insanın içini rahatlatır.", "tr")
+        openings.add(f"{start} insanın içini rahatlatır.", "tr")
+    assert openings.fond("Yol insanı yorar.", "tr") == "insanın..."
+    assert not openings.fond("Yol yorucu.", "tr") and not openings.fond("İnsanlar bekliyor.", "tr")
+
+
+@pytest.mark.parametrize("asked, answer, wrong", [
+    ("Müşteriye gecikme mesajı yaz.", "Merhaba [Adı], paketini sana ulaştıracağız.", True),
+    ("Müşteriye gecikme mesajı yaz.", "Merhaba [Adı], paketinizi size ulaştıracağız.", False),
+    ("Kardeşime mesaj yaz.", "Merhaba, paketini sana ulaştıracağım.", False)])
+def test_a_customer_is_not_called_sen(asked, answer, wrong):
+    faults = talk.faults(record(kind="writing", form="casual", turns=[{"role": "user", "text": asked}]), answer)
+    assert ("it says 'sen' to a customer" in faults) is wrong
+
+
+@pytest.mark.parametrize("answer, form, stiff", [
+    ("It is a lot to carry. That is hard.", "casual", True), ("It's a lot to carry. That is hard.", "casual", False),
+    ("It is a lot to carry. That is hard.", "formal", False), ("Paid off at last. That is good.", "casual", False)])
+def test_english_talk_has_contractions(answer, form, stiff):
+    faults = talk.faults(record(language="en", form=form, turns=[{"role": "user", "text": "I paid off my loan."}]), answer)
+    assert any("stiff" in fault for fault in faults) is stiff
+
+
+def test_both_languages_get_their_share():
+    english = sum(talk.plan(n)["language"] == "en" for n in range(2000)) / 2000
+    assert abs(english - talk.ENGLISH_SHARE) < 0.04
+
+
+@pytest.mark.parametrize("language, answer, wrong", [
+    ("en", "Sayın [Adı], iade işlemi için bir talep aldık. Saygılarımla", True),
+    ("en", "Dear [Name], your refund is on its way.", False),
+    ("tr", "Dear [Name], your refund is on its way and you have it soon.", True),
+    ("tr", "Merhaba [Adı] Bey, iadeniz için bir talep aldık.", False)])
+def test_a_reply_in_the_other_language_is_refused(language, answer, wrong):
+    faults = talk.faults(record(kind="writing", language=language, turns=[{"role": "user", "text": "x"}]), answer)
+    assert any("it is not in" in fault for fault in faults) is wrong
+
+
+def test_the_beginning_of_an_answer_keeps_its_contraction():
+    assert talk.Openings.first("It's a good day.", "en") == "it's a"

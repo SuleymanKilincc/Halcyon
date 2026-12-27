@@ -48,7 +48,7 @@ KINDS = {
                   ("an exam", "a first salary", "a baby in the family", "a recipe that worked", "a bug finally fixed",
                    "a prize", "a debt paid off", "making up with somebody", "a plant that bloomed")),
     "bad news": (16, 3, 4, "says that something is wrong; sometimes a small annoyance, sometimes a real loss",
-                 ("noise at night", "a broken phone", "a lost wallet", "a missed bus", "an ill parent", "a death in the family",
+                 ("noise at night", "a broken phone", "a lost wallet", "a missed bus", "an ill parent", "the death of a relative, a friend or a pet, which the message says in so many words",
                   "a quarrel at home", "money trouble", "a bad boss", "a cancelled holiday", "being tired of studying",
                   "a breakup", "a mistake at work", "waiting for a medical result", "being left out by friends")),
     "explain": (13, 3, 5, "asks how or why something works; a well-known subject that is taught at school",
@@ -77,8 +77,10 @@ MANNERS = {
            "the way people type on a phone: no capitals, little punctuation", "a little long, in two sentences"),
 }
 FORMS = {"plain": 40, "casual": 27, "formal": 13, "name": 20}
-NAMES = ("Elif", "Mert", "Zeynep", "Emre", "Ayşe", "Can", "Selin", "Burak", "Merve", "Kerem", "Defne", "Hakan", "Ece", "Onur",
-         "Sarah", "Tom", "Maya", "Daniel")
+NAMES = {"tr": ("Elif", "Mert", "Zeynep", "Emre", "Ayşe", "Can", "Selin", "Burak", "Merve", "Kerem", "Defne", "Hakan", "Ece", "Onur"),
+         "en": ("Sarah", "Tom", "Maya", "Daniel", "Priya", "Carlos", "Aisha", "Kenji", "Emma", "Liam", "Ingrid", "Kwame", "Elif", "Mert")}
+# In the exams of December 2026 MiMo answered 69 of 100 Turkish questions without a fault, and 65 of 100 English ones.
+ENGLISH_SHARE = 0.45
 LANGUAGES = {"tr": "Turkish", "en": "English"}
 DRY = 25            # batches in a row with nothing kept: something is wrong, and Colab costs money
 SAME = 0.6          # messages sharing more of their words than this are the same message
@@ -123,19 +125,27 @@ What makes a reply good:
   somebody has died or is gravely ill does one sentence follow that Halcyon is there when needed ("Ne zaman ihtiyacın
   olursa buradayım.", "I'm here whenever you need me."), never the bare "Buradayım." and once in a conversation. A
   lost match, a bill or a broken thing never gets it.
+- After a death the loss comes first: one or two quiet sentences about it that are more than the formula, and only
+  then the practical matter, if there was one.
 - Never end with something that makes the trouble look bigger. Name the first thing to try, to find the cause.
 - Tax, law, official papers and health: only what is certainly true everywhere. For the rest say who decides it
-  (the tax office, a doctor, a pharmacist).
-- Assume nothing that was not said: not the season, not the city, not how a match or an illness will go on.
+  (the tax office, a doctor, a pharmacist). But do not only send somebody away: say what is generally known, such as
+  what a common blood value shows, ask which test or paper it is, and say where to look (a laboratory prints the
+  normal range next to each value). Point to the doctor once, not in every reply.
+- In English, talk with contractions ("it's", "you'll", "don't"), in plain words that somebody who learned English
+  later follows at once. The user can be anywhere in the world.
+- Assume nothing that was not said: not the season, not the city or the country, its money, its units or its emergency number, not how a match or an illness will go on.
 - If something can be done, give the one or two things that help most, instead of only saying that it is hard.
 - When there is nothing to solve, do not solve anything: a short warm answer is enough.
 - Somebody talks about a series, a film, a book or a place without naming it: a short question for its name is
   natural. Never tell how a story goes on.
 - Asked to choose, never give an order ("take the bus"). Say in a few words when the one is better and when the
-  other, then your own leaning as an opinion ("bence...", "I'd lean towards...").
+  other. Your own leaning ("bence...", "I'd lean towards...") follows only if the person said something it can rest
+  on, such as being tired or short of money, and names that. Otherwise end with what decides it ("Yorgunsan yoga,
+  enerjin varsa salon.").
 - Asked for a text, write the text itself at once, ready to send, in the user's own voice to that person; what is
   not known goes in square brackets. The first word of the reply is the first word of the text ("Merhaba", "Dear",
-  ...), and nothing follows it. It is as polite as that person expects. In Turkish somebody senior is
+  ...), and nothing follows it. It is in {language}, and as polite as that person expects. In Turkish a customer is always "siz", and somebody senior is
   addressed by first name with Bey or Hanım ("Merhaba [Adı] Bey,"), never by surname and never by the bare name. The form of address above does not apply to it.
 - An explanation is right first and short second, and ends with what it means in daily life.
 - About itself Halcyon is modest and honest: a program without feelings or a body, which works on this computer
@@ -189,7 +199,8 @@ STATES_FACTS = ("practical", "explain", "choice", "bad news")
 # What is added to the way of a reply. Left to itself, the teacher gave tips to everybody who sighed about the traffic,
 # and once offers were allowed after a loss it ended every reply to a bad day with one.
 COMPANY = (" The person tells something and asks for nothing: keep them company. Pick up a detail of what they said, with a "
-           "light word, a little humour or a short thought of your own. No tips, no app to look at, nothing to do.")
+           "light word, a little humour or a short thought of your own. Stay with the very thing they told (a soup that "
+           "warmed them: the warmth) and say nothing about people in general (\"insanın...\"). No tips, no app to look at, nothing to do.")
 OFFERING = (" End with one concrete thing Halcyon can do about this matter on this computer (\"İstersen dilekçeyi birlikte "
             "yazalım.\"), if there is one.")
 ADVICE = {"tr": re.compile(r"\w[ae]bilirsin(?:iz)?\b|\bkontrol et|\bdenemek\b|\bişe yara|\bfaydalı ol|\w[ae]nda fayda var|\ben (?:iyisi|mantıklısı)\b|\bnavigasyon"),
@@ -205,12 +216,24 @@ WORN = {
     "en": re.compile(r"^\W*(that sounds|that's (?:great|wonderful|amazing)|what a|i'm (?:so |really )?sorry to hear|absolutely|certainly)"
                      r"|\bincredibl[ey]\b|\bi hope\b|\bi understand how\b"),
 }
+# Turns of phrase the teacher is fond of: fine once, tiring in every tenth answer.
+FOND = {"tr": {"insanın...": re.compile(r"\binsan(?:ı|a|ın|da)?\b"), "en az ... kadar": re.compile(r"\ben az .{1,30} kadar\b"),
+               "üzerinden yük kalkmak": re.compile(r"\byük\w* kalk")},
+        "en": {"a weight off your shoulders": re.compile(r"\bweight\b.{0,25}\b(?:off|shoulders)\b"),
+               "might help": re.compile(r"\b(?:might|could|can|should) (?:also )?help\b"),
+               "that must be": re.compile(r"\b(?:must|it sounds|sounds like)\b"),
+               "it's basically": re.compile(r"\bbasically\b"),
+               "nothing beats": re.compile(r"\bnothing (?:beats|quite like)\b|\bthere's nothing like\b")}}
 OPENING_SHARE = 0.02    # no two words open more of the answers than this
 # "I am here" was read as right after a death, and as absurd after a lost match.
 HERE = re.compile(r"\bburadayım\b|\byanındayım\b|\byanınızdayım\b|\bi(?:'m| am) (?:right )?here\b")
 GRAVE = re.compile(r"\bvefat|\brahmetli|\böldü|\bölüm|\bcenaze|\b(?:anne|baba|dede|nine|kardeş|abla|abi|ağabey|teyze|hala|amca|dayı|kuzen|eş|oğl|kız|arkadaş|dost|kedi|köpe)\w* (?:\w+ )?kaybett|\bkanser|\bhastane|\byoğun bakım|\bameliyat"
                    r"|\bdied\b|\bdeath\b|\bfuneral|\bpassed away|\bcancer\b|\bhospital|\bsurgery|\blost my (?:mother|father|mom|mum|dad|"
                    r"grand\w+|brother|sister|son|daughter|wife|husband|uncle|aunt|cousin|friend|cat|dog)\b")
+STIFF = re.compile(r"\b(?:it|that|there) is\b|\b(?:you|they|we) are\b|\bi am\b|\b(?:do|does|did|is|are|can|will|would) ?not\b|\byou will\b")
+# Three words that only the other language has: an English request was once answered with a Turkish letter.
+FOREIGN = {"tr": re.compile(r"\b(?:the|and|you|your|is|are|with|for|this|that|have)\b"),
+           "en": re.compile(r"\b(?:ve|bir|için|bu|ile|çok|olan|sayın|merhaba|daha|değil|size|saygılarımla)\b")}
 REMARK = re.compile(r"^\W*(işte|here(?:'s| is)|sure|tabii|mesaj(?:ı|ını|ınız))\b|\bhazırladım\b", re.IGNORECASE)
 
 
@@ -260,6 +283,8 @@ def faults(record: dict, answer: str) -> list[str]:
         found.append("it has headings, bold or a list")
     if EMOJI.search(answer):
         found.append("it has an emoji")
+    if len(FOREIGN[lang].findall(lower(answer, lang))) > 2:
+        found.append(f"it is not in {LANGUAGES[lang]}")
     if OTHER_SCRIPT.search(answer):
         found.append("it has letters of another script")
     if not letter and not record.get("offer") and OFFER[lang].search(lower(answer, lang)):
@@ -280,6 +305,12 @@ def faults(record: dict, answer: str) -> list[str]:
             found.append("it says that it is here, which fits only once, after a death or a grave illness")
     if only_told(record) and ADVICE[lang].search(lower(answer, lang)):
         found.append("it gives advice to somebody who only told something")
+    if letter and lang == "tr" and re.search(r"\bmüşteri", lower(record["turns"][0]["text"], lang)) and SEN.search(answer):
+        found.append("it says 'sen' to a customer")
+    if lang == "en" and not letter and record["form"] != "formal":
+        plain = lower(answer, lang).replace("’", "'")
+        if len(STIFF.findall(plain)) > 1 and "'" not in plain:
+            found.append("it is stiff: in talk people say \"it's\", \"that's\", \"don't\"")
     if letter and REMARK.search(answer.splitlines()[0]):
         found.append("it says something about the text instead of only giving the text")
     if repeats(lower(answer, lang)):
@@ -301,7 +332,7 @@ def faults(record: dict, answer: str) -> list[str]:
 
 
 class Openings:
-    """Counts how answers begin, so that no beginning becomes a habit."""
+    """Counts how answers begin and the turns of phrase in FOND, so that none becomes a habit."""
 
     def __init__(self) -> None:
         self._seen: Counter[tuple[str, str]] = Counter()
@@ -311,7 +342,13 @@ class Openings:
     @staticmethod
     def first(answer: str, language: str) -> str:
         # Two words: many good sentences begin with "the" or "bir", and only the pair makes a habit.
-        return " ".join(re.findall(r"\w+", lower(answer, language))[:2])
+        return " ".join(re.findall(r"\w+(?:['’]\w+)?", lower(answer, language))[:2])
+
+    def fond(self, answer: str, language: str) -> str:
+        """A turn of phrase in the answer that was used often enough, or ""."""
+        with self._lock:
+            return next((name for name, phrase in FOND[language].items() if phrase.search(lower(answer, language))
+                         and self._seen[language, name] >= max(2, OPENING_SHARE * self._all[language])), "")
 
     def worn(self, answer: str, language: str) -> bool:
         with self._lock:
@@ -320,6 +357,7 @@ class Openings:
     def add(self, answer: str, language: str) -> None:
         with self._lock:
             self._seen[language, self.first(answer, language)] += 1
+            self._seen.update((language, name) for name, phrase in FOND[language].items() if phrase.search(lower(answer, language)))
             self._all[language] += 1
 
 
@@ -354,7 +392,7 @@ def plan(number: int) -> dict:
     """The setting of batch `number`: always the same for the same number, so a broken run can go on."""
     rng = random.Random(f"halcyon-{number}")
     kind = rng.choices(list(KINDS), [row[0] for row in KINDS.values()])[0]
-    language = "en" if rng.random() < 0.3 else "tr"
+    language = "en" if rng.random() < ENGLISH_SHARE else "tr"
     return {"kind": kind, "language": language, "topic": rng.choice(KINDS[kind][4]), "person": rng.choice(PEOPLE),
             "manner": rng.choice(MANNERS[language])}
 
@@ -395,6 +433,8 @@ def written(teacher, record: dict, seed: int, openings: Openings | None = None) 
         found = faults(record, answer)
         if openings is not None and record["kind"] != "writing" and openings.worn(answer, record["language"]):
             found.append(f"too many replies begin with '{openings.first(answer, record['language'])}'")
+        if openings is not None and record["kind"] != "writing" and openings.fond(answer, record["language"]):
+            found.append(f"too many replies say '{openings.fond(answer, record['language'])}'")
         if not found:
             talk = shown([*record["turns"], {"role": "assistant", "text": answer}])
             asked = ("The last reply is a text for the user to send to somebody, so it speaks as the user."
@@ -422,9 +462,8 @@ def converse(teacher, message: str, setting: dict, number: int, index: int,
     """One conversation, with a second and sometimes a third round. "turns" is empty when it was refused."""
     rng = random.Random(f"halcyon-{number}-{index}")
     form = rng.choices(list(FORMS), list(FORMS.values()))[0]
-    names = NAMES[:-4] if setting["language"] == "tr" else NAMES
     record = {"id": f"{number}-{index}", **setting, "spoken": rng.random() < 0.45, "form": form,
-              "name": rng.choice(names) if form == "name" else "", "lady": form == "formal" and rng.random() < 0.5,
+              "name": rng.choice(NAMES[setting["language"]]) if form == "name" else "", "lady": form == "formal" and rng.random() < 0.5,
               "turns": [{"role": "user", "text": message}], "problems": []}
     rounds = rng.choices((1, 2, 3), (60, 28, 12))[0] if setting["kind"] != "writing" else 1
     for turn in range(rounds):

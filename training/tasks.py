@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from training.talk import FORMS, NAMES, TEACHER, end_line, faults, saved
+from training.talk import ENGLISH_SHARE, FORMS, NAMES, TEACHER, end_line, faults, saved
 
 READING = ("read_file", "list_directory", "search_files")
 CHANGING = ("write_file", "append_to_file", "delete_file")
@@ -77,7 +77,7 @@ FAILURES = {"tr": (("yazıcıya ulaşılamadı", ("yazıcı",)), ("disk dolu", (
 def job(number: int) -> Job:
     """Task `number`: always the same for the same number."""
     rng = random.Random(f"task-{number}")
-    lang = "en" if rng.random() < 0.3 else "tr"
+    lang = "en" if rng.random() < ENGLISH_SHARE else "tr"
     tr = lang == "tr"
     items, people = rng.sample(ITEMS[lang], 6), rng.sample(PERSONS[lang], 4)
     prices = rng.sample(range(12, 980), 6)
@@ -229,7 +229,7 @@ def attempt(llm: Any, number: int, seed: int) -> tuple[dict, list[str]]:  # noqa
     task, rng = job(number), random.Random(f"task-{number}-form")
     form = rng.choices(list(FORMS), list(FORMS.values()))[0]
     record = {"id": f"task-{number}", "kind": task.kind, "language": task.language, "form": form,
-              "name": rng.choice(NAMES) if form == "name" else "", "lady": form == "formal" and rng.random() < 0.5,
+              "name": rng.choice(NAMES[task.language]) if form == "name" else "", "lady": form == "formal" and rng.random() < 0.5,
               "spoken": False}
     # Outside the task's own folder there is nothing to find, not even for a listing one level up.
     base = Path(tempfile.mkdtemp(prefix="halcyon_task_"))

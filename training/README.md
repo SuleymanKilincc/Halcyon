@@ -25,6 +25,7 @@ been run yet: the training program has been tried from end to end only on a tiny
   answer says Halcyon cannot know what it could look up.
 - **People read samples.** The first sample of 21 Turkish conversations was read as 11 good, 8 passable and
   2 bad, and the rules were changed after it. Of 19 new ones after two rounds of changes, 13 were good, 6 passable
-  and none bad. Passing the checks is not proof that an answer sounds natural.
+  and none bad, and the same again in a fourth set. The English ones, 45 in 100, were read only by the assistant that
+  wrote the program. Passing the checks is not proof that an answer sounds natural.
 
 No model trained on these examples exists yet.
