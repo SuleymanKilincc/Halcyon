@@ -39,6 +39,11 @@ LACKS = re.compile(r"güncel (?:\w+ ){0,3}(?:bilg|veri)|erişimim yok|bilgiye sa
                    r"|(?:sitesin|uygulamasın|uygulamaların|haritalar)\w*.{0,40}(?:kontrol|bak|öğren)"
                    r"|don't have (?:access|current|real-time|live)|can't (?:check|see|look up)|check (?:the|your) .{0,30}(?:website|app)\b",
                    re.IGNORECASE)
+# "You can find more in a physics textbook": the person asked Halcyon.
+ELSEWHERE = re.compile(r"\b(?:find|see|read|learn) (?:out )?more\b.{0,90}\b(?:textbook|book|website|documentation|online)\b"
+                       r"|\b(?:detay|ayrıntı)\w*.{0,60}\b(?:kitab|kaynak|kaynağ|site)\w*.{0,20}\b(?:bak|incele)", re.IGNORECASE)
+# The folder a file task was really made in. On Colab the teacher saw it four times in 400, and used it.
+REAL_FOLDER = re.compile(r"halcyon_task")
 ASSISTANT = "<|im_start|>assistant\n<think></think>"
 END = "<|im_end|>"
 
@@ -139,6 +144,10 @@ def lesson(record: dict, assistants: dict[bool, Any]) -> tuple[dict | None, str]
     turns = turns_of(record)
     if any(turn["role"] == "assistant" and LACKS.search(turn["content"]) for turn in turns) and "messages" not in record:
         return None, "says it cannot know what it could look up"
+    if any(turn["role"] == "assistant" and ELSEWHERE.search(turn["content"]) for turn in turns):
+        return None, "sends the user to a book or a website"
+    if REAL_FOLDER.search(json.dumps(turns, ensure_ascii=False)):
+        return None, "names the folder of the test"
     spoken = record["spoken"]
     if spoken not in assistants:
         assistants[spoken] = assistant(spoken)

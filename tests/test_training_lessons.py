@@ -84,6 +84,20 @@ def test_not_knowing_what_could_be_looked_up_is_not_taught(assistants, answer):
     assert lessons.lesson(record, assistants) == (None, "says it cannot know what it could look up")
 
 
+@pytest.mark.parametrize("answer", ["You can find more details on orbital mechanics in a physics textbook.",
+                                    "Mekanizmanın detayları için bir biyoloji kitabına bakabilirsin."])
+def test_an_answer_that_sends_the_user_to_a_book_is_left_out(assistants, answer):
+    record = {**TALK, "turns": [TALK["turns"][0], {"role": "assistant", "text": answer}]}
+    assert lessons.lesson(record, assistants) == (None, "sends the user to a book or a website")
+
+
+def test_a_task_that_names_the_folder_of_the_test_is_left_out(assistants):
+    call = {"function": {"name": "list_directory", "arguments": {"directory_path": "/tmp/halcyon_task__3z78h3a/"}}}
+    record = {**TASK, "messages": [TASK["messages"][0], {"role": "assistant", "content": "", "tool_calls": [call]},
+                                   {"role": "tool", "tool_name": "list_directory", "content": "Not found."}, *TASK["messages"][1:]]}
+    assert lessons.lesson(record, assistants) == (None, "names the folder of the test")
+
+
 def test_only_the_answers_are_learned(assistants):
     text = lessons.rendered(lessons.lesson(TASK, assistants)[0], TEMPLATE)
     pieces = lessons.parts(text)
