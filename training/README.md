@@ -22,10 +22,14 @@ been run yet: the training program has been tried from end to end only on a tiny
 - **What is kept.** A conversation passes the rules a program can check and a strict second reading by the
   teacher. Answers that state facts are read once more for what may be untrue. A file task is kept only when the answer holds the known fact and the folder is as it should be.
 - **Tools stay in use.** An example is no lesson when the tool loop would have asked the model again, or when the
-  answer says Halcyon cannot know what it could look up.
+  answer says Halcyon cannot know what it could look up, or sends the user to a book. `--leave-out` takes a list
+  of lessons that a reader found wrong.
 - **People read samples.** The first sample of 21 Turkish conversations was read as 11 good, 8 passable and
   2 bad, and the rules were changed after it. Of 19 new ones after two rounds of changes, 13 were good, 6 passable
-  and none bad, and the same again in a fourth set. The English ones, 45 in 100, were read only by the assistant that
-  wrote the program. Passing the checks is not proof that an answer sounds natural.
+  and none bad, and the same again in a fourth set. Then the whole set was written on a rented card: 2,007 conversations
+  and 400 file tasks. Of 25 conversations from it, 22 were good, 3 passable and none bad. The assistant that wrote
+  the program then read every explanation and the Turkish practical advice, and 37 conversations were left out,
+  most for a wrong fact. The other English conversations were read only in samples, by that assistant. Passing
+  the checks is not proof that an answer sounds natural.
 
 No model trained on these examples exists yet.

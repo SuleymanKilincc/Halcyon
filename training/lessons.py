@@ -12,6 +12,9 @@ are made again from the same examples.
 An example is left out when the loop would not have let it happen: when it asked the model once more
 because the question needs a tool, or when the answer says that Halcyon cannot know something it could
 look up on the web. A lesson like that would teach the small model not to use its tools.
+
+What no program can see, such as a wrong explanation, is found by reading. `--leave-out` names a file with
+one lesson on each line, its id and then why it is left out: "explain-16-2: plants give off oxygen by day".
 """
 
 from __future__ import annotations
@@ -41,7 +44,8 @@ LACKS = re.compile(r"güncel (?:\w+ ){0,3}(?:bilg|veri)|erişimim yok|bilgiye sa
                    re.IGNORECASE)
 # "You can find more in a physics textbook": the person asked Halcyon.
 ELSEWHERE = re.compile(r"\b(?:find|see|read|learn) (?:out )?more\b.{0,90}\b(?:textbook|book|website|documentation|online)\b"
-                       r"|\b(?:detay|ayrıntı)\w*.{0,60}\b(?:kitab|kaynak|kaynağ|site)\w*.{0,20}\b(?:bak|incele)", re.IGNORECASE)
+                       r"|\b(?:detay|ayrıntı)\w*.{0,60}\b(?:kitab|kaynak|kaynağ|site)\w*.{0,20}\b(?:bak|incele)"
+                       r"|\bkita(?:bın|pların)(?:a|dan|daki)\b.{0,60}\b(?:bak|incele)", re.IGNORECASE)
 # The folder a file task was really made in. On Colab the teacher saw it four times in 400, and used it.
 REAL_FOLDER = re.compile(r"halcyon_task")
 ASSISTANT = "<|im_start|>assistant\n<think></think>"
@@ -232,11 +236,22 @@ def parts(text: str) -> list[tuple[str, bool]]:
     return [*pieces, (text[at:], False)] if text[at:] else pieces
 
 
-def build(records: list[dict]) -> tuple[list[dict], Counter]:
+def refused_by_reader(path: Path) -> set[str]:
+    """The ids of the lessons a reader found wrong."""
+    lines = (line.strip() for line in path.read_text(encoding="utf-8").splitlines())
+    return {line.split(":", 1)[0].strip() for line in lines if line and not line.startswith("#")}
+
+
+def build(records: list[dict], refused: set[str] = frozenset()) -> tuple[list[dict], Counter]:
     made, left_out, assistants = [], Counter(), {}
+    records = [record for record in records if record.get("turns") or record.get("messages")]    # the others were refused
+    unknown = refused - {f"{record['kind']}-{record['id']}" for record in records}
+    if unknown:
+        raise ValueError(f"no example has the id {', '.join(sorted(unknown))}")
     for record in records:
-        if not (record.get("turns") or record.get("messages")):
-            continue                                    # refused when it was written
+        if f"{record['kind']}-{record['id']}" in refused:
+            left_out["a reader found it wrong"] += 1
+            continue
         one, why = lesson(record, assistants)
         if one is None:
             left_out[why] += 1
@@ -250,11 +265,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--talk", type=Path)
     parser.add_argument("--tasks", type=Path)
+    parser.add_argument("--leave-out", type=Path, help="a file with the ids of lessons a reader found wrong")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     records = [record for path in (args.talk, args.tasks) if path for record in saved(path) if "kind" in record]
-    made, left_out = build(records)
+    made, left_out = build(records, refused_by_reader(args.leave_out) if args.leave_out else frozenset())
     args.out.write_text("".join(json.dumps(one, ensure_ascii=False) + "\n" for one in made), encoding="utf-8")
     print(f"{len(made)} lessons, {sum(one['held_back'] for one in made)} of them held back")
     print("kind: " + ", ".join(f"{kind} {n}" for kind, n in Counter(one["kind"] for one in made).most_common()))
