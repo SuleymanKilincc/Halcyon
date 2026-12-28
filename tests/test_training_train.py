@@ -38,6 +38,13 @@ def test_held_back_and_long_lessons_are_kept_apart(tmp_path):
     assert (len(learn), len(held), too_long) == (1, 1, 1)
 
 
+def test_the_trial_takes_the_longest_and_tells_the_hours():
+    learn = [(list(range(n)), [1]) for n in (100, 300, 200)]
+    assert [len(ids) for ids, _ in train.longest_of(learn, 2)] == [300, 200]
+    # 600 tokens twice and 100 held back three times are 1,500; ten tokens took 24 seconds.
+    assert train.hours(24, 10, learn, [([0] * 100, [1])], epochs=2) == 1.0
+
+
 def test_the_rate_rises_then_falls_to_a_tenth():
     rates = [train.rate(step, 200, 1e-4) for step in range(200)]
     top = rates.index(max(rates))

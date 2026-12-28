@@ -1,6 +1,7 @@
 """
 Train a LoRA of Halcyon's model on the lessons (training/lessons.py), and merge it into the model.
 
+    python -m training.train --lessons lessons.jsonl --out DIR --trial     # three steps: does it fit, how long?
     python -m training.train --lessons lessons.jsonl --out DIR             # train; run again to go on
     python -m training.train --out DIR --merge MERGED                      # the whole model, for GGUF
 
@@ -142,6 +143,35 @@ def train(model: Any, learn: list, held: list, out: Path, *, epochs: int = 2, to
     return log
 
 
+def longest_of(learn: list, count: int) -> list:
+    """The longest lessons: what fits with them fits with all."""
+    return sorted(learn, key=lambda one: len(one[0]), reverse=True)[:count]
+
+
+def hours(seconds: float, tokens: int, learn: list, held: list, epochs: int) -> float:
+    """How long the whole training takes, from the time some tokens took. Reading held-back ones counts as much."""
+    return seconds / tokens * (epochs * sum(len(ids) for ids, _ in learn)
+                               + (epochs + 1) * sum(len(ids) for ids, _ in held)) / 3600
+
+
+def trial(model: Any, learn: list, held: list, epochs: int, together: int = 8) -> None:  # noqa: ANN401
+    """Three steps with the longest lessons, in a folder that is thrown away: the memory they take, and the time."""
+    import tempfile
+
+    import torch
+
+    chosen = longest_of(learn, 3 * together)
+    with tempfile.TemporaryDirectory() as folder:
+        log = train(model, chosen, held[:4], Path(folder), epochs=1, together=together, save_every=1)
+    later = log[2:]                                 # the first step also gets the card ready
+    tokens = sum(len(ids) for ids, _ in chosen) * len(later) / (len(log) - 1)
+    print(f"Longest lesson: {len(chosen[0][0])} tokens")
+    if torch.cuda.is_available():
+        used, there = torch.cuda.max_memory_reserved(), torch.cuda.get_device_properties(0).total_memory
+        print(f"Memory: {used / 2**30:.1f} of {there / 2**30:.1f} GiB")
+    print(f"The whole training: about {hours(sum(one['seconds'] for one in later), tokens, learn, held, epochs):.1f} hours")
+
+
 def with_lora(model: Any, rank: int = 16) -> Any:  # noqa: ANN401
     from peft import LoraConfig, get_peft_model
 
@@ -165,6 +195,7 @@ def main() -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--epochs", type=int, default=2)
     parser.add_argument("--longest", type=int, default=6000, help="lessons with more tokens are left out")
+    parser.add_argument("--trial", action="store_true", help="only three steps, to see whether it fits and how long it takes")
     parser.add_argument("--merge", type=Path, help="write the whole model with the LoRA in it to this folder")
     parser.add_argument("--epoch", type=int, help="the epoch to merge (the last one)")
     args = parser.parse_args()
@@ -190,7 +221,11 @@ def main() -> int:
     learn, held, too_long = read(args.lessons, template, tokenizer, args.longest)
     print(f"{len(learn)} lessons to learn, {len(held)} held back, {too_long} too long; "
           f"{sum(len(places) for _, places in learn)} words to learn", flush=True)
-    train(with_lora(base("cuda")), learn, held, args.out, epochs=args.epochs)
+    model = with_lora(base("cuda"))
+    if args.trial:
+        trial(model, learn, held, args.epochs)
+    else:
+        train(model, learn, held, args.out, epochs=args.epochs)
     return 0
 
 
