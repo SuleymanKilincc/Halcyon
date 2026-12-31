@@ -22,19 +22,20 @@ import numpy as np
 from voice.numbers import spell_numbers
 
 SPEAKERS = {"male": "M1", "female": "F2"}
-# Foreign names a Turkish voice reads letter by letter, written the way they are said.
-TURKISH_NAMES = {"Python": "Paytın", "GitHub": "Githab", "MCP": "em si pi"}
-_NAMES = re.compile(rf"\b({'|'.join(TURKISH_NAMES)})\b", re.IGNORECASE)
-_SPOKEN_AS = {name.lower(): said for name, said in TURKISH_NAMES.items()}
+# Words the Turkish voice misreads, written the way they are said: foreign names it reads letter by
+# letter, and "cuma", whose last vowel is long (chosen by ear from seven spellings, 31 December 2026).
+TURKISH_WORDS = {"Python": "Paytın", "GitHub": "Githab", "MCP": "em si pi", "cuma": "cumaa"}
+_WORDS = re.compile(rf"\b({'|'.join(TURKISH_WORDS)})\b", re.IGNORECASE)
+_SPOKEN_AS = {name.lower(): said for name, said in TURKISH_WORDS.items()}
 _SWAPS = str.maketrans({"–": "-", "—": "-", "−": "-", "_": " ", "“": '"', "”": '"', "‘": "'", "’": "'", "`": "'", "´": "'",
                         "[": " ", "]": " ", "|": " ", "/": " ", "#": " ", "\\": " ", "→": " ", "←": " "})
 
 
 def spoken_text(text: str, language: str) -> str:
-    """The text as the voice must be given it: numbers and foreign names as words, plain punctuation."""
+    """The text as the voice must be given it: numbers and misread names as words, plain punctuation."""
     text = spell_numbers(text, language)
     if language == "tr":
-        text = _NAMES.sub(lambda m: _SPOKEN_AS[m[1].lower()], text)
+        text = _WORDS.sub(lambda m: _SPOKEN_AS[m[1].lower()], text)
     text = re.sub(r"\s+([,.!?;:])", r"\1", re.sub(r"\s+", " ", text.translate(_SWAPS))).strip()
     if text and text[-1] not in ".!?;:,…":
         text += "."

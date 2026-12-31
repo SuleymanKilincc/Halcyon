@@ -71,6 +71,7 @@ def test_setup_can_ask_about_the_voice_before_any_package_is_installed():
     ("Python 3.15 is out", "en", "Python three point one five is out."),
     ("Bu “tamam” — ya da değil !", "tr", 'Bu "tamam" - ya da değil!'),
     ("Merhaba,", "tr", "Merhaba,"),
+    ("Cuma günü, cumartesi değil.", "tr", "cumaa günü, cumartesi değil."),
     ("", "tr", ""),
 ])
 def test_the_voice_is_given_words(written, language, said):

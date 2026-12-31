@@ -80,7 +80,7 @@ Two things had to be added around it:
 - **Numbers become words first** (`voice/numbers.py`). The voice reads characters: Whisper heard "nemi %180" back as "nemi 1780", and "-40 °C" and "1.250,50 TL" as nonsense. Numbers, times, dates, prices, percentages and units are now written out in the language of the sentence, and all eight test sentences came back right in both voices.
 - **The silence round a sentence is cut.** The voice leaves about 1.2 s between two sentences, Piper left 0.3 s, and it was heard as hesitation. Now it is about 0.22 s.
 
-A Turkish voice reads some foreign names letter by letter, so a short list says how they sound ("Python" as "Paytın"): `TURKISH_NAMES` in `voice/supertonic.py`.
+The Turkish voice reads some foreign names letter by letter, and the last vowel of "cuma" too short, so a short list says how they sound ("Paytın", "cumaa"): `TURKISH_WORDS` in `voice/supertonic.py`.
 
 ## Measurements
 
