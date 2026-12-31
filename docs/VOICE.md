@@ -52,6 +52,8 @@ States shown in the terminal: `listening` → `transcribing` → `thinking` → 
 
 The silence needed to end a turn (`VADSettings.min_silence_ms`, 480 ms) is the single most important latency setting: it is dead time added to every turn. Below ~350 ms, natural pauses between words get treated as the end of the sentence. A minimum of 160 ms of speech filters out coughs and clicks, and 320 ms of pre-roll audio is kept so the first syllable is not clipped.
 
+**The detector runs without PyTorch.** Until 31 December 2026 Silero's TorchScript file was used. PyTorch 2.16.0 (17 December 2026) removed `torch.jit.load`, and a new install without an NVIDIA card gets that version: there the detector failed with `module 'torch.jit' has no attribute 'load'` and Halcyon could not listen. Installs with a card were not affected, because the CUDA 12.6 index stops at 2.14.1. Now `voice/vad.py` runs the ONNX file of the same package with onnxruntime. On 183 seconds of recordings (5,728 frames, 3,417 of them speech) the two gave the same answer in every frame, with a largest difference of 0.00001, and a frame took 0.27 ms instead of 0.53 ms (Windows 11, Python 3.10, torch 2.14.0, silero-vad 6.2.1, one thread).
+
 ### Streaming speech
 
 The language model streams tokens; the sentence splitter releases a sentence the moment it ends with `.`, `!` or `?` followed by whitespace. Requiring the whitespace is what keeps `3.5 GB` from being split. Openers shorter than 12 characters ("Sure.") are merged into the next sentence, because spoken alone they sound clipped.

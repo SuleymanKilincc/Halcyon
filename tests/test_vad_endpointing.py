@@ -7,9 +7,6 @@ state machine that turns per-frame yes/no into "the user started" and "the
 user finished". The network is someone else's code; the turn logic is ours.
 """
 
-import sys
-import types
-
 import numpy as np
 import pytest
 
@@ -21,12 +18,8 @@ SPEECH, SILENCE = 0.9, 0.1
 
 @pytest.fixture
 def make_detector(monkeypatch):
-    # SpeechDetector imports silero_vad (which pulls in PyTorch) inside its
-    # constructor. Putting a stand-in module in sys.modules first means the
-    # test needs neither, and runs in milliseconds on a machine with no GPU.
-    fake = types.ModuleType("silero_vad")
-    fake.load_silero_vad = lambda: object()
-    monkeypatch.setitem(sys.modules, "silero_vad", fake)
+    # A stand-in for the network: the test needs neither silero-vad nor onnxruntime.
+    monkeypatch.setattr("voice.vad.load_detector", object)
 
     def build(**overrides):
         values = dict(threshold=0.5, min_speech_ms=160, min_silence_ms=480,

@@ -3,8 +3,8 @@ Paths for native libraries that open files with the system's own code page.
 
 Measured 15 December 2026 on Windows 11, from a folder named "Süleyman Kılınç": Whisper, the
 Piper voices and ONNX Runtime open their files, but espeak-ng (inside Piper) does not find its
-data and **ends the whole program**, with no exception to catch; and torch.jit.load cannot open
-Silero's model. Halcyon is installed under the user's own folder, so a Turkish user name was
+data and **ends the whole program**, with no exception to catch; and torch.jit.load could not
+open Silero's model (voice/vad.py no longer uses it). Halcyon is installed under the user's own folder, so a Turkish user name was
 enough to lose the microphone. Nothing here changes anything for a path in plain ASCII.
 """
 

@@ -10,6 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from voice.paths import ascii_folder, short_path
@@ -69,23 +70,32 @@ def test_piper_finds_its_data_under_a_turkish_user_name(tmp_path):
     assert result.returncode == 0 and int(result.stdout) > 3, result.stderr
 
 
-def test_the_detector_is_read_as_bytes_when_its_path_is_not_plain(tmp_path, monkeypatch):
-    pytest.importorskip("torch")
-    if importlib.util.find_spec("silero_vad") is None:
+def test_the_detector_opens_from_a_folder_with_turkish_letters(tmp_path, monkeypatch):
+    pytest.importorskip("onnxruntime")
+    found = importlib.util.find_spec("silero_vad")
+    if found is None:
         pytest.skip("needs silero-vad")
-    import types
-
-    import silero_vad
-    import torch
-
     from voice.vad import load_detector
 
-    sound = torch.randn(512, generator=torch.Generator().manual_seed(1)) * 0.3
-    with torch.no_grad():
-        expected = float(silero_vad.load_silero_vad()(sound, 16000))
-    home = tmp_path / "Işıl" / "silero_vad"
-    shutil.copytree(Path(silero_vad.__file__).parent, home)
-    moved = types.SimpleNamespace(__file__=str(home / "__init__.py"))       # it has no loader to call
-    monkeypatch.setitem(sys.modules, "silero_vad", moved)
-    with torch.no_grad():
-        assert float(load_detector()(sound, 16000)) == pytest.approx(expected)
+    sound = (np.random.default_rng(1).normal(size=512) * 0.3).astype(np.float32)
+    expected = load_detector()(sound)
+    shutil.copytree(found.submodule_search_locations[0], tmp_path / "Işıl" / "silero_vad")
+    monkeypatch.syspath_prepend(str(tmp_path / "Işıl"))
+    monkeypatch.delitem(sys.modules, "silero_vad", raising=False)
+    assert "Işıl" in importlib.util.find_spec("silero_vad").origin
+    assert load_detector()(sound) == pytest.approx(expected)
+
+
+def test_the_detector_needs_no_torch():
+    """PyTorch 2.16 removed torch.jit.load, and with it the microphone of every new install without a card."""
+    pytest.importorskip("onnxruntime")
+    if importlib.util.find_spec("silero_vad") is None:
+        pytest.skip("needs silero-vad")
+    code = ("import sys; sys.modules['torch'] = None\n"
+            "import numpy as np\n"
+            "from voice.vad import BargeInDetector, SpeechDetector\n"
+            "silence = np.zeros(512, dtype=np.int16)\n"
+            "assert not BargeInDetector().push(silence)\n"
+            "print(SpeechDetector().probability(silence))")
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT)
+    assert result.returncode == 0 and float(result.stdout) < 0.1, result.stderr

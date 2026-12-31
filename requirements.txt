@@ -22,7 +22,7 @@ huggingface-hub>=0.21
 tokenizers>=0.13,<1
 onnxruntime>=1.14,<2
 tqdm
-# End-of-speech detection. Depends on torch.
+# End-of-speech detection. Only its ONNX file is used (voice/vad.py).
 silero-vad>=6.2.0
 # Local text-to-speech, ONNX based, ~20x faster than real time on CPU.
 piper-tts>=1.8.0

@@ -13,6 +13,7 @@ from __future__ import annotations
 import collections
 from dataclasses import dataclass
 from enum import Enum, auto
+from pathlib import Path
 
 import numpy as np
 
@@ -37,25 +38,44 @@ def _to_float32(frame: np.ndarray) -> np.ndarray:
     return frame.astype(np.float32) / 32768.0
 
 
-def load_detector():  # noqa: ANN201
+class SileroModel:
     """
-    Silero's model. From a folder with Turkish letters in its path torch cannot open the file by
-    name (voice/paths.py), so there it is read here and given to torch as bytes: the same model.
+    Silero's ONNX file, run by onnxruntime. Call it with one float32 frame for its speech probability.
+
+    Not silero_vad.load_silero_vad(): that opens a TorchScript file, and PyTorch 2.16 (17 December 2026)
+    removed torch.jit.load. The answers are the same (docs/VOICE.md), and torch is not needed at all.
     """
-    import silero_vad  # imported late: pulls in torch
 
-    where = getattr(silero_vad, "__file__", None) or ""
-    if where.isascii():
-        return silero_vad.load_silero_vad()
-    import io
-    from pathlib import Path
+    CONTEXT = 64  # samples of the frame before, which the network reads again in front of each frame
 
-    import torch
+    def __init__(self, data: bytes) -> None:
+        import onnxruntime
 
-    data = (Path(where).parent / "data" / "silero_vad.jit").read_bytes()
-    model = torch.jit.load(io.BytesIO(data), map_location=torch.device("cpu"))
-    model.eval()
-    return model
+        options = onnxruntime.SessionOptions()
+        options.inter_op_num_threads = options.intra_op_num_threads = 1
+        self._session = onnxruntime.InferenceSession(data, sess_options=options, providers=["CPUExecutionProvider"])
+        self._rate = np.array(SAMPLE_RATE, dtype=np.int64)
+        self.reset_states()
+
+    def reset_states(self) -> None:
+        self._state = np.zeros((2, 1, 128), dtype=np.float32)
+        self._context = np.zeros((1, self.CONTEXT), dtype=np.float32)
+
+    def __call__(self, frame: np.ndarray) -> float:
+        sound = np.concatenate([self._context, frame[None]], axis=1)
+        out, self._state = self._session.run(None, {"input": sound, "state": self._state, "sr": self._rate})
+        self._context = sound[:, -self.CONTEXT:]
+        return float(out[0, 0])
+
+
+def load_detector() -> SileroModel:
+    """The model from the silero-vad package, which is looked up and not imported: importing it brings torch."""
+    import importlib.util
+
+    found = importlib.util.find_spec("silero_vad")
+    if found is None:
+        raise ModuleNotFoundError("No module named 'silero_vad'", name="silero_vad")
+    return SileroModel((Path(found.submodule_search_locations[0]) / "data" / "silero_vad.onnx").read_bytes())
 
 
 class SpeechDetector:
@@ -99,19 +119,13 @@ class SpeechDetector:
         return self._in_speech
 
     def probability(self, frame: np.ndarray) -> float:
-        # Validate before importing torch: a bad frame is a caller bug, and it
-        # should be reported immediately rather than after loading a
-        # multi-gigabyte library to discover it.
+        # A bad frame is a caller's mistake: the network would take it and answer nonsense.
         if len(frame) != VAD_FRAME_SAMPLES:
             raise ValueError(
                 f"Silero VAD requires exactly {VAD_FRAME_SAMPLES} samples at "
                 f"{SAMPLE_RATE} Hz, got {len(frame)}"
             )
-        import torch
-
-        audio = _to_float32(frame)
-        with torch.no_grad():
-            return float(self._model(torch.from_numpy(audio), SAMPLE_RATE).item())
+        return self._model(_to_float32(frame))
 
     def push(self, frame: np.ndarray) -> tuple[VADEvent, Utterance | None]:
         """Process one frame and report whether a turn boundary was crossed."""
@@ -183,12 +197,7 @@ class BargeInDetector:
 
     def push(self, frame: np.ndarray) -> bool:
         """Return True once sustained speech has been observed."""
-        import torch
-
-        audio = _to_float32(frame)
-        with torch.no_grad():
-            prob = float(self._model(torch.from_numpy(audio), SAMPLE_RATE).item())
-        if prob >= self.settings.threshold:
+        if self._model(_to_float32(frame)) >= self.settings.threshold:
             self._run += 1
         else:
             self._run = 0
