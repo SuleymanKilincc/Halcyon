@@ -37,7 +37,7 @@ In order:
 7. **Prepares Ollama**, the program that runs the language models. If it is missing, it asks before installing it with winget (1.95 GB), then starts it if it is not running.
 8. **Downloads the language model** the plan chose (`ollama pull`, which shows its own progress).
 9. **Makes a text-only copy of the model** (`mimo-v2.6:9b-text`) when it comes with a vision projector, which Halcyon does not use. It is made from the same files: nothing is downloaded and it takes almost no disk. The window uses the copy when it exists.
-10. **Downloads the speech models**: Whisper for recognition and the Turkish and English Piper voices, so the first press of the microphone does not wait for them.
+10. **Downloads the speech models**: Whisper for recognition and Supertonic 3, the voice that speaks Turkish and English, so the first press of the microphone does not wait for them.
 11. **Creates "Halcyon" shortcuts** in the Start menu and on the desktop. They open the window with no console.
 12. **Checks the result** with `python -m installer.check`: it shows the setup the window will choose (its own planner, typing first) and stops with an error if PyTorch cannot use the NVIDIA card it was installed for, or if Ollama does not have the model. Then it offers to open Halcyon.
 
@@ -56,16 +56,16 @@ Uninstalling removes only the shortcuts that open this copy's environment, and s
 
 ## What it downloads
 
-Sizes in GB (10⁹ bytes), measured 1 December 2026, the Python packages on 7 December. The packages are the 119 files pip resolves for Python 3.12 (`pip install --dry-run --report`), each sized by the server; the CUDA set agrees with a real install, whose pip cache grew by 2.9 GB. PyTorch is most of it: 2.60 GB for CUDA, 0.13 GB for the processor.
+Sizes in GB (10⁹ bytes), measured 1 December 2026, the Python packages on 7 December. The packages are the 119 files pip resolves for Python 3.12 (`pip install --dry-run --report`), each sized by the server; the CUDA set agrees with a real install, whose pip cache grew by 2.9 GB. PyTorch is most of it: 2.60 GB for CUDA, 0.13 GB for the processor. Piper (0.03 GB) was among them until 31 December 2026; the sizes below are without it.
 
 | Item | When | Download |
 |---|---|---|
-| Python packages, with PyTorch for CUDA 12.6 | NVIDIA card | 2.84 |
-| Python packages, with PyTorch for the processor | no NVIDIA card | 0.36 |
+| Python packages, with PyTorch for CUDA 12.6 | NVIDIA card | 2.81 |
+| Python packages, with PyTorch for the processor | no NVIDIA card | 0.33 |
 | Ollama | not installed yet | 1.95 |
 | mimo-v2.6:9b, qwen3.5:4b / 2b / 27b | the one the plan chose | 6.55 / 3.32 / 2.68 / 17.48 |
 | Whisper large-v3-turbo / small / base | NVIDIA: large-v3-turbo and small; processor: base | 1.62 / 0.49 / 0.15 |
-| Piper voices, Turkish and English | always | 0.13 |
+| Supertonic 3, the voice, Turkish and English | always | 0.40 |
 
 What is already on the computer (an Ollama model, a Whisper model in the Hugging Face cache, the voices) is left out of the total.
 

@@ -66,9 +66,10 @@ The price sits next to the one-time local tools above, and well under a year of 
 
 ### Before anything is sold: the licences
 
-The voices in use today cannot be sold. Piper's voices are CC BY-NC-SA 4.0 (non-commercial), and the Piper engine is GPL (docs/LICENSES.md).
+Until 31 December 2026 the voices could not be sold: Piper's are CC BY-NC-SA 4.0 (non-commercial), and its engine is GPL. Supertonic 3 replaced both. Its OpenRAIL-M licence allows commercial use, but the customer has to accept its use restrictions, and one of them touches a plan of ours: the voice may not interpret medical results ([docs/LICENSES.md](LICENSES.md#the-voices-use-restrictions)).
 
-- [ ] **Replace the voices.** The candidate is Chatterbox Multilingual (MIT; it lists Turkish), measured against the 8 GB budget. Kokoro (Apache-2.0) does not speak Turkish.
+- [x] **Replace the voices.** Supertonic 3, on the processor, so it takes nothing from the 8 GB budget ([docs/VOICE.md](VOICE.md#the-voice)).
+- [ ] **Pass the voice's use restrictions on** in the terms a customer accepts, with a copy of the licence, as it requires.
 - [ ] **Recheck the licence of every model and dependency the paid installer ships or downloads.** For example, the Qwen and Gemma model licences.
 
 ### Then: shipping it
@@ -76,7 +77,7 @@ The voices in use today cannot be sold. Piper's voices are CC BY-NC-SA 4.0 (non-
 - [x] **A packaged Windows installer.** PyInstaller bundling torch is reported at 3–4 GB, so `HalcyonSetup.exe` is a small program (0.4 MB) that sets up its own Python environment and downloads the models after asking, with their sizes stated ([docs/INSTALL.md](INSTALL.md)).
 - [ ] **Code signing, auto-update and crash reports** (crash reports opt-in and local first).
 - [ ] **A landing page** with a demo video, the benchmark numbers and the privacy promise.
-- [ ] **More voices** (Chatterbox Multilingual, MIT, lists Turkish), echo cancellation and speaker verification.
+- [ ] **More voices** (Supertonic 3 has eight more; Chatterbox Multilingual, MIT, lists Turkish), echo cancellation and speaker verification.
 
 ## For the portfolio
 
