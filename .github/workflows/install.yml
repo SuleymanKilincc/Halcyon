@@ -50,6 +50,9 @@ jobs:
           Set-Location $home_
           & venv/Scripts/python.exe -c "import ui.app, webview; from core.llm import installed_models; print(installed_models()); assert installed_models()"
           if ($LASTEXITCODE) { throw "the window's own modules do not load" }
+          # PyTorch 2.16 broke the detector of every new install without a card, and nothing here noticed.
+          & venv/Scripts/python.exe -c "import numpy as np; from voice.vad import SpeechDetector; p = SpeechDetector().probability(np.zeros(512, dtype=np.int16)); print('silence', p); assert p < 0.1"
+          if ($LASTEXITCODE) { throw "the voice detector does not run" }
 
       - name: Run it again - nothing is left to download
         shell: pwsh
