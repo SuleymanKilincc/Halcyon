@@ -10,7 +10,7 @@ Halcyon listens continuously, notices when you stop talking, transcribes your sp
 
 ![Halcyon's window in its light theme: before it creates a file it shows the new content and asks for permission](docs/images/window-asks-first.webp)
 
-<sub>The window as it is on the main branch, answering about a small sample project on an RTX 4060 Laptop GPU. The 0.3.0 installer still has the earlier look.</sub>
+<sub>Answering about a small sample project on an RTX 4060 Laptop GPU.</sub>
 
 **Why "Halcyon"?** It is pronounced *HAL-see-un*. In Greek myth the halcyon is a bird that calms the sea, and "halcyon days" means a calm, peaceful time, which is the manner the assistant aims for. The project was called Jarvis until October 2026.
 
