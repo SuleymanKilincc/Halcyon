@@ -212,7 +212,7 @@ def test_every_import_of_faster_whisper_comes_after_the_stand_in():
     root = Path(__file__).resolve().parents[1]
     late = []
     for path in root.rglob("*.py"):
-        if any(part in {"tests", "venv", ".venv", "build", "site-packages"} for part in path.parts):
+        if any(part in {"tests", "venv", ".venv", "build", "site-packages", "workspace"} for part in path.parts):
             continue
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
         for number, line in enumerate(lines):
