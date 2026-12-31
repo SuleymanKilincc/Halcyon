@@ -6,7 +6,7 @@ cd /d "%~dp0"
 title Halcyon - ses kaydi
 chcp 65001 >nul
 
-call "%~dp0find_python.bat" sounddevice,silero_vad,torch
+call "%~dp0find_python.bat" sounddevice,silero_vad,onnxruntime
 if not defined HALCYON_PY (
     echo ERROR: no Python with the microphone's requirements was found.
     echo Install them with:  python -m pip install -r requirements.txt
