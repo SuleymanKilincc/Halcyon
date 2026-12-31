@@ -23,6 +23,7 @@ from installer.plan import (
     make_plan,
 )
 from installer.text import TEXT, yes
+from voice.models import SUPERTONIC_FILES
 
 ROOT = Path(__file__).resolve().parent.parent
 RTX_4060 = Gpu("NVIDIA GeForce RTX 4060 Laptop GPU", 7.996, 7.07, (591, 44))
@@ -159,14 +160,13 @@ def test_speech_models_already_downloaded_are_found_where_huggingface_keeps_them
     snap.mkdir(parents=True)
     (snap / "model.bin").write_bytes(b"x")
     (hub / "models--Systran--faster-whisper-base" / "snapshots" / "abc").mkdir(parents=True)  # no weights
-    for voice in ("tr_TR-dfki-medium", "en_US-ryan-medium"):
-        folder = tmp_path / "models" / "piper" / voice
-        folder.mkdir(parents=True)
-        (folder / f"{voice}.onnx").write_bytes(b"x")
-    # A voice without its config is not ready: the speech step would fetch the config (review).
+    files = [tmp_path / "models" / "supertonic-3" / name for name in SUPERTONIC_FILES]
+    for file in files[1:]:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(b"x")
+    # A voice with a file missing is not ready: the speech step would fetch it (review).
     assert cached_speech(tmp_path, {"HF_HUB_CACHE": str(hub)}) == {"whisper-small"}
-    for voice in ("tr_TR-dfki-medium", "en_US-ryan-medium"):
-        (tmp_path / "models" / "piper" / voice / f"{voice}.onnx.json").write_text("{}")
+    files[0].write_bytes(b"x")
     assert cached_speech(tmp_path, {"HF_HUB_CACHE": str(hub)}) == {"whisper-small", "voices"}
     assert hub_cache({"HF_HOME": str(tmp_path)}) == tmp_path / "hub"
 

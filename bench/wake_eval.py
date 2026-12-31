@@ -28,7 +28,7 @@ import numpy as np
 
 from bench.record_voice import FOLDER
 from bench.stt_eval import CONDITIONS, rng_for, speech_clip
-from voice.settings import SAMPLE_RATE, STTSettings
+from voice.settings import SAMPLE_RATE, STTSettings, TTSSettings
 from voice.stt import Transcriber
 from voice.tts import Synthesizer
 from voice.wake import after_call, listen
@@ -181,7 +181,7 @@ def main() -> int:
     models, beam = options.model or ["small"], options.beam
     if options.recordings:
         return own_voice(options.recordings, models, beam, options.window or "tr")
-    synth = Synthesizer()
+    synth = Synthesizer(TTSSettings(engine="piper"))      # the voices the published numbers were made with
     clips = []
     for group, sentences in GROUPS:
         for language, text in sentences * options.rounds:      # the voices never say it twice the same way

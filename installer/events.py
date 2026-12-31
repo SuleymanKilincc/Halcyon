@@ -143,7 +143,7 @@ class EventInstaller(Installer):
     def fetch_speech(self) -> None:
         """Its library shows no progress, so the files are watched as they grow."""
         folders = [hub_cache() / ("models--" + WHISPER_REPOS[name].replace("/", "--")) for name in self.plan.whisper]
-        folders.append(self.root / "models" / "piper")
+        folders.append(self.root / "models" / "supertonic-3")
         total = int(sum(d.gb for d in self.plan.downloads
                         if d.what == "voices" or d.what[len("whisper-"):] in WHISPER_DOWNLOAD_GB) * 1e9)
         before, over = size_of(folders), threading.Event()

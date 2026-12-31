@@ -378,7 +378,8 @@ static class Setup
         // What setup downloaded or made, then the files it put there, then the folders left empty.
         // A file the user put there is on none of these lists, so it stays.
         DeleteTree(Path.Combine(folder, "venv"));
-        DeleteTree(Path.Combine(folder, "models", "piper"));
+        DeleteTree(Path.Combine(folder, "models", "piper"));            // the voices up to 0.4.1
+        DeleteTree(Path.Combine(folder, "models", "supertonic-3"));
         Remove(Path.Combine(folder, "install.log"));
         foreach (string top in names.Select(n => n.Replace('/', '\\')).Where(n => n.Contains("\\"))
                                     .Select(n => Path.GetDirectoryName(n)).Distinct())

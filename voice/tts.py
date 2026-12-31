@@ -1,11 +1,9 @@
 """
-Text-to-speech via Piper (ONNX).
+Text-to-speech: Supertonic 3 (voice/supertonic.py), or Piper for the benchmarks made with it.
 
-Replaces pyttsx3/SAPI5. Two things matter here beyond voice quality:
+Two things matter here beyond voice quality:
 
-* Synthesis is fast enough on CPU (measured ~21x realtime for the Turkish
-  medium voice, ~5x for a "high" quality English voice) that it is never
-  the bottleneck, so no GPU budget is spent on it.
+* Synthesis is faster than speech on the processor, so no GPU budget is spent on it.
 * Text is consumed sentence by sentence, so playback can begin while the LLM
   is still generating the rest of the answer.
 """
@@ -19,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from voice.models import ensure_piper_voice
+from voice.models import ensure_piper_voice, ensure_supertonic
 from voice.paths import ascii_folder
 from voice.settings import TTSSettings
 
@@ -131,19 +129,31 @@ class SentenceStreamer:
 
 
 class Synthesizer:
-    """Multi-language Piper wrapper. Voices are loaded lazily and cached."""
+    """The voice, in every language it speaks. Loaded at the first use."""
 
     def __init__(self, settings: TTSSettings | None = None, models_dir: Path | None = None) -> None:
         from voice.settings import MODELS_DIR
 
         self.settings = settings or TTSSettings()
         self.models_dir = Path(models_dir or MODELS_DIR)
+        self.speaker = self.settings.speaker       # may be changed while it runs: the next sentence has it
         self._voices: dict[str, object] = {}
         self._lock = threading.Lock()
         self._sample_rate: int | None = None
 
+    def _load_supertonic(self):  # noqa: ANN202
+        from voice.supertonic import Supertonic
+
+        with self._lock:
+            if "supertonic" not in self._voices:
+                voice = Supertonic(ensure_supertonic(self.models_dir))
+                self._voices["supertonic"], self._sample_rate = voice, voice.sample_rate
+            return self._voices["supertonic"]
+
     @property
     def sample_rate(self) -> int:
+        if self._sample_rate is None and self.settings.engine == "supertonic":
+            self._load_supertonic()
         if self._sample_rate is None:
             self._load(self.settings.default_language)
         assert self._sample_rate is not None
@@ -168,6 +178,10 @@ class Synthesizer:
 
     def preload(self, languages: Iterable[str] | None = None) -> None:
         """Load voices up front so the first spoken reply is not delayed."""
+        if self.settings.engine == "supertonic":
+            voice = self._load_supertonic()
+            voice.say("Merhaba.", "tr", self.speaker, steps=1)      # the first run is the slowest
+            return
         for language in (languages or self.settings.voices.keys()):
             self._load(language)
 
@@ -186,6 +200,12 @@ class Synthesizer:
         language = language or self.settings.default_language
         spoken = clean_for_speech(text, language)
         if not spoken:
+            return
+        if self.settings.engine == "supertonic":
+            samples = self._load_supertonic().say(spoken, "tr" if language == "tr" else "en", self.speaker,
+                                                  steps=self.settings.steps, speed=self.settings.speed)
+            if len(samples):
+                yield samples
             return
         voice = self._load(language or self.settings.default_language)
         for chunk in voice.synthesize(spoken, syn_config=self._synthesis_config()):

@@ -129,11 +129,11 @@ def test_the_plan_is_one_ascii_line_and_an_update_does_not_count_the_packages(ca
     send_plan("tr", make_plan(LAPTOP), LAPTOP)
     out = capsys.readouterr().out
     plan = json.loads(out)
-    assert out.isascii() and out.count("\n") == 1 and plan["ok"] and plan["downloads"][0][1] == "2.84 GB"
+    assert out.isascii() and out.count("\n") == 1 and plan["ok"] and plan["downloads"][0][1] == "2.81 GB"
     again = Machine(LAPTOP.gpu, True, True, 200, packages=True)
     send_plan("en", make_plan(again), again)
     update = json.loads(capsys.readouterr().out)
-    assert update["downloads"][0][1] == "if needed" and "About 8.8 GB" in update["total"]
+    assert update["downloads"][0][1] == "if needed" and "About 9.1 GB" in update["total"]
     full = Machine(None, False, False, 1)
     send_plan("en", make_plan(full), full)
     stuck = json.loads(capsys.readouterr().out)

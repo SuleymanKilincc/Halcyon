@@ -1,13 +1,14 @@
 """
 Model resolution and download for the voice pipeline.
 
-Piper voices are fetched from the rhasspy/piper-voices repository on
-HuggingFace. faster-whisper downloads its own models on first use via
-huggingface_hub, so only Piper needs handling here.
+Halcyon speaks with Supertonic 3, fetched from its maker's repository on HuggingFace. The
+Piper voices are still fetched for the benchmarks that use them. faster-whisper downloads its
+own models on first use via huggingface_hub.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import sys
@@ -88,6 +89,56 @@ def _download(url: str, dest: Path, *, label: str) -> None:
     tmp.replace(dest)
 
 
+# ---------------------------------------------------------------- Supertonic 3
+# This file uses the standard library only: setup reads it before any package is installed.
+
+SUPERTONIC_REPO = "Supertone/supertonic-3"
+SUPERTONIC_REVISION = "3cadd1ee6394adea1bd021217a0e650ede09a323"
+# Checked after the download: a file cut short or replaced must not be loaded.
+SUPERTONIC_FILES = {
+    "onnx/duration_predictor.onnx": "c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db",
+    "onnx/text_encoder.onnx": "c7befd5ea8c3119769e8a6c1486c4edc6a3bc8365c67621c881bbb774b9902ff",
+    "onnx/vector_estimator.onnx": "883ac868ea0275ef0e991524dc64f16b3c0376efd7c320af6b53f5b780d7c61c",
+    "onnx/vocoder.onnx": "085de76dd8e8d5836d6ca66826601f615939218f90e519f70ee8a36ed2a4c4ba",
+    "onnx/tts.json": "42078d3aef1cd43ab43021f3c54f47d2d75ceb4e75f627f118890128b06a0d09",
+    "onnx/unicode_indexer.json": "9bf7346e43883a81f8645c81224f786d43c5b57f3641f6e7671a7d6c493cb24f",
+    "voice_styles/M1.json": "e35604687f5d23694b8e91593a93eec0e4eca6c0b02bb8ed69139ab2ea6b0a5b",
+    "voice_styles/F2.json": "7c722c6a72707b1a77f035d67f0d1351ba187738e06f7683e8c72b1df3477fc6",
+    "LICENSE": "0d944a9110fed9a9602d60e0423a272903e7bd21ab060490774efc77c2275e9f",
+}
+
+
+def supertonic_folder(models_dir: Path) -> Path:
+    return Path(models_dir) / "supertonic-3"
+
+
+def supertonic_ready(models_dir: Path) -> bool:
+    """Every file is there. Their contents were checked when they were downloaded."""
+    return all((supertonic_folder(models_dir) / name).is_file() for name in SUPERTONIC_FILES)
+
+
+def ensure_supertonic(models_dir: Path) -> Path:
+    """The folder with the voice, after downloading what is missing (about 400 MB in all)."""
+    root = supertonic_folder(models_dir)
+    for name, expected in SUPERTONIC_FILES.items():
+        target = root / name
+        if target.is_file():
+            continue
+        fresh = target.with_name(target.name + ".new")
+        _download(f"https://huggingface.co/{SUPERTONIC_REPO}/resolve/{SUPERTONIC_REVISION}/{name}", fresh, label=f"voice {target.name}")
+        with open(fresh, "rb") as handle:
+            digest = hashlib.sha256()
+            while block := handle.read(1 << 20):
+                digest.update(block)
+        if digest.hexdigest() != expected:
+            fresh.unlink()
+            raise VoiceModelError(f"The voice file {name} did not arrive as published. Try again.")
+        fresh.replace(target)
+    return root
+
+
+# ---------------------------------------------------------------- Piper
+
 def ensure_piper_voice(voice_id: str, models_dir: Path) -> PiperVoiceFiles:
     """
     Make sure a Piper voice is present locally, downloading it if needed.
@@ -121,14 +172,7 @@ def ensure_piper_voice(voice_id: str, models_dir: Path) -> PiperVoiceFiles:
     return PiperVoiceFiles(voice_id, onnx, config)
 
 
-def ensure_all_voices(voices: dict[str, str], models_dir: Path) -> dict[str, PiperVoiceFiles]:
-    """Ensure every configured language voice is available locally."""
-    return {lang: ensure_piper_voice(vid, models_dir) for lang, vid in voices.items()}
-
-
 if __name__ == "__main__":
     from voice.settings import DEFAULT
 
-    for lang, files in ensure_all_voices(DEFAULT.tts.voices, DEFAULT.models_dir).items():
-        size = files.onnx.stat().st_size >> 20
-        print(f"{lang}: {files.voice_id}  ({size} MB)  -> {files.onnx}")
+    print(ensure_supertonic(DEFAULT.models_dir))
