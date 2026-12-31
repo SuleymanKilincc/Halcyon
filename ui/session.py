@@ -159,6 +159,7 @@ class Session:
         self._loading = False          # the assistant is being built
         self._busy = False             # a typed reply owns the model
         self._voice = None             # the running voice loop, which owns the model while it runs
+        self._speaker = "male"         # which of the two voices replies are read in
         self._wake_word = (False, None) # answer only after "Hey Halcyon", and the window's language
         self._mic_starting = False     # a voice loop is being built (owns the model already)
         self._voice_thread: threading.Thread | None = None
@@ -455,6 +456,7 @@ class Session:
         with self._lock:
             self._voice, self._mic_starting = loop, False
             loop.wake_word, loop.called_in = self._wake_word
+            loop.speaker = self._speaker
         self.emit({"type": "mic", "on": True})
         if "speech" in assistant.describe:       # which Whisper the microphone got, for the page
             self._tell_info()
@@ -502,6 +504,16 @@ class Session:
             self._wake_word = (bool(on), language if language in ("tr", "en") else None)
             if self._voice is not None:
                 self._voice.wake_word, self._voice.called_in = self._wake_word
+        return True
+
+    def set_voice(self, speaker: str) -> bool:
+        """The voice of the replies, from the next sentence on, and whenever the microphone is on."""
+        if speaker not in ("male", "female"):
+            return False
+        with self._lock:
+            self._speaker = speaker
+            if self._voice is not None:
+                self._voice.speaker = speaker
         return True
 
     def mic_off(self) -> bool:

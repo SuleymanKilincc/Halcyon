@@ -81,6 +81,7 @@
       "settings.folder": "Show the folder", "settings.deleteAll": "Delete all chats",
       "settings.deleteSure": "Delete them all? Click again", "settings.deleted": "All chats were deleted.",
       "settings.count": "{n} chats, kept only on this computer.", "settings.model": "Model",
+      "voice.title": "Halcyon's voice", "voice.male": "Male", "voice.female": "Female",
       "settings.mic": "Microphone", "wake.label": "Answer only after “Hey Halcyon”", "status.asleep": "Say “Hey Halcyon”",
       "wake.note": "The microphone can then stay on while you talk to others. Speech is still written down on this computer to look for the call; whatever does not start with it is dropped, not shown or saved. Speak close to the microphone: from across the room or in noise the call can be missed.",
       "settings.keys": "Keyboard", "settings.version": "Halcyon {v} · MIT license · runs fully on this computer", "settings.releases": "New versions",
@@ -184,6 +185,7 @@
       "settings.folder": "Klasörü göster", "settings.deleteAll": "Tüm sohbetleri sil",
       "settings.deleteSure": "Hepsi silinsin mi? Tekrar tıkla", "settings.deleted": "Tüm sohbetler silindi.",
       "settings.count": "{n} sohbet, yalnızca bu bilgisayarda saklanıyor.", "settings.model": "Model",
+      "voice.title": "Halcyon'un sesi", "voice.male": "Erkek", "voice.female": "Kadın",
       "settings.mic": "Mikrofon", "wake.label": "Yalnızca “Hey Halcyon” deyince cevap ver", "status.asleep": "“Hey Halcyon” de",
       "wake.note": "Böylece başkalarıyla konuşurken mikrofon açık kalabilir. Seslenmeyi bulmak için konuşmalar bu bilgisayarda yine yazıya çevrilir; seslenmeyle başlamayanlar atılır, gösterilmez ve kaydedilmez. Mikrofona yakın konuş: uzaktan ya da gürültüde seslenmeyi kaçırabilir.",
       "settings.keys": "Klavye", "settings.version": "Halcyon {v} · MIT lisansı · tamamen bu bilgisayarda çalışır", "settings.releases": "Yeni sürümler",
@@ -320,6 +322,20 @@
   systemDark.addEventListener("change", applyTheme);
   $("theme").addEventListener("click", () => pickTheme(isDark() ? "light" : "dark"));
   document.querySelectorAll("[data-theme-choice]").forEach((b) => b.addEventListener("click", () => pickTheme(b.dataset.themeChoice)));
+
+  // ---------------------------------------------------------------- voice
+  // Which of the two voices reads the replies aloud. Kept here, told to the microphone's loop.
+  let voice = storedGet("halcyon.voice") === "female" ? "female" : "male";
+
+  const showVoice = () => document.querySelectorAll("[data-voice-choice]")
+    .forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.voiceChoice === voice)));
+  showVoice();
+  document.querySelectorAll("[data-voice-choice]").forEach((b) => b.addEventListener("click", () => {
+    voice = b.dataset.voiceChoice;
+    storedSet("halcyon.voice", voice);
+    showVoice();
+    call("set_voice", voice);
+  }));
 
   // The conversation runs under the message box, which grows with what is typed and attached: its
   // last line must still come out above it, and stay in sight when it was.
@@ -1714,6 +1730,7 @@
       return true;
     },
     open_data_folder: () => false,
+    set_voice: () => true,
     set_wake_word: (on) => { if (micOn) receive({ type: "awake", awake: !on }); return true; },
     facts: () => demoStore.facts,
     connections: () => ({ on: true, text: demoStore.mcp || "", problem: "", servers: demoStore.servers || [] }),
@@ -1870,7 +1887,7 @@
     }
     if (settings.demo) demoMode = true;
     windowSettings = settings;
-    if (live()) { call("set_wake_word", wakeWord, lang); api().ready(); } else demo();
+    if (live()) { call("set_voice", voice); call("set_wake_word", wakeWord, lang); api().ready(); } else demo();
   }
   window.addEventListener("pywebviewready", begin);
   // The window is Edge WebView2, which gives every page window.chrome.webview; a browser does not,

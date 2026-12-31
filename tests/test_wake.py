@@ -229,3 +229,14 @@ def test_the_setting_reaches_the_microphone_and_never_opens_it():
     assert (loops[0].wake_word, loops[0].called_in) == (False, None)
     session.mic_off()
     wait_for(events, "mic", count=2)
+
+
+def test_the_chosen_voice_reaches_the_microphone():
+    loops = []
+    session, events, _ = make(voice_loop=lambda h, e: loops.append(FakeVoiceLoop(h, e)) or loops[-1])
+    assert session.set_voice("female") and not session.set_voice("robot")
+    assert session.mic_on() and loops[0].speaker == "female"
+    session.set_voice("male")                         # while the microphone is on
+    assert loops[0].speaker == "male"
+    session.mic_off()
+    wait_for(events, "mic", count=2)
