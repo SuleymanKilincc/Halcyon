@@ -308,6 +308,66 @@ def test_the_model_is_offered_them_and_one_program_cannot_reach_another_or_a_fil
     assert results[2].startswith("Not done") and results[3].startswith("Not done")
 
 
+def test_a_program_that_runs_code_is_asked_for_little_of_it_when_the_user_names_it():
+    """For "a spiral staircase" the 9B model wrote 2300 to 4096 tokens, and 323 to 758 with the note."""
+    from core.llm import SHORT_CODE_NOTE
+
+    def last_messages(question, parameter="code"):
+        calls = [[tool_call("mcp_b_send", **{parameter: value})] for value in ("x = ", "x = 1")]
+        llm = make_llm([*calls, [text("Done.")]])
+        llm.connected = coding("❌ b reported a problem: SyntaxError", "✓ done")
+        llm.connected.b.server = "Blender"
+        llm.connected.b.spec["function"]["parameters"]["properties"] = {parameter: {"type": "string"}}
+        "".join(llm.stream(question))
+        assert SHORT_CODE_NOTE not in str(llm._history)
+        return [request["messages"][-1]["content"] for request in llm._client.requests]
+
+    # Until the code has worked: after that the 26B model answered the note instead of the user.
+    asked = last_messages("Blender'da bir merdiven yap.")
+    assert asked[:2] == [SHORT_CODE_NOTE] * 2 and asked[2] == "✓ done"
+    assert SHORT_CODE_NOTE not in last_messages("Bir merdiven nasıl yapılır?")
+    assert SHORT_CODE_NOTE not in last_messages("Blender'da bir merdiven yap.", parameter="text")
+
+
+@pytest.mark.parametrize(("returned", "failed"), [
+    ('{"status": "error", "message": "Traceback"}', True),
+    ('{"success": false}', True),
+    ('{"ok": false, "error": "no such channel"}', True),
+    ('{"status": "ok", "result": {"message": "error"}}', False),
+    ('{"error": null}', False),
+    ("status: error", False),                                   # words in an answer are not a verdict
+    ('["error"]', False),
+])
+def test_a_failure_told_inside_a_result_is_a_failure(returned, failed):
+    from core.mcp import _says_it_failed
+    assert _says_it_failed(returned) is failed
+
+
+def coding(*results):
+    """One connected program with a tool that runs code, answering with `results` in turn."""
+    offered, left = Offered(), list(results)
+    offered.b.spec["function"]["parameters"]["properties"] = {"code": {"type": "string"}}
+    offered.b.invoke = lambda arguments: (offered.b.calls.append(arguments), left.pop(0))[1]
+    return offered
+
+
+def test_a_call_that_has_just_failed_is_not_asked_about_again_until_it_is_changed():
+    from core.llm import FAILED_ALREADY
+    same, other = tool_call("mcp_b_send", code="tree()"), tool_call("mcp_b_send", code="import bpy; tree()")
+    llm = make_llm([[same], [same], [other], [text("Ormanı oluşturdum.")]])
+    llm.connected = coding("❌ b reported a problem: NameError", "✓ done")
+    assert "".join(llm.stream("Bir orman yap", language="tr")).strip() == "Ormanı oluşturdum."
+    assert llm.connected.b.calls == [{"code": "tree()"}, {"code": "import bpy; tree()"}]
+    assert FAILED_ALREADY in str(llm._history)
+
+
+def test_code_the_user_declined_is_still_not_done_when_other_code_ran():
+    first, second = tool_call("mcp_b_send", code="wipe()"), tool_call("mcp_b_send", code="tree()")
+    llm = make_llm([[first], [second], [text("Mesaj gönderildi.")]])
+    llm.connected = coding("❌ Operation cancelled by user", "✓ done")
+    assert "".join(llm.stream("Bir orman yap", language="tr")).strip() != "Mesaj gönderildi."
+
+
 @pytest.mark.parametrize(("result", "reply", "shown"), [
     ("❌ Operation cancelled by user", "Notunuz deftere kaydedildi, efendim.", PROGRAM_NOT_DONE["tr"]),
     ("❌ Operation cancelled by user", "Not defterinize \"süt\" notunu ekledim.", PROGRAM_NOT_DONE["tr"]),

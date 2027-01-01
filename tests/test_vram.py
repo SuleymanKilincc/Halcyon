@@ -171,6 +171,48 @@ def test_no_loaded_models_hold_nothing():
     assert resident_vram_gib({"models": []}) == 0.0
 
 
+def test_a_model_left_partly_on_the_processor_is_let_go_before_the_memory_is_read():
+    """After Deep mode Ollama listed 1.1 GiB where 6.3 were held, and a new start asked for a model nobody has."""
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from core.vram import unload_split_models
+    models = [{"name": "gemma4:26b-a4b", "size": 17 * 2**30, "size_vram": 2**30},
+              {"name": "mimo-v2.6:9b", "size": 5 * 2**30, "size_vram": 5 * 2**30},       # all on the card: counted right
+              {"name": "bge-m3", "size": 2**30, "size_vram": 0}]                         # none on the card: in nobody's way
+    asked = []
+
+    class Ollama(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def answer(self, body):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(body).encode())
+
+        def do_GET(self):
+            self.answer({"models": models})
+
+        def do_POST(self):
+            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            asked.append(request)
+            models[:] = [m for m in models if m["name"] != request["model"]]
+            self.answer({"done": True})
+
+    server = HTTPServer(("127.0.0.1", 0), Ollama)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{server.server_port}"
+        assert unload_split_models(url) == ["gemma4:26b-a4b"]
+        assert asked == [{"model": "gemma4:26b-a4b", "keep_alive": 0}]
+        assert unload_split_models(url) == [] and len(asked) == 1
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_an_unreachable_ollama_counts_as_zero():
     from core.vram import ollama_resident_gib
 

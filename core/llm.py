@@ -27,10 +27,18 @@ finished by the time there is anything to answer.
 
 **Abandoned streams.** Ollama serialises per loaded model, and a generation
 whose client stops reading keeps running to ``num_predict``; the next request
-queues behind it (~1000-1600 ms becomes ~2200-2350 ms). ``.close()`` does not
-prevent this on either client. So ``num_predict`` is kept small in the profiles,
-and callers that stop early drain the remainder. Barge-in is the one place that
-genuinely cannot drain; there the cost lands on the next turn.
+queues behind it (~1000-1600 ms becomes ~2200-2350 ms). ``.close()`` did not
+prevent this on either client, so ``num_predict`` was kept small in the profiles.
+Measured again on 1 January 2027 with Ollama 0.40.24: closing the stream of a
+2000-token reply after 60 tokens now frees the model at once (the next request took
+0.24 s). So a round may be given more room than its reply should take, and is closed
+when the reply has had its share (see ``_room``).
+
+**Long tool calls.** The limit counts the tokens of a tool call too, and a call that
+is cut off comes back as nothing at all: no call, no text. Asked for a spiral staircase
+in Blender, the 9B model wrote code for 1200 tokens, was cut, and did the same twice
+more: 90 seconds, then "I could not finish that" (1 January 2027). A file longer than
+about a page failed the same way.
 
 **The tool loop.** Measured with bench/task_eval.py (docs/TOOLS.md): a model that had read
 two folders and one file was cut off by the round limit and said only "I could not finish
@@ -165,6 +173,10 @@ ASKING_TOOLS = frozenset({"write_file", "append_to_file", "delete_file", "execut
                           "download_file", "extract_archive", "remember", "forget"})
 ASKED_ALREADY = ("Not asked again: the user declined this a moment ago. Tell the user in one sentence "
                  "that it was not done, and do not call it again.")
+# The same call to a connected program after it failed: the 9B model sent the same broken code to
+# Blender five times, and each was a question for the user.
+FAILED_ALREADY = ("Not sent again: this exact call has just failed. Read the error it returned and call the tool with "
+                  "what caused it changed, or tell the user in one sentence what went wrong.")
 NOT_CHANGED = {
     "en": "I have not changed any file, sir: the file tool did not run. Could you ask me once more?",
     "tr": "Hiçbir dosyayı değiştirmedim efendim: dosya aracı çalışmadı. Bir kez daha söyler misiniz?",
@@ -410,6 +422,22 @@ FINAL_ROUND_NOTE = ("You have used all the tool calls for this request. Answer n
                     "returned; if something is still missing, say what you could not find.")
 ACT_NOW_NOTE = ("You said you would do something, or asked whether to, but did not call a tool. Reading, "
                 "listing and searching never need permission. Call the tool now instead of saying it again.")
+# The most a round may write, in tokens: a tool call carries a whole file or program (see _room).
+ROUND_TOKENS = 4096
+CUT_OFF_NOTE = ("Your last tool call was too long: it was cut off before it ended, and nothing ran. Call the tool again "
+                "with much less text. Use a loop instead of writing every item out, and no comments. Write a long "
+                "file in parts: write_file for the first one, then append_to_file.")
+# A request to a connected program that runs code (Blender). Left to itself the 9B model wrote a whole
+# studio for "a spiral staircase", lights, camera, world and a made-up path to save to, in 2300 to
+# 4096 tokens, and began by resetting the scene that was open. In the system prompt or in the tool's
+# description this was not followed; as the last message it is, mostly (1 January 2027).
+SHORT_CODE_NOTE = ("If you send code to a program now, send at most 25 short lines that do only what was asked: one loop, no "
+                   "functions, no comments, no lights, camera or render. Only add to what is open there: never clear, "
+                   "reset or save it.")
+TOO_LONG = {
+    "tr": "Bunu tek seferde yazamadım, çok uzun sürdü. Daha küçük parçalar hâlinde istersen yapabilirim.",
+    "en": "That was too long for me to write in one go. Ask for it in smaller parts and I can do it.",
+}
 MAX_NUDGES = 2       # measured: the 9B model announced again after one nudge in Turkish
 SEARCH_FIRST_NOTE = ("This request is about something that changes over time. Search the web first and "
                      "answer from what it returns; do not answer from memory.")
@@ -420,15 +448,30 @@ SEARCH_FIRST_NOTE = ("This request is about something that changes over time. Se
 OPEN_PAGE_NOTE = ("You have seen only search snippets, which are short and can be out of date, and you "
                   "have not opened any page. Open the most relevant link with fetch_webpage now, then "
                   "answer from the page and name it.")
-# The notes that send a reply back to act are also given as the last message of that round.
-LAST_MESSAGE_NOTES = frozenset({OPEN_PAGE_NOTE, ACT_NOW_NOTE, SEARCH_FIRST_NOTE})
+# These notes are also given as the last message of their round. The final one is among them since
+# 1 January 2027: after eight rounds of calls the 9B model called a ninth tool although none was
+# offered, in 3 of 5 research runs, and the user read "I could not finish that".
+LAST_MESSAGE_NOTES = frozenset({OPEN_PAGE_NOTE, ACT_NOW_NOTE, SEARCH_FIRST_NOTE, CUT_OFF_NOTE, FINAL_ROUND_NOTE})
 
 # Questions whose answer changes: measured, the 9B model said "there is no such library" about a
 # library's latest release without searching. Such a question is sent back once to search.
 _TIME_SENSITIVE = re.compile(
     r"\b(?:latest|newest|most recent|current version|today|this week|news|prices?|right now)\b"
-    r"|en son|en yeni|son sürüm|güncel|bugün|bu hafta|haber|fiyat",
+    r"|en son|en yeni|son sürüm|son çıkan|yeni çıkan|güncel|bugün|bu hafta|haber|fiyat",
     re.IGNORECASE)
+
+# A version number the model put into its first search. Asked what changed in "the latest Python", it
+# searched for "Python 3.14", the newest one it had learned about, in 5 of 5 runs, and gave 3.14 in
+# both that got to an answer, while 3.15.3 was out (1 January 2027). The number is taken out unless
+# the user wrote one.
+_VERSION = re.compile(r"\s*\bv?\d+(?:\.\d+)+\b", re.IGNORECASE)
+
+# A command that only looks. Each command asks the user, and the file tools look without asking: asked
+# about a project's files, the 9B model began with "ls -la" in 2 of 3 runs.
+_ONLY_LOOKS = re.compile(r"\s*(?:ls|dir|tree|cat|type|gci|gc|get-childitem|get-content)\b[^|;&<>`$(){}\n]*", re.IGNORECASE)
+_ASKS_COMMAND = re.compile(r"komut|çalıştır|terminal|powershell|command|\brun\b|\b(?:ls|dir)\b", re.IGNORECASE)
+LOOK_WITHOUT_ASKING_NOTE = ("Not run: a command has to be allowed by the user first, and looking at files does not need one. "
+                            "Call list_directory to see what is in a folder, and read_file to read a file.")
 
 # What a tool is refused with, when web content tried to reach a local file (see _guard).
 WEB_THEN_LOCAL_NOTE = ("Not done: this request has read web content, and after that a local file or folder "
@@ -444,6 +487,11 @@ OUTSIDE_THEN_PROGRAM_NOTE = ("Not done: this request has read content from the w
 
 # The answer a tool call gets when the user stopped the reply before it ran.
 STOPPED_NOTE = "Not done: the user stopped the reply before this ran."
+
+
+def _parameters(spec: dict[str, Any]) -> dict[str, Any]:
+    """The parameters a tool takes, from what Ollama is told about it."""
+    return ((spec.get("function") or {}).get("parameters") or {}).get("properties") or {}
 
 
 def call_name(call: dict[str, Any]) -> str:
@@ -1056,6 +1104,10 @@ class SpeechLLM:
         searched_nudge = False
         page_nudged = False
         narrowed = False           # a search far above the folder the user named was sent back
+        looked = False             # a command that only lists or reads was sent back
+        cut_off = False            # a tool call was cut off for its length, and was sent back
+        sends_code = any("code" in _parameters(tool.spec) and re.search(rf"\b{re.escape(tool.server)}", prompt, re.IGNORECASE)
+                         for tool in self._connected_tools.values())
         # A file change was asked for: the first round is held until it ends, so a claim that the
         # change is made, without the tool, is never shown (CHANGE_FIRST_NOTE).
         wants_change = asks_for_change(prompt) and bool(CHANGE_TOOLS & set(self._tools)) and self._tools_enabled
@@ -1120,7 +1172,7 @@ class SpeechLLM:
                     # made, while another was not: the reply may claim both (found in review).
                     wants_change and (not changed or any(not done for _, _, done in outcomes))) or (
                     not all(programs.values())) or self._snippets_only(needs_search, page_nudged)
-                last_note = note if note in LAST_MESSAGE_NOTES else ""
+                last_note = note if note in LAST_MESSAGE_NOTES else SHORT_CODE_NOTE if sends_code else ""
                 note = ""
                 messages = self._fit_context(with_now(self._history, now), round_system, use_tools=not final)
                 if last_note:
@@ -1138,10 +1190,14 @@ class SpeechLLM:
                 deciding = (wants_change and not final and not needed & set(self.last_tool_calls) and not program_changes
                             and (change_nudged or not wants_memory))
                 response = self._raw_stream(messages, system=round_system, use_tools=not final,
+                                            num_predict=self._room(messages, round_system, use_tools=not final),
                                             think=True if deciding else None)
                 strip = ThinkStripper()
+                ended, written, tokens = "", 0, 0
                 for chunk in _until_cancelled(response, self._cancel):
                     message = chunk.get("message", {}) or {}
+                    ended, tokens = chunk.get("done_reason") or ended, chunk.get("eval_count") or tokens
+                    written += bool(message.get("content"))       # Ollama sends about a token at a time
                     text = strip.feed(message.get("content", "") or "")
                     if text:
                         assistant_text.append(text)
@@ -1151,7 +1207,9 @@ class SpeechLLM:
                             yield text
                     if not final:
                         for call in message.get("tool_calls") or []:
-                            tool_calls.append(call)
+                            tool_calls.append(self._tidied(call, prompt, guessed=needs_search and not web_read))
+                    if is_spoken and written >= int(self._options.get("num_predict") or ROUND_TOKENS):
+                        break      # a spoken reply is kept short; only a tool call may go on
                 if not self._cancel.is_set():
                     rest = strip.flush()
                     if rest:
@@ -1185,6 +1243,21 @@ class SpeechLLM:
                         # A connected program's tool was declined or failed, and the reply says it is done.
                         texts = PROGRAM_PART_DONE if any(programs.values()) else PROGRAM_NOT_DONE
                         notice = texts.get(language or "", texts["en"])
+                        self._history.append({"role": "assistant", "content": notice})
+                        if spoken and not spoken[-1].endswith((" ", "\n")):
+                            spoken.append(" ")
+                            yield " "
+                        spoken.append(notice)
+                        yield notice
+                        return
+                    if ended == "length" and (not reply.strip() or tokens > 1.3 * written + 100):
+                        # Far more was written than was shown: the round ended in the middle of a tool call,
+                        # which Ollama then leaves out without a word.
+                        if can_nudge and not cut_off:
+                            cut_off = True
+                            note = CUT_OFF_NOTE
+                            continue
+                        notice = TOO_LONG.get(language or "", TOO_LONG["en"])
                         self._history.append({"role": "assistant", "content": notice})
                         if spoken and not spoken[-1].endswith((" ", "\n")):
                             spoken.append(" ")
@@ -1290,8 +1363,13 @@ class SpeechLLM:
                         if folder:
                             narrowed = True          # once: a second wide search is meant
                             refused = (call_name(call), SEARCH_THERE_NOTE.format(folder=folder))
+                    if not refused and not looked and self._only_looks(call, prompt):
+                        looked = True                # once: a second time the command itself is meant
+                        refused = (call_name(call), LOOK_WITHOUT_ASKING_NOTE)
                     if not refused and action_key(call) in declined:
                         refused = (call_name(call), ASKED_ALREADY)
+                    if not refused and programs.get(action_key(call)) is False:
+                        refused = (call_name(call), FAILED_ALREADY)
                     if not refused and self.on_tool is not None:
                         # Only a call that runs is shown: a refused read did not read anything.
                         try:
@@ -1312,6 +1390,13 @@ class SpeechLLM:
                         if outcome == "declined":
                             declined.add(action_key(call))
                         if connected is not None:
+                            if outcome == "done" and "code" in _parameters(connected.spec):
+                                # The note about code ends here: given again with the result, the 26B model
+                                # answered the note ("Understood, from now on ...") in front of the user.
+                                sends_code = False
+                                # Code that failed and was then put right: what was asked is done.
+                                programs = {key: made for key, made in programs.items()
+                                            if made or key[0] != name or key in declined}
                             programs[action_key(call)] = outcome == "done"
                             if wants_change and not wants_memory and not connected.reads:
                                 program_changes = True
@@ -1379,6 +1464,29 @@ class SpeechLLM:
                 return name, WEB_THEN_LOCAL_NOTE
         return None
 
+    def _tidied(self, call: Any, prompt: str, guessed: bool) -> Any:  # noqa: ANN401
+        """
+        The call as it was meant: `web_search` is `search_web` (the 9B model wrote it in 1 of 5 runs),
+        and with `guessed`, a search before anything was read on a question whose answer changes, the
+        version number the model guessed is left out of the query.
+        """
+        name, arguments = call_name(call), call_arguments(call)
+        known = {**self._tools, **self._connected_tools}
+        if name and name not in known:
+            name = next((other for other in known if sorted(other.split("_")) == sorted(name.split("_"))), name)
+        query = str(arguments.get("query") or "")
+        if guessed and name == "search_web" and not _VERSION.search(prompt or ""):
+            query = _VERSION.sub("", query).strip() or query
+        if name == call_name(call) and query == str(arguments.get("query") or ""):
+            return call
+        return {"function": {"name": name, "arguments": {**arguments, **({"query": query} if query else {})}}}
+
+    def _only_looks(self, call: Any, prompt: str) -> bool:  # noqa: ANN401
+        """A command that lists a folder or prints a file, which the file tools do without asking."""
+        return (call_name(call) == "execute_terminal_command" and {"list_directory", "read_file"} <= set(self._tools)
+                and _ONLY_LOOKS.fullmatch(str(call_arguments(call).get("command") or "")) is not None
+                and not _ASKS_COMMAND.search(prompt or ""))
+
     def _run_tool(self, call: dict[str, Any]) -> tuple[str, str]:
         function = call.get("function", {}) or {}
         name = function.get("name", "")
@@ -1415,6 +1523,17 @@ class SpeechLLM:
         if use_tools and self._tools_enabled and self._all_specs():
             chars -= len(json.dumps(self._all_specs()))
         return max(chars, 2000)
+
+    def _room(self, messages: list[dict[str, Any]], system: str, use_tools: bool) -> int:
+        """
+        The most this round may write, in tokens: what the context has left, up to ROUND_TOKENS, and never
+        less than the profile's limit. That limit still says how long a spoken reply may get.
+        """
+        limit = int(self._options.get("num_predict") or 0)
+        used = len(system) + _chars(messages)
+        if use_tools and self._tools_enabled and self._all_specs():
+            used += len(json.dumps(self._all_specs()))
+        return max(limit, min(ROUND_TOKENS, int(self.profile.llm_num_ctx) - int(used / CHARS_PER_TOKEN)))
 
     def _snippets_only(self, needs_search: bool, page_nudged: bool) -> bool:
         """A question whose answer changes was searched, and no page has been opened yet."""

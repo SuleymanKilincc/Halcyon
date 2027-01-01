@@ -127,6 +127,28 @@ The Word task passed 3 of 3 typed, but with the four rounds of a spoken turn the
 
 Nudge rounds fell from 61 to 42 over the ten seeds. The Turkish wording did worse than the English one and was dropped. Typed, `--seeds 7,8,9`: 45/45. Not measured: the English tasks spoken.
 
+### The questions of the film (1 January 2027)
+
+The questions chosen for a short film were put to the real session with MiMo 9B, Ollama 0.40.24 and, for the staircase, Blender 5.2 through its own MCP server. The runs are few and the web was the real one, so these are findings, not a benchmark.
+
+| Question | before | after |
+|---|---|---|
+| "Son çıkan Python sürümünde ne değişti?" (3.15.3 was out) | 2 of 5 answered, both with 3.14 | 5 of 5 answered, 3 with 3.15 |
+| "Serada bugün bir sorun var mı?", two faulty readings in a CSV file | 3 of 3 found both, 2 asked leave for `ls -la` first | 4 of 4 found both, nothing asked |
+| "Why does my app crash when the stock file is empty?" | 3 of 3 right, 1 tried to overwrite the file | 4 of 4 right, nothing written |
+| A spiral staircase in Blender | 0 of 2, 87 and 91 s, "I could not finish that" | built in 7 of 7 finished runs, 10 to 28 s, but a true spiral in only 3 and the right colours too in 1 |
+| The same in Deep mode (`gemma4:26b-a4b`) | not tried | 9 of 9 rainbow spirals in two wordings, one card each, 15 to 25 s |
+| A to-do page in one HTML file, about 10 KB | 0 of 1 with the old limit, 57 s | 2 of 2 written whole, 87 and 91 s |
+
+- **A long tool call came back as nothing.** The limit on a reply's length also counts the tokens of a tool call, and Ollama leaves a call that is cut off out without a word: no call, no text, `done_reason` "length". The model wrote code for 1200 tokens, was cut, and did the same twice more. A round may now write up to 4096 tokens if the context has them, a spoken reply still stops at its profile's limit, and a call that is cut all the same is sent back once with a note to write less. This became possible because closing a stream now stops Ollama at once ([VOICE.md](VOICE.md)).
+- **Too much code.** With room to write, the model made a studio for a staircase: lights, camera, world, a made-up path to save to, in 2300 to 4096 tokens, and it began by resetting the open scene. A note asking for at most 25 lines had no effect in the system prompt or in the tool's description. As the last message of the round it brought the code down to 323 to 758 tokens. The note ends when the code has worked: given once more with the result, the 26B model answered the note instead of the user.
+- **The same broken code, five times,** each time with a card for the user to allow. A call to a connected program that has just failed is no longer sent or asked about again until it is changed. Blender's server also reports a crash inside a result that is not marked as an error, which counted as done; it now counts as a failure.
+- **An old version number in the first search.** The model searched for "Python 3.14", the newest it had learned about, in 5 of 5 runs. A version number the user did not write is taken out of the first query.
+- **A ninth tool call.** In the last round, where no tool is offered, the model called one anyway in 3 of 5 research runs and the user read "I could not finish that". The note to answer now is also given as the last message of that round.
+- **Leave for a command that only looks.** `ls`, `dir`, `cat` and the like are sent back once to the file tools, which need no leave, unless the user asked for a command.
+
+Still weak: the 9B model often begins its Blender code by deleting what is in the open scene, whatever the note says, and the permission card shows that only to someone who reads the code. Its shapes and colours differ from run to run, so a scene is better asked for in Deep mode. Research still depends on the page that is opened: asked in Turkish what changed in Python 3.15, the 9B model read old proposals instead of the release page in 2 of 4 runs and said 3.15 was not out yet; the same question in English was right in both finished runs.
+
 ## What is still weak
 
 Measured with `qwen3.5:9b`, the everyday model until 21 December 2026. Its successor passes 59 of 60 of the spoken Turkish runs ([MODEL_SELECTION.md](MODEL_SELECTION.md#mimo-as-the-everyday-model-21-december-2026)).
