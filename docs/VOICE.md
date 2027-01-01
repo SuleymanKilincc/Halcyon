@@ -10,7 +10,7 @@ All figures were measured on the development machine: AMD Ryzen 7 7735HS (8 core
 |---|---|---|
 | Turn-taking | Press a button, listen for a fixed 5 s | Silero VAD detects when you stop talking |
 | Speech-to-text | `recognize_google` (**audio sent to Google**) | faster-whisper, fully local |
-| Text-to-speech | pyttsx3 / Windows SAPI5 | Piper (ONNX) |
+| Text-to-speech | pyttsx3 / Windows SAPI5 | Supertonic 3 (ONNX), Piper until 31 December 2026 |
 | Generation | Whole answer generated, then spoken | Spoken sentence by sentence as it is generated |
 | Interruption | Not possible | Talk over it and it stops |
 
@@ -26,7 +26,7 @@ python -m voice.cli --llm --wake          # answer only after "Hey Halcyon"
 python -m voice.cli --devices       # list audio devices; then --input N --output M
 ```
 
-Latency benchmark (no microphone needed: it synthesises speech with Piper and feeds it through the real pipeline):
+Latency benchmark (no microphone needed: it synthesises speech with Halcyon's voice and feeds it through the real pipeline):
 
 ```bash
 python -m bench.latency
@@ -42,7 +42,7 @@ microphone (16 kHz, 32 ms frames)
   -> faster-whisper      text + detected language
   -> qwen3.5 via Ollama  streamed reply, may call tools, sees the last 8 turns
   -> sentence splitter   releases each sentence as soon as it is complete
-  -> Piper TTS           plays it
+  -> Supertonic 3        plays it
      ^-- the microphone keeps listening: sustained speech stops playback
 ```
 
@@ -61,6 +61,26 @@ The language model streams tokens; the sentence splitter releases a sentence the
 ### Barge-in
 
 The microphone stays open while Halcyon speaks. A separate, stricter detector (threshold 0.85, at least 280 ms of speech, ignored for the first 250 ms of playback) decides whether you are interrupting. It is stricter than normal listening because, without echo cancellation, the microphone also hears Halcyon through the speakers. **Use headphones**; with them the threshold can be lowered and interruption becomes much more responsive.
+
+### The voice
+
+Halcyon speaks with Supertonic 3 (Supertone, OpenRAIL-M: [LICENSES.md](LICENSES.md#the-voices-use-restrictions)), on the processor, so it takes no graphics memory. Settings offer a male voice (M1) and a female one (F2), and the same person speaks both languages. Until 31 December 2026 it was Piper, whose Turkish voice was flat and misread words.
+
+| Measured 31 December 2026 | Piper | Supertonic 3 (M1) |
+|---|---|---|
+| Spread of the melody, 7 Turkish sentences | 2.0 semitones | 4.5 semitones |
+| Speech per second of work | 22.5 s | 3.2 s |
+| Time to make a sentence of 1.5 s / 2.6 s / 5.9 s | 0.08 / 0.12 / 0.29 s | 0.51 / 0.87 / 1.53 s |
+| Download | 0.13 GB | 0.40 GB |
+
+So a reply starts about 0.4 to 0.7 s later than with Piper when its first sentence is short, and over a second later when it is long. That is the price of the better voice. The timings are medians of four runs on the development machine's processor, 17 % busy with other work; eight threads were no faster than four, and five steps instead of eight took 35 % less time (`TTSSettings.steps`), whose sound nobody has compared yet. The end-to-end figures under [Measurements](#measurements) were made with Piper and have not been repeated.
+
+Two things had to be added around it:
+
+- **Numbers become words first** (`voice/numbers.py`). The voice reads characters: Whisper heard "nemi %180" back as "nemi 1780", and "-40 °C" and "1.250,50 TL" as nonsense. Numbers, times, dates, prices, percentages and units are now written out in the language of the sentence, and all eight test sentences came back right in both voices.
+- **The silence round a sentence is cut.** The voice leaves about 1.2 s between two sentences, Piper left 0.3 s, and it was heard as hesitation. Now it is about 0.22 s.
+
+The Turkish voice reads some foreign names letter by letter, and the last vowel of "cuma" too short, so a short list says how they sound ("Paytın", "cumaa"): `TURKISH_WORDS` in `voice/supertonic.py`.
 
 ## Measurements
 
@@ -478,10 +498,12 @@ This also explains an early benchmark that reported a near-identical ~3.7 s on e
 | `voice/audio.py` | Microphone capture and interruptible playback |
 | `voice/vad.py` | Endpointing and barge-in detection, with separate thresholds |
 | `voice/stt.py` | faster-whisper wrapper, device and model resolution |
-| `voice/tts.py` | Piper wrapper, sentence splitter, speech text cleaning |
+| `voice/tts.py` | Text-to-speech, sentence splitter, speech text cleaning |
+| `voice/supertonic.py` | The voice: runs Supertonic 3 and cuts the silence |
+| `voice/numbers.py` | Numbers, times, prices and units as words, Turkish and English |
 | `voice/pipeline.py` | Turn state machine: listen → transcribe → generate → speak |
 | `voice/wake.py` | Finds "Hey Halcyon" in a transcript |
-| `voice/models.py` | Downloads and validates Piper voices |
+| `voice/models.py` | Downloads and checks the voice |
 | `voice/cli.py` | Terminal front end |
 | `core/hardware.py` | GPU, VRAM, battery and CPU detection |
 | `core/profiles.py` | Runtime profiles and their selection |

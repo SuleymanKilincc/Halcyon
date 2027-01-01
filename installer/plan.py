@@ -21,13 +21,14 @@ MIN_DRIVER = (528, 33)
 # (the packages on 7 December): the models from the Ollama registry's manifests, the speech models
 # from the Hugging Face cache, the installers from their Content-Length. The packages are the 119
 # files pip resolves for Python 3.12 (`pip install --dry-run --report`), each sized by its
-# Content-Length; the CUDA set agrees with a real install, whose pip cache grew by 2.9 GB.
+# Content-Length; the CUDA set agrees with a real install, whose pip cache grew by 2.9 GB. Piper
+# (0.034 GB) was one of them until 31 December 2026 and is taken off here.
 LLM_DOWNLOAD_GB = {"qwen3.5:2b": 2.68, "qwen3.5:4b": 3.32, "qwen3.5:9b": 6.55,
                    "mimo-v2.6:9b": 6.55, "qwen3.5:27b": 17.48}
 WHISPER_DOWNLOAD_GB = {"base": 0.15, "small": 0.49, "large-v3-turbo": 1.62}
-VOICES_DOWNLOAD_GB = 0.13            # the Turkish and English Piper voices
-PACKAGES_CUDA_GB = 2.84              # torch 2.14.1+cu126 (2.60) and the rest of requirements.txt
-PACKAGES_CPU_GB = 0.36               # torch 2.15.0+cpu (0.13) and the same rest
+VOICES_DOWNLOAD_GB = 0.40            # Supertonic 3, which speaks both languages
+PACKAGES_CUDA_GB = 2.81              # torch 2.14.1+cu126 (2.60) and the rest of requirements.txt
+PACKAGES_CPU_GB = 0.33               # torch 2.15.0+cpu (0.13) and the same rest
 OLLAMA_SETUP_GB = 1.95
 # Installed size is larger than the download: wheels are compressed. The CUDA wheels unpack to
 # 4.81 GB and the real environment was 5.12 GB (pip itself, compiled files); the processor

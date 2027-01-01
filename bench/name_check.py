@@ -18,7 +18,7 @@ import sys
 from dataclasses import replace
 
 from bench.stt_eval import add_noise, rng_for, room_reverb, speech_clip
-from voice.settings import STTSettings
+from voice.settings import STTSettings, TTSSettings
 from voice.stt import Transcriber
 from voice.tts import Synthesizer
 
@@ -36,7 +36,7 @@ NAME = re.compile(r"\bhalcyon\b", re.IGNORECASE)
 
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    synth = Synthesizer()
+    synth = Synthesizer(TTSSettings(engine="piper"))      # the voices the published numbers were made with
     results = {}
     for label, hotwords in (("with hotword", STTSettings().hotwords), ("without hotword", None)):
         transcriber = Transcriber(replace(STTSettings(), hotwords=hotwords))

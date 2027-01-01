@@ -43,6 +43,8 @@ Measured on the development machine (AMD Ryzen 7 7735HS, 32 GB RAM, RTX 4060 Lap
 | **First audio** | best 1.8 s | **1.1–1.6 s** |
 | Turkish recognition accuracy | weak (small model) | good |
 
+These were measured with the earlier voice, Piper. The voice since 31 December 2026 needs about 0.4 to 0.7 s more for a short first sentence ([docs/VOICE.md](docs/VOICE.md#the-voice)).
+
 The language model behind the GPU numbers was `qwen3.5:9b`. Since 21 December 2026 it is `mimo-v2.6:9b`, a fine-tune of it; the table has not been measured again with that one.
 
 Reproduce with `python -m bench.latency --llm` — the benchmark synthesises speech and feeds it through the real pipeline, so no microphone is needed. Recognition quality (word error rate in clean, far-field and noisy conditions, and hallucinations on non-speech) is measured with `python -m bench.stt_eval`; results are in [`docs/VOICE.md`](docs/VOICE.md#speech-recognition-quality).
@@ -57,7 +59,7 @@ flowchart TD
     LLM <--> TOOLS["Tools<br/>files, system stats, web"]
     LLM <--> MEM["Memory<br/>last 8 turns"]
     LLM --> SPLIT["Sentence splitter<br/>releases each finished sentence"]
-    SPLIT --> TTS["Piper TTS<br/>text → speech"]
+    SPLIT --> TTS["Supertonic 3<br/>text → speech"]
     TTS --> SPK["Speaker"]
     VAD -.->|"speech start: wake the GPU"| LLM
     VAD -.->|"you talk over it: stop playback"| SPK
@@ -122,7 +124,7 @@ A few problems that shaped the design. Details and raw measurements are in [`doc
 | Language model | [Ollama](https://ollama.com) serving `mimo-v2.6:9b`, or `qwen3.5` (2B / 4B) on smaller cards ([why](docs/MODEL_SELECTION.md#mimo-as-the-everyday-model-21-december-2026)) |
 | Speech-to-text | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (CTranslate2) |
 | Voice activity detection | [Silero VAD](https://github.com/snakers4/silero-vad) |
-| Text-to-speech | [Piper](https://github.com/OHF-Voice/piper1-gpl) (ONNX Runtime) |
+| Text-to-speech | [Supertonic 3](https://huggingface.co/supertone-oss-archive/supertonic-3) (ONNX Runtime), a male and a female voice |
 | Audio I/O | sounddevice (PortAudio) |
 | GPU | PyTorch + CUDA 12.6 |
 | Text agent | LangChain / LangGraph |
@@ -196,7 +198,7 @@ Stated plainly, because they matter if you try it:
 - **Mixed-language sentences** (Turkish with English terms inside one sentence) are transcribed as a single language.
 - **Only the window saves conversations**, spoken ones included. The terminal voice loop forgets them when it closes.
 - A 9B local model is far weaker than frontier cloud models at multi-step reasoning, and can make things up.
-- **The Piper voices are non-commercial** (CC BY-NC-SA 4.0) and Piper's engine is GPL-licensed; see [docs/LICENSES.md](docs/LICENSES.md) before using this commercially.
+- **The voice is synthetic, and its licence forbids some uses** (OpenRAIL-M): among them medical advice, reading medical results, imitating a person, and publishing its speech without saying that a machine made it. The list is in [docs/LICENSES.md](docs/LICENSES.md#the-voices-use-restrictions).
 
 ## Roadmap
 
@@ -212,7 +214,7 @@ Ordered by what unlocks the most next. Nothing here is promised for a date; item
 **Then**
 - [ ] **Echo cancellation**, so barge-in works without headphones.
 - [ ] **Speaker verification:** react to the owner's voice only.
-- [ ] **More natural voice.** XTTS-v2 is ruled out (non-commercial license); Chatterbox Multilingual (MIT, lists Turkish) is the candidate to evaluate against the 8 GB budget.
+- [x] **More natural voice.** Supertonic 3 replaced Piper on 31 December 2026: a male and a female voice that speak both languages, on the processor ([docs/VOICE.md](docs/VOICE.md#the-voice)).
 - [ ] **Better Turkish on battery mode**, where the small recognition model is weakest.
 - [x] **Desktop UI** on the new voice pipeline: saved and searchable chats, stop, tool activity, settings, files dropped on the window and read by path ([docs/UI.md](docs/UI.md)).
 

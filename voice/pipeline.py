@@ -145,6 +145,7 @@ class VoiceLoop:
         self._mic: MicStream | None = None
         self._language = self.settings.tts.default_language
 
+        self.speaker = self.settings.tts.speaker      # "male" or "female"; may be changed while the loop runs
         # Answer only after "Hey Halcyon" (voice/wake.py). May be changed while the loop runs.
         self.wake_word = False
         self.called_in: str | None = None     # the language of "Efendim?"; None: that of the last turn
@@ -436,6 +437,7 @@ class VoiceLoop:
         # voice. The user's language is only the fallback when the sentence
         # gives no evidence either way.
         voice_language = guess_language(sentence, fallback=language)
+        self.synthesizer.speaker = self.speaker
         chunks = list(self.synthesizer.synthesize(sentence, voice_language))
         if not chunks:
             return False

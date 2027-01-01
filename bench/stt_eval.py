@@ -278,7 +278,7 @@ def main() -> int:
     # the voice less robotic): the same sentence comes out slightly different
     # every time, so two runs would not hear the same audio. Switching the
     # randomness off makes the test audio identical across runs and machines.
-    synth = Synthesizer(replace(DEFAULT.tts, noise_scale=0.0, noise_w=0.0), DEFAULT.models_dir)
+    synth = Synthesizer(replace(DEFAULT.tts, engine="piper", noise_scale=0.0, noise_w=0.0), DEFAULT.models_dir)
     synth.preload()
     clips = build_clips(synth, args.draws)
     noise = non_speech_clips()

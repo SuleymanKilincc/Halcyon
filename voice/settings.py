@@ -136,8 +136,15 @@ class STTSettings:
 
 @dataclass
 class TTSSettings:
-    """Piper (ONNX) speech synthesis."""
+    """Speech synthesis: Supertonic 3, or Piper for the measurements made with it (bench/)."""
 
+    engine: str = "supertonic"                 # "supertonic" (voice/supertonic.py) or "piper"
+    speaker: str = "male"                      # "male" or "female"; the window's settings change it
+    # Fewer steps are faster and rougher; the maker's example uses 8.
+    steps: int = 8
+    speed: float = 1.06                        # Supertonic's own: above 1.0 is faster
+
+    # What follows down to noise_w is Piper's.
     voices: dict[str, str] = field(
         default_factory=lambda: {
             # Verified present in rhasspy/piper-voices.

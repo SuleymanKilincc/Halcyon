@@ -127,7 +127,7 @@ def fill(folder):
     os.makedirs("\\\\?\\" + str(deep))
     with open("\\\\?\\" + str(deep / ("b" * 60)), "w") as handle:
         handle.write("x")
-    for name in ("venv/pyvenv.cfg", "models/piper/tr.onnx", "install.log", "core/__pycache__/llm.pyc",
+    for name in ("venv/pyvenv.cfg", "models/piper/tr.onnx", "models/supertonic-3/onnx/v.onnx", "install.log", "core/__pycache__/llm.pyc",
                  "__pycache__/config.pyc"):
         (folder / name).parent.mkdir(parents=True, exist_ok=True)
         (folder / name).write_text("x")

@@ -134,7 +134,7 @@ def main() -> int:
     transcriber.warmup()
     synth.synthesize_all("warm-up", "en")
     print(f"\nSTT : {transcriber.describe()}")
-    print(f"TTS : piper {settings.tts.voices} @ {synth.sample_rate} Hz")
+    print(f"TTS : {settings.tts.engine} ({synth.speaker}) @ {synth.sample_rate} Hz")
     print(f"VAD : silero, {settings.vad.min_silence_ms} ms endpoint silence")
     print(f"Cold start (all models loaded + warmed): {time.perf_counter() - load_start:.1f} s\n")
 

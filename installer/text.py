@@ -18,7 +18,7 @@ TEXT = {
     "if_needed": ("gerekirse", "if needed"),
     "item.packages": ("Python paketleri (PyTorch ve diğerleri)", "Python packages (PyTorch and the rest)"),
     "item.ollama": ("Ollama (modelleri çalıştıran program)", "Ollama (the program that runs the models)"),
-    "item.voices": ("Türkçe ve İngilizce sesler (Piper)", "Turkish and English voices (Piper)"),
+    "item.voices": ("Türkçe ve İngilizce konuşan ses (Supertonic 3)", "The voice, Turkish and English (Supertonic 3)"),
     "item.whisper": ("Konuşma tanıma modeli Whisper {name}", "Speech recognition model Whisper {name}"),
     "item.llm": ("Dil modeli {name}", "Language model {name}"),
     "note.driver": ("Uyarı: NVIDIA sürücüsü eski ({driver}). Ekran kartının kullanılması için 528.33 ya da "

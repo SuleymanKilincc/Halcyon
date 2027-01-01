@@ -98,11 +98,9 @@ def cached_speech(root: Path, env=os.environ) -> frozenset[str]:
         snapshots = hub_cache(env) / ("models--" + repo.replace("/", "--")) / "snapshots"
         if any(snapshots.glob("*/model.bin")):
             found.add(f"whisper-{name}")
-    from voice.settings import TTSSettings
+    from voice.models import supertonic_ready
 
-    voices = root / "models" / "piper"
-    if all((voices / v / f"{v}.onnx").is_file() and (voices / v / f"{v}.onnx.json").is_file()
-           for v in TTSSettings().voices.values()):
+    if supertonic_ready(root / "models"):
         found.add("voices")
     return frozenset(found)
 

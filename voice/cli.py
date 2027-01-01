@@ -292,7 +292,7 @@ def main() -> int:
     print("Loading models...")
     loop.prepare()
     print(f"STT : {loop.transcriber.describe()}")
-    print(f"TTS : {settings.tts.voices} @ {loop.synthesizer.sample_rate} Hz")
+    print(f"TTS : {settings.tts.engine} ({loop.synthesizer.speaker}) @ {loop.synthesizer.sample_rate} Hz")
     print(f"Mode: {profile.llm_model if args.llm else 'echo (no LLM)'}"
           f"{'  | barge-in off' if args.no_barge_in else ''}")
     print("\nStart talking. Press Ctrl+C to quit.\n")
