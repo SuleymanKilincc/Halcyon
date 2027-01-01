@@ -484,7 +484,7 @@ stream consumed to completion             ~1000–1600 ms first token
 stream abandoned after the first token    ~2200–2350 ms first token
 ```
 
-Closing the stream does not stop the server-side generation. Mitigations: `num_predict` is kept small, and callers that stop early drain the remainder. Barge-in is the one place that cannot drain; there the cost lands on the following turn.
+Closing the stream did not stop the server-side generation, so `num_predict` was kept small. Measured again on 1 January 2027 with Ollama 0.40.24, it does: the stream of a 2000-token reply closed after 60 tokens, and the next request took 0.24 s. A round may now write up to 4096 tokens, which a tool call that carries a file or a program needs ([TOOLS.md](TOOLS.md#the-questions-of-the-film-1-january-2027)), and a spoken reply is closed at its profile's limit.
 
 This also explains an early benchmark that reported a near-identical ~3.7 s on every input: it abandoned each stream after the first sentence, so it was measuring its own queue. Suspiciously uniform numbers across different inputs indicate a fixed cost imposed by the harness, not the system under test.
 

@@ -1171,3 +1171,145 @@ def test_a_turkish_note_is_not_an_english_not():
     assert claims_change("Not dosyasını sildim.") and claims_change("Not defterinize ekledim efendim.")
     assert not claims_change("The note was not deleted.") and not claims_change("Hiçbir not silindi değil.")
     assert not claims_change("Not eklenemedi.") and not claims_change("No file was created.")
+
+
+# -------------------------------------------- found with the questions of the film, 1 January 2027
+
+def cut(tokens=4096):
+    """The last chunk of a round that reached its limit. A tool call cut off leaves only the count."""
+    return {"message": {"content": ""}, "done_reason": "length", "eval_count": tokens}
+
+
+@tool
+def execute_terminal_command(command: str) -> str:
+    """Run a command."""
+    return f"ran {command}"
+
+
+@tool
+def list_directory(path: str = ".") -> str:
+    """List a folder."""
+    return "notes.txt"
+
+
+def test_a_round_has_room_for_a_long_tool_call_within_the_context():
+    """Code for Blender took 2699 tokens; the limit of 1200 cut it off three times, and nothing was said."""
+    from dataclasses import replace
+
+    from core.llm import ROUND_TOKENS
+    llm = make_llm([[text("ok")]], tools=[shout])
+    llm.profile = replace(llm.profile, llm_num_ctx=16384)
+    "".join(llm.stream("go"))
+    assert llm._client.requests[0]["options"]["num_predict"] == ROUND_TOKENS
+    # A small context leaves less, and the profile's own limit is always kept.
+    llm.profile = replace(llm.profile, llm_num_ctx=4096)
+    room = llm._room([{"role": "user", "content": "x" * 6000}], "system", use_tools=True)
+    assert llm._options["num_predict"] < room < 4096 - 2000
+    assert llm._room([{"role": "user", "content": "x" * 60000}], "system", use_tools=True) == llm._options["num_predict"]
+
+
+def test_a_spoken_reply_still_ends_at_its_own_limit_and_a_typed_one_does_not():
+    words = [text("word ") for _ in range(50)]
+    llm = make_llm([list(words)])
+    llm._options["num_predict"] = 20
+    assert len("".join(llm.stream("go")).split()) == 20
+    llm = make_llm([list(words)])
+    llm._options["num_predict"], llm.max_tool_rounds = 20, 8
+    assert len("".join(llm.stream("go")).split()) == 50
+
+
+def test_a_tool_call_that_was_cut_off_is_sent_back_once_to_be_made_shorter():
+    from core.llm import CUT_OFF_NOTE
+    llm = make_llm([[cut()], [tool_call("shout", word="ok")], [text("Done.")]], tools=[shout])
+    assert "".join(llm.stream("go")) == "Done."
+    assert llm._client.requests[1]["messages"][-1] == {"role": "user", "content": CUT_OFF_NOTE}
+    assert CUT_OFF_NOTE not in str(llm._history)
+
+
+@pytest.mark.parametrize("language", ["tr", "en"])
+def test_a_tool_call_cut_off_twice_is_said_plainly_and_not_tried_a_third_time(language):
+    from core.llm import TOO_LONG
+    llm = make_llm([[text("Let me write it."), cut()], [cut()]], tools=[shout])
+    assert "".join(llm.stream("go", language=language)) == "Let me write it. " + TOO_LONG[language]
+    assert len(llm._client.requests) == 2
+    assert llm._history[-1] == {"role": "assistant", "content": TOO_LONG[language]}
+
+
+def test_an_answer_that_reached_the_limit_is_kept_as_it_is():
+    llm = make_llm([[*[text("word ") for _ in range(200)], cut(230)]], tools=[shout])
+    assert "".join(llm.stream("go")) == "word " * 200
+    assert len(llm._client.requests) == 1
+
+
+def test_the_last_round_is_told_to_answer_in_its_last_message_too():
+    """Told only in the system prompt, the 9B model called a ninth tool instead in 3 of 5 runs."""
+    llm = make_llm([[tool_call("shout", word="a")], [text("Found.")]], tools=[shout])
+    llm.max_tool_rounds = 1
+    assert "".join(llm.stream("go")) == "Found."
+    assert llm._client.requests[1]["messages"][-1] == {"role": "user", "content": FINAL_ROUND_NOTE}
+    assert FINAL_ROUND_NOTE not in str(llm._history)
+
+
+@pytest.mark.parametrize("question, query, sent", [
+    ("Son çıkan Python sürümünde ne değişti?", "Python 3.14 sürümünde ne değişti", "Python sürümünde ne değişti"),
+    ("What is new in the latest Blender?", "Blender v5.1 release notes", "Blender release notes"),
+    ("What is new in the latest Blender 5.1?", "Blender 5.1 release notes", "Blender 5.1 release notes"),   # the user's own number
+    ("What is the latest Python?", "3.14", "3.14"),                                                     # nothing would be left
+    ("What is new in Python 3.14?", "Python 3.14 changes", "Python 3.14 changes"),
+    ("Who wrote Python?", "Python 1.0 author", "Python 1.0 author"),                                    # nothing that changes
+])
+def test_a_version_the_model_guessed_is_left_out_of_its_first_search(question, query, sent):
+    asked = []
+
+    @tool
+    def search_web(query: str) -> str:
+        """Search the web."""
+        asked.append(query)
+        return "3.15 is out"
+
+    llm = make_llm([[tool_call("search_web", query=query)], [tool_call("search_web", query="Python 3.15 notes")],
+                    [text("It is 3.15.")]], tools=[search_web])
+    "".join(llm.stream(question))
+    assert asked == [sent, "Python 3.15 notes"]                 # once something was read, a number is no guess
+
+
+def test_a_tool_named_with_its_words_turned_round_is_found():
+    llm = make_llm([[tool_call("web_search", query="zephyrine")], [text("3.4.")]], tools=[search_web])
+    assert "".join(llm.stream("What is the latest Zephyrine release?")) == "3.4."
+    assert llm.last_tool_calls == ["search_web"]
+
+
+@pytest.mark.parametrize("command", ["ls -la", "dir", "Get-ChildItem -Recurse", "cat notes.txt", "type notes.txt"])
+def test_a_command_that_only_looks_is_sent_to_the_file_tools_without_asking(command):
+    """"ls -la" put a question on the screen in 2 of 3 runs, for what list_directory does without one."""
+    from core.llm import LOOK_WITHOUT_ASKING_NOTE
+    tools = [execute_terminal_command, list_directory, read_file]
+    llm = make_llm([[tool_call("execute_terminal_command", command=command)], [tool_call("list_directory")],
+                    [text("One file.")]], tools=tools)
+    shown = []
+    llm.on_tool = lambda name, arguments: shown.append(name)
+    assert "".join(llm.stream("Serada bir sorun var mı?")) == "One file."
+    assert shown == ["list_directory"]
+    assert LOOK_WITHOUT_ASKING_NOTE in str(llm._client.requests[1]["messages"])
+
+
+@pytest.mark.parametrize("question, command", [
+    ("Serada bir sorun var mı?", "ls -la | Remove-Item"),
+    ("Serada bir sorun var mı?", "dir; Remove-Item a.txt"),
+    ("Serada bir sorun var mı?", "cat $(Remove-Item a.txt)"),
+    ("Serada bir sorun var mı?", "python stock.py"),
+    ("ls komutunu çalıştır", "ls -la"),
+    ("Run dir for me", "dir"),
+])
+def test_any_other_command_and_one_the_user_asked_for_goes_to_its_question(question, command):
+    llm = make_llm([[tool_call("execute_terminal_command", command=command)], [text("Done.")]],
+                   tools=[execute_terminal_command, list_directory, read_file])
+    "".join(llm.stream(question))
+    assert f"ran {command}" in str(llm._client.requests[1]["messages"])
+
+
+def test_a_command_that_only_looks_is_sent_back_once_in_a_turn():
+    call = tool_call("execute_terminal_command", command="ls -la")
+    llm = make_llm([[call], [call], [text("Done.")]], tools=[execute_terminal_command, list_directory, read_file])
+    "".join(llm.stream("Serada bir sorun var mı?"))
+    assert "ran ls -la" in str(llm._client.requests[2]["messages"])
