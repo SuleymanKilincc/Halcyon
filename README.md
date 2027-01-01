@@ -124,7 +124,7 @@ A few problems that shaped the design. Details and raw measurements are in [`doc
 | Language model | [Ollama](https://ollama.com) serving `mimo-v2.6:9b`, or `qwen3.5` (2B / 4B) on smaller cards ([why](docs/MODEL_SELECTION.md#mimo-as-the-everyday-model-21-december-2026)) |
 | Speech-to-text | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (CTranslate2) |
 | Voice activity detection | [Silero VAD](https://github.com/snakers4/silero-vad) |
-| Text-to-speech | [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) (ONNX Runtime), a male and a female voice |
+| Text-to-speech | [Supertonic 3](https://huggingface.co/supertone-oss-archive/supertonic-3) (ONNX Runtime), a male and a female voice |
 | Audio I/O | sounddevice (PortAudio) |
 | GPU | PyTorch + CUDA 12.6 |
 | Text agent | LangChain / LangGraph |

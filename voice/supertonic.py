@@ -5,7 +5,7 @@ Chosen on 31 December 2026 over Piper, whose Turkish voice was flat and misread 
 (docs/VOICE.md). One voice speaks both languages, so Halcyon stays the same person when the
 language changes. Four files work in turn: how long the text takes, what it says, the sound
 in a compressed form (made from noise in a few steps), and that turned into a wave. The order
-follows the maker's own example (supertone-inc/supertonic, py/helper.py, MIT); the weights are
+follows the maker's own example (supertone-oss-archive/supertonic, py/helper.py, MIT); the weights are
 under the OpenRAIL-M licence (docs/LICENSES.md) and are downloaded from the maker (voice/models.py).
 """
 

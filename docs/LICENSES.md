@@ -52,7 +52,7 @@ Rechecked on 2026-12-18 for the roadmap item "the licence of everything the inst
 | `mimo-v2.6:9b` | Ollama | MIT | Read from `ollama show --license` on this machine, which quotes Xiaomi's model card. A fine-tune of Qwen3.5-9B, which is Apache-2.0. |
 | `qwen3.5:9b` | Ollama | Apache-2.0 | Read from `ollama show --license` on this machine. |
 | `qwen3.5:2b`, `4b`, `27b` | Ollama | Apache-2.0 expected | **Not checked:** not installed here, and the check reads the licence Ollama ships with the model. |
-| Supertonic 3 | [Supertone](https://huggingface.co/Supertone/supertonic-3), a fixed revision, each file checked against its SHA-256 | **OpenRAIL-M** | As above (Models). Its licence text is downloaded next to it (`models/supertonic-3/LICENSE`). |
+| Supertonic 3 | [Supertone's archive](https://huggingface.co/supertone-oss-archive/supertonic-3), a fixed revision, each file checked against its SHA-256 | **OpenRAIL-M** | As above (Models). Its licence text is downloaded next to it (`models/supertonic-3/LICENSE`). |
 
 **So, before anything is sold:** the voice's use restrictions have to be in the terms the customer accepts, and there are two open questions above: `clr-loader` and `rarfile`. PyAV, with its x264 and x265, is no longer installed. The 2B, 4B and 27B models need `ollama show --license` once they are here. NVIDIA's terms come with the PyTorch download; a product that installs it for the customer should say so.
 
@@ -76,7 +76,7 @@ The licence asks whoever passes the model on to pass these restrictions and a co
 
 ## Sources
 
-- Supertonic 3: the `LICENSE` file of [Supertone/supertonic-3](https://huggingface.co/Supertone/supertonic-3) at revision 3cadd1e; the example code: [supertone-inc/supertonic](https://github.com/supertone-inc/supertonic) (MIT).
+- Supertonic 3: the `LICENSE` file of [supertone-oss-archive/supertonic-3](https://huggingface.co/supertone-oss-archive/supertonic-3) at revision aafc6e3; the example code: [supertone-oss-archive/supertonic](https://github.com/supertone-oss-archive/supertonic) (MIT).
 - Piper engine: `pip` metadata of the installed `piper-tts 1.8.0` (`GPL-3.0-or-later`); [OHF-Voice/piper1-gpl](https://github.com/OHF-Voice/piper1-gpl).
 - Piper voices: `MODEL_CARD` files in [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices) for [tr_TR-dfki-medium](https://huggingface.co/rhasspy/piper-voices/raw/main/tr/tr_TR/dfki/medium/MODEL_CARD), [en_US-ryan-medium](https://huggingface.co/rhasspy/piper-voices/raw/main/en/en_US/ryan/medium/MODEL_CARD) and [en_US-libritts_r-medium](https://huggingface.co/rhasspy/piper-voices/raw/main/en/en_US/libritts_r/medium/MODEL_CARD); the catalogue listing of Turkish voices via the Hugging Face API.
 - openWakeWord: [README](https://github.com/dscripka/openWakeWord).

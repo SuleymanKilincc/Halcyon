@@ -92,8 +92,10 @@ def _download(url: str, dest: Path, *, label: str) -> None:
 # ---------------------------------------------------------------- Supertonic 3
 # This file uses the standard library only: setup reads it before any package is installed.
 
-SUPERTONIC_REPO = "Supertone/supertonic-3"
-SUPERTONIC_REVISION = "3cadd1ee6394adea1bd021217a0e650ede09a323"
+# The maker ended development in September 2026 and points to this archive. Its nine files are the same,
+# byte for byte, as those of Supertone/supertonic-3 at 3cadd1e, which the sums below were taken from.
+SUPERTONIC_REPO = "supertone-oss-archive/supertonic-3"
+SUPERTONIC_REVISION = "aafc6e32416a594460b32413efc49d7fe4ce6d46"
 # Checked after the download: a file cut short or replaced must not be loaded.
 SUPERTONIC_FILES = {
     "onnx/duration_predictor.onnx": "c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db",
