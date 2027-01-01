@@ -308,6 +308,20 @@ def test_the_model_is_offered_them_and_one_program_cannot_reach_another_or_a_fil
     assert results[2].startswith("Not done") and results[3].startswith("Not done")
 
 
+@pytest.mark.parametrize(("returned", "failed"), [
+    ('{"status": "error", "message": "Traceback"}', True),
+    ('{"success": false}', True),
+    ('{"ok": false, "error": "no such channel"}', True),
+    ('{"status": "ok", "result": {"message": "error"}}', False),
+    ('{"error": null}', False),
+    ("status: error", False),                                   # words in an answer are not a verdict
+    ('["error"]', False),
+])
+def test_a_failure_told_inside_a_result_is_a_failure(returned, failed):
+    from core.mcp import _says_it_failed
+    assert _says_it_failed(returned) is failed
+
+
 @pytest.mark.parametrize(("result", "reply", "shown"), [
     ("❌ Operation cancelled by user", "Notunuz deftere kaydedildi, efendim.", PROGRAM_NOT_DONE["tr"]),
     ("❌ Operation cancelled by user", "Not defterinize \"süt\" notunu ekledim.", PROGRAM_NOT_DONE["tr"]),
