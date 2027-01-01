@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import time
 import urllib.request
 from dataclasses import dataclass, replace
 
@@ -291,12 +292,41 @@ def reclaimable_vram_gib(payload: dict) -> float:
     return total / 2**30
 
 
-def _ollama_ps(base_url: str | None, timeout: float) -> dict | None:
+def _ollama_url(base_url: str | None) -> str:
     host = base_url or os.getenv("OLLAMA_HOST") or "http://localhost:11434"
-    if "://" not in host:
-        host = "http://" + host
+    return (host if "://" in host else "http://" + host).rstrip("/")
+
+
+def unload_split_models(base_url: str | None = None, wait: float = 10.0) -> list[str]:
+    """
+    Ask Ollama to let go of the idle models it keeps partly on the processor, before the free memory
+    is read at a start. Their listed size cannot be used: for Deep mode's 26B model Ollama 0.40.24
+    listed 1.1 GiB on the card where unloading it freed 6.3. So Halcyon, started again within five
+    minutes of Deep mode, took the card for full and stopped with "qwen3.5:2b is not installed"
+    (found on 1 January 2027). Loading Halcyon's own model would push them out anyway.
+    """
+    def split() -> list[str]:
+        models = (_ollama_ps(base_url, 2.0) or {}).get("models") or []
+        return [m["name"] for m in models if m.get("name") and 0 < m.get("size_vram", 0) < m.get("size", 0)]
+
+    names = split()
+    for name in names:
+        request = urllib.request.Request(_ollama_url(base_url) + "/api/generate", method="POST",
+                                         data=json.dumps({"model": name, "keep_alive": 0}).encode(),
+                                         headers={"Content-Type": "application/json"})
+        try:
+            urllib.request.urlopen(request, timeout=wait).close()
+        except Exception:  # noqa: BLE001 - then the memory is planned as it is
+            pass
+    deadline = time.monotonic() + wait
+    while names and split() and time.monotonic() < deadline:
+        time.sleep(0.2)
+    return names
+
+
+def _ollama_ps(base_url: str | None, timeout: float) -> dict | None:
     try:
-        with urllib.request.urlopen(host.rstrip("/") + "/api/ps", timeout=timeout) as reply:
+        with urllib.request.urlopen(_ollama_url(base_url) + "/api/ps", timeout=timeout) as reply:
             return json.load(reply)
     except Exception:  # noqa: BLE001 - Ollama not running is a normal case
         return None

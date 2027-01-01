@@ -92,10 +92,12 @@ def _build_on(server: Any, confirmed: bool, memory: Any) -> Assistant:  # noqa: 
     from core.ollama_server import NO_MODEL, StartProblem
     from core.profiles import apply_to_voice_settings, resolve
     from core.voice_tools import get_voice_tools
-    from core.vram import LLM_GIB, TYPING_LADDER, ollama_resident_gib, query_free_vram_gib, speech_model_now
+    from core.vram import (LLM_GIB, TYPING_LADDER, ollama_resident_gib, query_free_vram_gib, speech_model_now,
+                           unload_split_models)
     from voice.cli import make_llm_handler
     from voice.settings import DEFAULT
 
+    unload_split_models()
     hardware = detect()
     installed = installed_models()
     profile = resolve(hardware, None, installed=installed, typing=True)
