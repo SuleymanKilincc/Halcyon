@@ -82,3 +82,20 @@ def test_no_digit_is_left_over():
         for language in ("tr", "en"):
             said = spell_numbers(text, language)
             assert not any(character.isdigit() for character in said), said
+
+
+@pytest.mark.parametrize(("written", "language", "said"), [      # all found in review
+    ("It is -$5.", "en", "It is minus five dollars."), ("It is $-5.", "en", "It is minus five dollars."),
+    ("Bakiye -₺20,50.", "tr", "Bakiye eksi yirmi lira elli kuruş."), ("Bakiye $-5.", "tr", "Bakiye eksi beş dolar."),
+    ("It costs $5-$10.", "en", "It costs five dollars to ten dollars."),
+    ("On 12/31/2026.", "en", "On December thirty-first, twenty twenty-six."),
+    ("On 04/05/2026.", "en", "On April fifth, twenty twenty-six."),
+    ("On 31/12/2026.", "en", "On December thirty-first, twenty twenty-six."),
+    ("On 04.05.2026.", "en", "On May fourth, twenty twenty-six."),
+    ("04/05/2026 günü", "tr", "dört Mayıs iki bin yirmi altı günü"),
+    ("In the 1990s.", "en", "In the nineteen nineties."), ("The 2010s", "en", "The twenty tens"),
+    ("the '80s and late 70s", "en", "the eighties and late seventies"),
+    ("It took 5 s.", "en", "It took five seconds."), ("A timeout of 30s.", "en", "A timeout of thirty seconds."),
+])
+def test_signs_dates_and_decades(written, language, said):
+    assert spell_numbers(written, language) == said

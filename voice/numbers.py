@@ -168,10 +168,17 @@ def _year(number: int, language: str) -> str:
 _NUMBER = r"\d+(?:[.,]\d+)*"
 _SUFFIX = r"(?:['’]([a-zçğıöşü]+))?"
 _SIGN = r"(?<![\w.,)-])[-−–](?=\d)"
+_MONEY = "[₺$€]"
 
 
 def _units_pattern(language: str) -> str:
     return "|".join(re.escape(unit) for unit in sorted(_UNITS[language], key=len, reverse=True))
+
+
+def _decade(number: int) -> str:
+    """"the 1990s" -> "nineteen nineties", "the 80s" -> "eighties"."""
+    said = _year(number, "en") if number > 99 else cardinal(number, "en")
+    return said[:-1] + "ies" if said.endswith("y") else said + "s"
 
 
 def spell_numbers(text: str, language: str) -> str:
@@ -193,13 +200,23 @@ def spell_numbers(text: str, language: str) -> str:
         text = re.sub(pattern, lambda m: m.group(0) if (new := said(m)) is None else new, text, flags=flags)
 
     swap(r"\b(\d{4})-(\d{2})-(\d{2})\b", lambda m: date(m[3], m[2], m[1]))
+    if language == "en":
+        # With slashes, English text is read the American way: 04/05/2026 is April fifth. 31/12/2026 can
+        # only be the other order, and is left to the line below. With dots the day always comes first.
+        swap(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b", lambda m: date(m[2], m[1], m[3]))
+        # A bare "80s" may be eighty seconds ("a timeout of 80s"), so it needs a word that says otherwise.
+        swap(r"\b(1[1-9]\d0|20\d0)['’]?s\b", lambda m: _decade(int(m[1])))
+        swap(r"\b(the|early|late|mid)([ -])['’]?([1-9]0)['’]?s\b", lambda m: f"{m[1]}{m[2]}{_decade(int(m[3]))}", re.IGNORECASE)
     swap(rf"\b(\d{{1,2}})[./](\d{{1,2}})[./](\d{{4}})\b{_SUFFIX}", lambda m: (said := date(m[1], m[2], m[3])) and said + (m[4] or ""))
     swap(rf"\b([01]?\d|2[0-4]):([0-5]\d)(?::\d\d)?\b{_SUFFIX}", lambda m: _clock(m[1], m[2], m[3] or "", language))
+    # A price below zero, with its sign on either side of the symbol; in "5$-10$" the line is a range.
+    for below in (rf"(?<![\w.,)-])[-−–]\s?({_MONEY})\s?({_NUMBER}){_SUFFIX}", rf"(?<!\d)(?<!\d\s)({_MONEY})\s?[-−–]({_NUMBER}){_SUFFIX}"):
+        swap(below, lambda m: f"{_MINUS[language]} {_amount(m[2], m[1], language)}{m[3] or ''}")
     swap(_SIGN, lambda m: f"{_MINUS[language]} ")
-    swap(r"(?<=\d)\s?[-–]\s?(?=\d)", lambda m: f" {_TO[language]} ")
+    swap(rf"(?<=\d)\s?[-–]\s?(?={_MONEY}?\d)", lambda m: f" {_TO[language]} ")
     if language == "tr":
         swap(rf"%\s?({_NUMBER}){_SUFFIX}", lambda m: f"yüzde {_number(m[1], 'tr')}{m[2] or ''}")
-    swap(rf"([₺$€])\s?({_NUMBER}){_SUFFIX}", lambda m: _amount(m[2], m[1], language) + (m[3] or ""))
+    swap(rf"({_MONEY})\s?({_NUMBER}){_SUFFIX}", lambda m: _amount(m[2], m[1], language) + (m[3] or ""))
     swap(rf"({_NUMBER})\s?({_units_pattern(language)})(?![\w/]){_SUFFIX}", lambda m: _amount(m[1], m[2], language) + (m[3] or ""))
     if language == "en":
         swap(r"\b(\d+)(?:st|nd|rd|th)\b", lambda m: ordinal(int(m[1]), "en"))
