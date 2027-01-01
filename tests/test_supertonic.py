@@ -46,6 +46,15 @@ def test_only_the_missing_files_are_downloaded(published, tmp_path):
     assert asked == ["onnx/tts.json", "LICENSE", "LICENSE"]
 
 
+def test_a_file_damaged_later_is_downloaded_again(published, tmp_path):
+    _, asked = published
+    root = ensure_supertonic(tmp_path)
+    (root / "LICENSE").write_bytes(b"te")
+    assert not supertonic_ready(tmp_path)
+    ensure_supertonic(tmp_path)
+    assert supertonic_ready(tmp_path) and asked[2:] == ["LICENSE"]
+
+
 def test_a_file_that_is_not_the_published_one_is_not_kept(published, tmp_path):
     published[0]["LICENSE"] = b"<html>error page</html>"
     with pytest.raises(VoiceModelError, match="LICENSE"):

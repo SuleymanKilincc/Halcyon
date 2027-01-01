@@ -114,25 +114,33 @@ def supertonic_folder(models_dir: Path) -> Path:
     return Path(models_dir) / "supertonic-3"
 
 
+def _as_published(path: Path, expected: str) -> bool:
+    """The file is there and whole. All nine take 0.4 s, so a damaged one is found at every start."""
+    if not path.is_file():
+        return False
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        while block := handle.read(1 << 20):
+            digest.update(block)
+    return digest.hexdigest() == expected
+
+
 def supertonic_ready(models_dir: Path) -> bool:
-    """Every file is there. Their contents were checked when they were downloaded."""
-    return all((supertonic_folder(models_dir) / name).is_file() for name in SUPERTONIC_FILES)
+    """Every file is there, with the contents the maker published."""
+    root = supertonic_folder(models_dir)
+    return all(_as_published(root / name, expected) for name, expected in SUPERTONIC_FILES.items())
 
 
 def ensure_supertonic(models_dir: Path) -> Path:
-    """The folder with the voice, after downloading what is missing (about 400 MB in all)."""
+    """The folder with the voice, after downloading what is missing or damaged (about 400 MB in all)."""
     root = supertonic_folder(models_dir)
     for name, expected in SUPERTONIC_FILES.items():
         target = root / name
-        if target.is_file():
+        if _as_published(target, expected):
             continue
         fresh = target.with_name(target.name + ".new")
         _download(f"https://huggingface.co/{SUPERTONIC_REPO}/resolve/{SUPERTONIC_REVISION}/{name}", fresh, label=f"voice {target.name}")
-        with open(fresh, "rb") as handle:
-            digest = hashlib.sha256()
-            while block := handle.read(1 << 20):
-                digest.update(block)
-        if digest.hexdigest() != expected:
+        if not _as_published(fresh, expected):
             fresh.unlink()
             raise VoiceModelError(f"The voice file {name} did not arrive as published. Try again.")
         fresh.replace(target)
