@@ -57,6 +57,7 @@ fresh prompt.
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import queue
@@ -155,6 +156,31 @@ def tool_outcome(result: str) -> str:
 def action_key(call: dict[str, Any]) -> tuple[str, str]:
     """What the user said no to: the tool and its exact arguments, not the tool alone (found in review)."""
     return call_name(call), json.dumps(call_arguments(call), sort_keys=True, ensure_ascii=False, default=str)
+
+
+# How alike code that failed and code that worked have to be for the second to be the first one put
+# right. With the 9B model and Blender eleven corrections were 0.55 to 0.97 alike, and code for another
+# request 0.10 to 0.26 (2 January 2027).
+SAME_CODE = 0.4
+
+
+def put_right(programs: dict[tuple[str, str], bool], call: dict[str, Any]) -> set[tuple[str, str]]:
+    """
+    The failed calls that `call`, code which has just worked, is the corrected version of: what they
+    were to do is done. Other code that worked says nothing about them (found in review of #45).
+    """
+    def code(key: tuple[str, str]) -> list[str]:
+        return re.findall(r"\w+", str(json.loads(key[1]).get("code") or ""))
+
+    name, _ = worked = action_key(call)
+    versions, fixed = [code(worked)], set()
+    for key in reversed(list(programs)):             # the last one first: it may have been corrected twice
+        if key[0] == name and not programs[key] and any(
+                difflib.SequenceMatcher(None, code(key), later, autojunk=False).ratio() >= SAME_CODE
+                for later in versions):
+            fixed.add(key)
+            versions.append(code(key))
+    return fixed
 
 
 def part_done(outcomes: list[tuple[str, str, bool]], language: str | None) -> str:
@@ -1200,7 +1226,7 @@ class SpeechLLM:
                 for chunk in _until_cancelled(response, self._cancel):
                     message = chunk.get("message", {}) or {}
                     ended, tokens = chunk.get("done_reason") or ended, chunk.get("eval_count") or tokens
-                    written += bool(message.get("content"))       # Ollama sends about a token at a time
+                    written += bool(message.get("content"))       # about a token each: 1.27 at most (MiMo)
                     thought += bool(message.get("thinking"))
                     text = strip.feed(message.get("content", "") or "")
                     if text:
@@ -1257,7 +1283,7 @@ class SpeechLLM:
                         spoken.append(notice)
                         yield notice
                         return
-                    if ended == "length" and (not (reply.strip() or thought) or tokens > 1.3 * (written + thought) + 100):
+                    if ended == "length" and (not (reply.strip() or thought) or tokens > 1.5 * (written + thought) + 100):
                         # Far more was written than was shown or thought: the round ended in the middle of a
                         # tool call, which Ollama then leaves out without a word.
                         if can_nudge and not cut_off:
@@ -1354,6 +1380,7 @@ class SpeechLLM:
                     "content": "".join(assistant_text),
                     "tool_calls": tool_calls,
                 })
+                before = set(programs)
                 for call in tool_calls:
                     if self._cancel.is_set():
                         # Stopped between two calls: the rest do not run, and the model is told so,
@@ -1401,9 +1428,9 @@ class SpeechLLM:
                                 # The note about code ends here: given again with the result, the 26B model
                                 # answered the note ("Understood, from now on ...") in front of the user.
                                 sends_code = False
-                                # Code that failed and was then put right: what was asked is done.
-                                programs = {key: made for key, made in programs.items()
-                                            if made or key[0] != name or key in declined}
+                                # Not one of this round's: the model had not read yet that it failed.
+                                for key in put_right(programs, call) & before - declined:
+                                    del programs[key]
                             programs[action_key(call)] = outcome == "done"
                             if wants_change and not wants_memory and not connected.reads:
                                 program_changes = True

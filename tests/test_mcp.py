@@ -374,6 +374,25 @@ def test_a_call_that_has_just_failed_is_not_asked_about_again_until_it_is_change
     assert FAILED_ALREADY in str(llm._history)
 
 
+CUBE = 'bpy.ops.mesh.primitive_cube_add(size=2)\no = bpy.context.object\no.name = "Cube"\no.color = (1, 0, 0)'
+
+
+@pytest.mark.parametrize(("codes", "done"), [
+    ([["tree(1)\nleaf(tree)"], ["import forest\ntree(1)\nleaf(tree)"]], True),                # put right
+    ([["tree(1)\nleaf(tree)"], ["tree(2)\nbranch(3)\nleaf(tree)"], ["branch(3)\ntrunk(4)"]], True),   # in two steps
+    ([['bpy.data.objects["Vase"].scale = (2, 2, 2)'], [CUBE]], False),                        # another thing entirely
+    ([["tree(1)\nleaf(tree)", "import forest\ntree(1)\nleaf(tree)"]], False),                 # at once: nothing was corrected
+])
+def test_only_code_that_was_put_right_makes_a_failure_good(codes, done):
+    """One thing failed, another worked, and the reply could say that both were done (found in review of #45)."""
+    from core.llm import PROGRAM_PART_DONE
+    rounds = [sum((tool_call("mcp_b_send", code=code)["message"]["tool_calls"] for code in code_round), []) for code_round in codes]
+    llm = make_llm([*[[{"message": {"content": "", "tool_calls": calls}}] for calls in rounds], [text("Hepsini oluşturdum.")]])
+    llm.connected = coding(*["❌ b reported a problem: KeyError"] * (sum(map(len, rounds)) - 1), "✓ done")
+    said = "".join(llm.stream("Vazoyu büyüt ve bir küp ekle", language="tr")).strip()
+    assert said == ("Hepsini oluşturdum." if done else PROGRAM_PART_DONE["tr"])
+
+
 def test_code_the_user_declined_is_still_not_done_when_other_code_ran():
     first, second = tool_call("mcp_b_send", code="wipe()"), tool_call("mcp_b_send", code="tree()")
     llm = make_llm([[first], [second], [text("Mesaj gönderildi.")]])
