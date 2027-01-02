@@ -188,7 +188,7 @@ def main() -> int:
     if args.llm:
         from core.vram import unload_split_models
 
-        unload_split_models()          # left behind by Deep mode, it hides how much memory is free
+        unload_split_models(named=args.model)   # left behind by Deep mode, it hides how much memory is free
     hardware = detect()
     # Only consider models that are actually pulled, so a large card does not
     # pick one that is not there (it is suggested instead).

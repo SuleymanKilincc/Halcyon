@@ -337,7 +337,7 @@ def test_a_program_that_runs_code_is_asked_for_little_of_it_when_the_user_names_
     ('{"error": null}', False),
     ("status: error", False),                                   # words in an answer are not a verdict
     ('["error"]', False),
-    ('{"id": 12, "name": "build", "status": "failed"}', False),  # of a build, not of the call
+    ('{"status": "failed"}', True),                             # without a reason too
 ])
 def test_a_failure_told_inside_a_result_is_a_failure(returned, failed):
     from core.mcp import _says_it_failed
@@ -381,6 +381,8 @@ CUBE = 'bpy.ops.mesh.primitive_cube_add(size=2)\no = bpy.context.object\no.name 
     ([["tree(1)\nleaf(tree)"], ["import forest\ntree(1)\nleaf(tree)"]], True),                # put right
     ([["tree(1)\nleaf(tree)"], ["tree(2)\nbranch(3)\nleaf(tree)"], ["branch(3)\ntrunk(4)"]], True),   # in two steps
     ([['bpy.data.objects["Vase"].scale = (2, 2, 2)'], [CUBE]], False),                        # another thing entirely
+    ([["bpy.ops.object.delete()"], ["bpy.ops.object.select_all()"]], False),                  # only the library in common
+    ([['remove(objects["Vase"], True)'], ['remove(objects["Lamp"], True)']], False),          # the same to another thing
     ([["tree(1)\nleaf(tree)", "import forest\ntree(1)\nleaf(tree)"]], False),                 # at once: nothing was corrected
 ])
 def test_only_code_that_was_put_right_makes_a_failure_good(codes, done):
