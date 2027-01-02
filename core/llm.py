@@ -424,6 +424,9 @@ ACT_NOW_NOTE = ("You said you would do something, or asked whether to, but did n
                 "listing and searching never need permission. Call the tool now instead of saying it again.")
 # The most a round may write, in tokens: a tool call carries a whole file or program (see _room).
 ROUND_TOKENS = 4096
+# A spoken reply that has reached its own limit may still finish its sentence, for this many tokens.
+SPOKEN_END_TOKENS = 60
+_SENTENCE_ENDED = re.compile(r"(?:[^\W\d][.!?…]+[\"'”’)*]*\s*|\n\s*)\Z")      # not at the point of "3.14"
 CUT_OFF_NOTE = ("Your last tool call was too long: it was cut off before it ended, and nothing ran. Call the tool again "
                 "with much less text. Use a loop instead of writing every item out, and no comments. Write a long "
                 "file in parts: write_file for the first one, then append_to_file.")
@@ -1193,11 +1196,12 @@ class SpeechLLM:
                                             num_predict=self._room(messages, round_system, use_tools=not final),
                                             think=True if deciding else None)
                 strip = ThinkStripper()
-                ended, written, tokens = "", 0, 0
+                ended, written, thought, tokens, unfinished = "", 0, 0, 0, False
                 for chunk in _until_cancelled(response, self._cancel):
                     message = chunk.get("message", {}) or {}
                     ended, tokens = chunk.get("done_reason") or ended, chunk.get("eval_count") or tokens
                     written += bool(message.get("content"))       # Ollama sends about a token at a time
+                    thought += bool(message.get("thinking"))
                     text = strip.feed(message.get("content", "") or "")
                     if text:
                         assistant_text.append(text)
@@ -1208,10 +1212,13 @@ class SpeechLLM:
                     if not final:
                         for call in message.get("tool_calls") or []:
                             tool_calls.append(self._tidied(call, prompt, guessed=needs_search and not web_read))
-                    if is_spoken and written >= int(self._options.get("num_predict") or ROUND_TOKENS):
+                    over = written - int(self._options.get("num_predict") or ROUND_TOKENS) if is_spoken else -1
+                    if over >= 0 and (over >= SPOKEN_END_TOKENS or _SENTENCE_ENDED.search("".join(assistant_text[-4:]))):
+                        unfinished = over >= SPOKEN_END_TOKENS
                         break      # a spoken reply is kept short; only a tool call may go on
                 if not self._cancel.is_set():
-                    rest = strip.flush()
+                    # One that did not come to the end of a sentence says so, here and in the history.
+                    rest = strip.flush() + ("…" if unfinished and assistant_text else "")
                     if rest:
                         assistant_text.append(rest)
                         if not held:
@@ -1250,9 +1257,9 @@ class SpeechLLM:
                         spoken.append(notice)
                         yield notice
                         return
-                    if ended == "length" and (not reply.strip() or tokens > 1.3 * written + 100):
-                        # Far more was written than was shown: the round ended in the middle of a tool call,
-                        # which Ollama then leaves out without a word.
+                    if ended == "length" and (not (reply.strip() or thought) or tokens > 1.3 * (written + thought) + 100):
+                        # Far more was written than was shown or thought: the round ended in the middle of a
+                        # tool call, which Ollama then leaves out without a word.
                         if can_nudge and not cut_off:
                             cut_off = True
                             note = CUT_OFF_NOTE

@@ -1209,13 +1209,24 @@ def test_a_round_has_room_for_a_long_tool_call_within_the_context():
 
 
 def test_a_spoken_reply_still_ends_at_its_own_limit_and_a_typed_one_does_not():
-    words = [text("word ") for _ in range(50)]
+    from core.llm import SPOKEN_END_TOKENS
+    words = [text("word ") for _ in range(200)]
     llm = make_llm([list(words)])
     llm._options["num_predict"] = 20
-    assert len("".join(llm.stream("go")).split()) == 20
+    said = "".join(llm.stream("go"))
+    assert said == "word " * (20 + SPOKEN_END_TOKENS) + "…"          # it never came to the end of a sentence
+    assert llm._history[-1]["content"] == said
     llm = make_llm([list(words)])
     llm._options["num_predict"], llm.max_tool_rounds = 20, 8
-    assert len("".join(llm.stream("go")).split()) == 50
+    assert len("".join(llm.stream("go")).split()) == 200
+
+
+def test_a_spoken_reply_at_its_limit_finishes_the_sentence():
+    """It ended after exactly so many tokens, in the middle of a word if need be (found in review of #45)."""
+    said = ["Pi ", "is ", "about ", "3", ".", "14", " here", ".", " Another", " sentence", "."]
+    llm = make_llm([[text(part) for part in said]])
+    llm._options["num_predict"] = 4                                  # reached at "3", and "3." is not an end
+    assert "".join(llm.stream("go")) == "Pi is about 3.14 here."
 
 
 def test_a_tool_call_that_was_cut_off_is_sent_back_once_to_be_made_shorter():
@@ -1239,6 +1250,22 @@ def test_an_answer_that_reached_the_limit_is_kept_as_it_is():
     llm = make_llm([[*[text("word ") for _ in range(200)], cut(230)]], tools=[shout])
     assert "".join(llm.stream("go")) == "word " * 200
     assert len(llm._client.requests) == 1
+
+
+def test_a_long_thought_is_not_a_tool_call_that_was_cut_off():
+    """Its tokens are counted by Ollama and not shown, as a lost call's are (found in review of #45)."""
+    from core.llm import ACT_NOW_NOTE, CUT_OFF_NOTE
+    thoughts = [{"message": {"content": "", "thinking": "hm "}} for _ in range(900)]
+    llm = make_llm([[*thoughts, *[text("word ") for _ in range(50)], cut(980)]], tools=[shout])
+    assert "".join(llm.stream("go")) == "word " * 50 and len(llm._client.requests) == 1
+    # Nothing came after the thought: asked to act, and not told that a call was too long.
+    llm = make_llm([[*thoughts, cut(905)], [text("Done.")]], tools=[shout])
+    assert "".join(llm.stream("go")) == "Done."
+    assert llm._client.requests[1]["messages"][-1]["content"] == ACT_NOW_NOTE
+    # A call lost after a thought still is one.
+    llm = make_llm([[*thoughts, cut(4096)], [text("Done.")]], tools=[shout])
+    "".join(llm.stream("go"))
+    assert llm._client.requests[1]["messages"][-1]["content"] == CUT_OFF_NOTE
 
 
 def test_the_last_round_is_told_to_answer_in_its_last_message_too():
