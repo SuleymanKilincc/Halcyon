@@ -229,6 +229,15 @@ def test_only_halcyons_own_models_are_let_go(ollama):
     assert unload_split_models(ollama.url) == ["mimo-v2.6:9b-text"] and len(ollama.models) == 1
 
 
+def test_a_model_the_user_named_for_halcyon_is_its_own_too(ollama, monkeypatch):
+    """HALCYON_DEEP_MODEL and --model name models that are in no list (found in review of #46)."""
+    from core.vram import unload_split_models
+    monkeypatch.setenv("HALCYON_DEEP_MODEL", "my-deep")
+    ollama.models += [{**DEEP, "name": name} for name in ("my-deep:latest", "my-own:7b", "theirs:7b")]
+    assert unload_split_models(ollama.url, named="my-own:7b") == ["my-deep:latest", "my-own:7b"]
+    assert [m["name"] for m in ollama.models] == ["theirs:7b"]
+
+
 def test_a_model_that_cannot_be_let_go_does_not_hold_up_the_start(ollama):
     """It was waited for until the ten seconds were over (found in review of #45)."""
     import time

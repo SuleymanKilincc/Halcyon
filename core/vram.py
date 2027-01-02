@@ -23,6 +23,7 @@ All sizes are GiB. Re-measure with `python -m bench.vram`.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import time
 import urllib.request
@@ -300,14 +301,20 @@ def _ollama_url(base_url: str | None) -> str:
     return base_url.rstrip("/")
 
 
-def _own_models() -> set[str]:
-    """Every model Halcyon loads by itself: the ladder's and Deep mode's."""
-    from core.packs import PACKS
-
-    return set(LLM_GIB) | {pack.deep_model for pack in PACKS}
+def _plain(name: str | None) -> str:
+    """A model's name as the user would write it: Ollama adds ":latest" where no tag was given."""
+    return base_name(name or "").removesuffix(":latest")
 
 
-def unload_split_models(base_url: str | None = None, wait: float = 10.0) -> list[str]:
+def _own_models(named: str | None) -> set[str]:
+    """Every model Halcyon loads: the ladder's, Deep mode's, and the ones the user named for it."""
+    from core.packs import PACKS, env_model
+
+    own = {*LLM_GIB, *(pack.deep_model for pack in PACKS), env_model(os.environ), named}
+    return {_plain(name) for name in own if name}
+
+
+def unload_split_models(base_url: str | None = None, wait: float = 10.0, named: str | None = None) -> list[str]:
     """
     Ask Ollama to let go of Halcyon's own models that it keeps partly on the processor, before the
     free memory is read at a start. Their listed size cannot be used: for Deep mode's 26B model
@@ -315,18 +322,19 @@ def unload_split_models(base_url: str | None = None, wait: float = 10.0) -> list
     within five minutes of Deep mode, took the card for full and stopped with "qwen3.5:2b is not
     installed" (found on 1 January 2027).
 
-    A model only another program uses is left alone: Ollama does not say whether it is busy. All of
+    A model only another program uses is left alone: Ollama does not say whether it is busy. `named`
+    is the model the user chose for this start, which may be none of the usual ones. All of
     this takes `wait` seconds at most, and a model that could not be unloaded is not waited for: the
     memory is then planned as it is (all three found in review of #45).
     """
-    own, deadline = _own_models(), time.monotonic() + wait
+    own, deadline = _own_models(named), time.monotonic() + wait
 
     def left() -> float:
         return max(0.1, deadline - time.monotonic())
 
     def split() -> set[str]:
         models = (_ollama_ps(base_url, min(2.0, left())) or {}).get("models") or []
-        return {m["name"] for m in models if base_name(m.get("name") or "") in own
+        return {m["name"] for m in models if _plain(m.get("name")) in own
                 and 0 < m.get("size_vram", 0) < m.get("size", 0)}
 
     asked = set()
