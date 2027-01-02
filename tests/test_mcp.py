@@ -337,7 +337,9 @@ def test_a_program_that_runs_code_is_asked_for_little_of_it_when_the_user_names_
     ('{"error": null}', False),
     ("status: error", False),                                   # words in an answer are not a verdict
     ('["error"]', False),
-    ('{"status": "failed"}', True),                             # without a reason too
+    ('{"status": "failed"}', True),                             # nothing else is told
+    ('{"id": 12, "status": "failed"}', False),                  # the state of a build that was looked up
+    ('{"id": 12, "status": "failed", "reason": "no access"}', True),
 ])
 def test_a_failure_told_inside_a_result_is_a_failure(returned, failed):
     from core.mcp import _says_it_failed
@@ -374,6 +376,7 @@ def test_a_call_that_has_just_failed_is_not_asked_about_again_until_it_is_change
     assert FAILED_ALREADY in str(llm._history)
 
 
+TWO = 'for name in ("x",):\n    objects["Cube"].hide = True\n    objects["Lamp"].hide = True'
 CUBE = 'bpy.ops.mesh.primitive_cube_add(size=2)\no = bpy.context.object\no.name = "Cube"\no.color = (1, 0, 0)'
 
 
@@ -383,6 +386,11 @@ CUBE = 'bpy.ops.mesh.primitive_cube_add(size=2)\no = bpy.context.object\no.name 
     ([['bpy.data.objects["Vase"].scale = (2, 2, 2)'], [CUBE]], False),                        # another thing entirely
     ([["bpy.ops.object.delete()"], ["bpy.ops.object.select_all()"]], False),                  # only the library in common
     ([['remove(objects["Vase"], True)'], ['remove(objects["Lamp"], True)']], False),          # the same to another thing
+    ([[TWO], [TWO.replace('    objects["Lamp"].hide = True', "")]], False),                     # one of two things
+    ([[TWO], ["import bpy\n" + TWO.replace("Cube", "cube")]], True),
+    ([['objects["Vase"].keyframe_insert(data_path="location")'],
+      ['objects["Lamp"].keyframe_insert(data_path="location")']], False),                     # shares a word, not the thing
+    ([["bpy.context.window.scene.camera.parent.location.x = 1"], ["bpy.data.objects[0].rotation_euler.x = 1"]], False),
     ([["tree(1)\nleaf(tree)", "import forest\ntree(1)\nleaf(tree)"]], False),                 # at once: nothing was corrected
 ])
 def test_only_code_that_was_put_right_makes_a_failure_good(codes, done):

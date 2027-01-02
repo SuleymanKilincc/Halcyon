@@ -185,7 +185,7 @@ def main() -> int:
         print(list_devices())
         return 0
 
-    if args.llm:
+    if args.llm and not args.info:              # --info only looks (found in review)
         from core.vram import unload_split_models
 
         unload_split_models(named=args.model)   # left behind by Deep mode, it hides how much memory is free

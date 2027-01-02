@@ -1231,10 +1231,10 @@ def test_a_spoken_reply_at_its_limit_finishes_the_sentence():
 
 @pytest.mark.parametrize(("said", "ended"), [
     ("It was late.", True), ('She said "yes."', True), ("In the year (1453).", True), ("Is it 42?", True), ("One.\n\n", True),
-    ("It was\n", False), ("19. ", False), ("3.", False), ("and then", False),
+    ("It was\n", False), ("Here are the steps:\n\n", False), ("19. ", False), ("3.", False), ("and then", False),
 ])
 def test_where_a_sentence_ends(said, ended):
-    """A line break ended one, and "42?" did not (found in review of #46)."""
+    """A line break ended one, and "42?" did not (found in review of #46); nor does an empty line (of #47)."""
     from core.llm import _SENTENCE_ENDED
     assert bool(_SENTENCE_ENDED.search(said)) is ended
 
@@ -1282,6 +1282,21 @@ def test_a_long_thought_is_not_a_tool_call_that_was_cut_off():
         llm = make_llm([[*thoughts, cut(tokens)], [text("Done.")]], tools=[shout])
         assert "".join(llm.stream("go")) == "Done."
         assert llm._client.requests[1]["messages"][-1]["content"] == OUT_OF_ROOM_NOTE
+
+
+@pytest.mark.parametrize("blank", [[], [text(" ")]])
+@pytest.mark.parametrize("calls", [0, 1])
+def test_a_round_that_only_thought_is_asked_once_for_a_short_answer(calls, blank):
+    """With no tool to call the user was told to ask for less; one space became "…" (found in review of #47)."""
+    from core.llm import ANSWER_BRIEFLY_NOTE, TOO_LONG
+    only_thought = [*[{"message": {"content": "", "thinking": "hm "}} for _ in range(900)], *blank, cut(905)]
+    for last, said in ([text("It is late.")], "It is late."), (only_thought, TOO_LONG["en"]):
+        before = [[tool_call("shout", word="a")]] * calls               # then the next round is the last one
+        llm = make_llm([*before, only_thought, last], tools=[shout] if calls else [])
+        llm.max_tool_rounds = 1
+        assert "".join(llm.stream("go", language="en")).strip() == said == llm._history[-1]["content"]
+        assert len(llm._client.requests) == calls + 2
+        assert llm._client.requests[-1]["messages"][-1] == {"role": "user", "content": ANSWER_BRIEFLY_NOTE}
 
 
 def test_the_last_round_is_told_to_answer_in_its_last_message_too():

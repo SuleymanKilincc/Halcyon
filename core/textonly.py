@@ -30,9 +30,10 @@ def text_name(model: str) -> str:
 
 def base_name(model: str) -> str:
     """The model a text-only copy was made from; any other name unchanged."""
-    if not model.endswith(SUFFIX):
+    name, _, tag = model.partition(":")
+    if not tag.endswith(SUFFIX):           # "my-text" is a model's own name, not a copy (found in review)
         return model
-    name, _, tag = model[: -len(SUFFIX)].partition(":")
+    tag = tag[: -len(SUFFIX)]
     return name if tag == "latest" else f"{name}:{tag}"
 
 
