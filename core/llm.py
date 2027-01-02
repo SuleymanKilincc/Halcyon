@@ -159,27 +159,42 @@ def action_key(call: dict[str, Any]) -> tuple[str, str]:
 
 
 # How alike code that failed and code that worked have to be for the second to be the first one put
-# right. With the 9B model and Blender eleven corrections were 0.55 to 0.97 alike, and code for another
-# request 0.10 to 0.26 (2 January 2027).
+# right. With the 9B model and Blender eleven corrections were 0.53 to 0.96 alike, and code for another
+# request 0.23 at most where the names agreed (456 pairs, 2 January 2027).
 SAME_CODE = 0.4
+# Nearly every line for Blender has these, so they say nothing about what it does.
+_LIBRARY_WORDS = frozenset({"import", "bpy", "ops", "data", "context", "object"})
+_WORDS = re.compile(r"\d+\.\d+|\w+")
+_IN_QUOTES = re.compile(r"""(?:"([^"\n]+)"|'([^'\n]+)')""")
+# The things the code is about: objects["Vase"], objects.get("Vase"), cube.name = "Vase".
+_NAMED_THING = re.compile(r"""(?:\bobjects\s*(?:\[|\.(?:get|new)\()|\.name\s*=)\s*(?:"([^"\n]+)"|'([^'\n]+)')""")
 
 
 def put_right(programs: dict[tuple[str, str], bool], call: dict[str, Any]) -> set[tuple[str, str]]:
     """
     The failed calls that `call`, code which has just worked, is the corrected version of: what they
-    were to do is done. Other code that worked says nothing about them (found in review of #45).
+    were to do is done. Other code that worked says nothing about them (found in review of #45). It has
+    to name every object the failed code named, or, where that named none, share something in quotes.
     """
-    def code(key: tuple[str, str]) -> list[str]:
-        return re.findall(r"\w+", str(json.loads(key[1]).get("code") or ""))
+    def parts(key: tuple[str, str]) -> tuple[list[str], set[str], set[str], dict]:
+        arguments = json.loads(key[1])
+        code = str(arguments.pop("code", "") or "")
+        # Without case: after objects["Vazo"] failed, the 9B model looked for o.name.lower() == "vazo".
+        things, quoted = ({(a or b).lower() for a, b in found.findall(code)} for found in (_NAMED_THING, _IN_QUOTES))
+        return [word for word in _WORDS.findall(code) if word not in _LIBRARY_WORDS], things, quoted, arguments
 
-    name, _ = worked = action_key(call)
-    versions, fixed = [code(worked)], set()
+    def corrected(failed: tuple[str, str], worked: tuple[str, str]) -> bool:
+        words, things, quoted, others = parts(failed)
+        new_words, _, new_quoted, new_others = parts(worked)
+        named = things <= new_quoted if things else not quoted or bool(quoted & new_quoted)
+        return (others == new_others and named
+                and difflib.SequenceMatcher(None, words, new_words, autojunk=False).ratio() >= SAME_CODE)
+
+    versions, fixed = [action_key(call)], set()
     for key in reversed(list(programs)):             # the last one first: it may have been corrected twice
-        if key[0] == name and not programs[key] and any(
-                difflib.SequenceMatcher(None, code(key), later, autojunk=False).ratio() >= SAME_CODE
-                for later in versions):
+        if key[0] == call_name(call) and not programs[key] and any(corrected(key, later) for later in versions):
             fixed.add(key)
-            versions.append(code(key))
+            versions.append(key)
     return fixed
 
 
@@ -452,10 +467,19 @@ ACT_NOW_NOTE = ("You said you would do something, or asked whether to, but did n
 ROUND_TOKENS = 4096
 # A spoken reply that has reached its own limit may still finish its sentence, for this many tokens.
 SPOKEN_END_TOKENS = 60
-_SENTENCE_ENDED = re.compile(r"(?:[^\W\d][.!?…]+[\"'”’)*]*\s*|\n\s*)\Z")      # not at the point of "3.14"
+# A full stop after a digit is no end: "3.14", and "19. yüzyıl", which is how Turkish writes an ordinal.
+# A sentence that does end there is followed by one more. Nor is an empty line: "Here are the steps:".
+_SENTENCE_ENDED = re.compile(r"(?:[^\d\s][.!?…]+|\d[!?…]+)[\"'”’)*]*\s*\Z")
 CUT_OFF_NOTE = ("Your last tool call was too long: it was cut off before it ended, and nothing ran. Call the tool again "
                 "with much less text. Use a loop instead of writing every item out, and no comments. Write a long "
                 "file in parts: write_file for the first one, then append_to_file.")
+# The same where the model was thinking first: whether a call was lost cannot be told, so it is not said.
+OUT_OF_ROOM_NOTE = ("You reached the limit of one reply before you had finished, and no tool ran in it. Think briefly now, "
+                    "then answer, or call the tool with much less text: a loop instead of every item written out, no comments, "
+                    "and a long file in parts.")
+# The same where there is no tool to call: none is offered, or this was the last round.
+ANSWER_BRIEFLY_NOTE = ("You reached the limit of one reply before you had answered. Think briefly now, then answer in a few "
+                       "sentences from what you have; if something is missing, say what. Do not call a tool.")
 # A request to a connected program that runs code (Blender). Left to itself the 9B model wrote a whole
 # studio for "a spiral staircase", lights, camera, world and a made-up path to save to, in 2300 to
 # 4096 tokens, and began by resetting the scene that was open. In the system prompt or in the tool's
@@ -480,7 +504,8 @@ OPEN_PAGE_NOTE = ("You have seen only search snippets, which are short and can b
 # These notes are also given as the last message of their round. The final one is among them since
 # 1 January 2027: after eight rounds of calls the 9B model called a ninth tool although none was
 # offered, in 3 of 5 research runs, and the user read "I could not finish that".
-LAST_MESSAGE_NOTES = frozenset({OPEN_PAGE_NOTE, ACT_NOW_NOTE, SEARCH_FIRST_NOTE, CUT_OFF_NOTE, FINAL_ROUND_NOTE})
+LAST_MESSAGE_NOTES = frozenset({OPEN_PAGE_NOTE, ACT_NOW_NOTE, SEARCH_FIRST_NOTE, CUT_OFF_NOTE, OUT_OF_ROOM_NOTE,
+                                ANSWER_BRIEFLY_NOTE, FINAL_ROUND_NOTE})
 
 # Questions whose answer changes: measured, the 9B model said "there is no such library" about a
 # library's latest release without searching. Such a question is sent back once to search.
@@ -1134,7 +1159,7 @@ class SpeechLLM:
         page_nudged = False
         narrowed = False           # a search far above the folder the user named was sent back
         looked = False             # a command that only lists or reads was sent back
-        cut_off = False            # a tool call was cut off for its length, and was sent back
+        cut_off = False            # a tool call was cut off for its length, or nothing was said: sent back
         sends_code = any("code" in _parameters(tool.spec) and re.search(rf"\b{re.escape(tool.server)}", prompt, re.IGNORECASE)
                          for tool in self._connected_tools.values())
         # A file change was asked for: the first round is held until it ends, so a claim that the
@@ -1160,8 +1185,9 @@ class SpeechLLM:
         try:
             # Bounded so one confused turn cannot spin forever while the user sits in silence
             # waiting for a reply. The last round offers no tools, so a turn that used them all
-            # still ends in an answer instead of "I could not finish that".
-            for round_index in range(rounds + 1):
+            # still ends in an answer instead of "I could not finish that". One more is there only for a
+            # last round that used all its room for thinking.
+            for round_index in range(rounds + 2):
                 if self._cancel.is_set():
                     # Stopped while a tool ran (no new generation), or before anything was written:
                     # then the question was never answered, and the model is not left with it
@@ -1169,9 +1195,9 @@ class SpeechLLM:
                     if round_index == 0:
                         del self._history[turn_start:]
                     return
-                final = round_index == rounds
+                final = round_index >= rounds
                 pending = []
-                if final:
+                if final and note != ANSWER_BRIEFLY_NOTE:
                     note = FINAL_ROUND_NOTE
                 tool_calls: list[dict[str, Any]] = []
                 assistant_text: list[str] = []
@@ -1242,9 +1268,16 @@ class SpeechLLM:
                     if over >= 0 and (over >= SPOKEN_END_TOKENS or _SENTENCE_ENDED.search("".join(assistant_text[-4:]))):
                         unfinished = over >= SPOKEN_END_TOKENS
                         break      # a spoken reply is kept short; only a tool call may go on
+                # Far more was written than was shown or thought: the round ended in the middle of a tool
+                # call, which Ollama then leaves out without a word.
+                ran_out = ended == "length" and not tool_calls
+                lost_call = ran_out and tokens > 1.5 * (written + thought) + 100
                 if not self._cancel.is_set():
+                    rest = strip.flush()
+                    if is_spoken and ran_out and not lost_call:        # a full context stopped it earlier
+                        unfinished = not _SENTENCE_ENDED.search("".join(assistant_text[-4:]) + rest)
                     # One that did not come to the end of a sentence says so, here and in the history.
-                    rest = strip.flush() + ("…" if unfinished and assistant_text else "")
+                    rest += "…" if unfinished and ("".join(assistant_text) + rest).strip() else ""
                     if rest:
                         assistant_text.append(rest)
                         if not held:
@@ -1283,12 +1316,10 @@ class SpeechLLM:
                         spoken.append(notice)
                         yield notice
                         return
-                    if ended == "length" and (not (reply.strip() or thought) or tokens > 1.5 * (written + thought) + 100):
-                        # Far more was written than was shown or thought: the round ended in the middle of a
-                        # tool call, which Ollama then leaves out without a word.
-                        if can_nudge and not cut_off:
+                    if lost_call or ran_out and not reply.strip():
+                        if not cut_off and (can_nudge or not reply.strip()):
                             cut_off = True
-                            note = CUT_OFF_NOTE
+                            note = ANSWER_BRIEFLY_NOTE if not can_nudge else OUT_OF_ROOM_NOTE if thought else CUT_OFF_NOTE
                             continue
                         notice = TOO_LONG.get(language or "", TOO_LONG["en"])
                         self._history.append({"role": "assistant", "content": notice})

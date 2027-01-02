@@ -326,8 +326,8 @@ def _says_it_failed(text: str) -> bool:
     A failure told inside a result that is not marked as one. Blender's server answers code that
     crashed with {"status": "error", "message": "Traceback ..."}: it counted as done, and the reply
     could say that thirty trees were planted (found with the real program, 1 January 2027). A status
-    without a reason is not taken for one: {"id": 12, "status": "failed"} tells of a build, not of
-    the call that asked about it (found in review).
+    counts where a reason is next to it, or nothing at all: {"id": 12, "status": "failed"} tells of a
+    build, not of the call that asked about it (found in reviews of #45 and #47).
     """
     try:
         told = json.loads(text)
@@ -337,7 +337,7 @@ def _says_it_failed(text: str) -> bool:
         return False
     return (told.get("success") is False or told.get("ok") is False
             or str(told.get("status")).lower() in ("error", "failed", "failure")
-            and any(told.get(key) for key in ("message", "error", "errors", "reason", "detail", "details")))
+            and (len(told) == 1 or any(told.get(key) for key in ("message", "error", "errors", "reason", "detail", "details"))))
 
 
 def _text_of(result: dict) -> str:

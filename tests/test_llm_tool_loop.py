@@ -1229,6 +1229,23 @@ def test_a_spoken_reply_at_its_limit_finishes_the_sentence():
     assert "".join(llm.stream("go")) == "Pi is about 3.14 here."
 
 
+@pytest.mark.parametrize(("said", "ended"), [
+    ("It was late.", True), ('She said "yes."', True), ("In the year (1453).", True), ("Is it 42?", True), ("One.\n\n", True),
+    ("It was\n", False), ("Here are the steps:\n\n", False), ("19. ", False), ("3.", False), ("and then", False),
+])
+def test_where_a_sentence_ends(said, ended):
+    """A line break ended one, and "42?" did not (found in review of #46); nor does an empty line (of #47)."""
+    from core.llm import _SENTENCE_ENDED
+    assert bool(_SENTENCE_ENDED.search(said)) is ended
+
+
+@pytest.mark.parametrize(("last", "shown"), [(" and", "It is late and…"), (".", "It is late.")])
+def test_a_spoken_reply_that_a_full_context_stopped_says_so(last, shown):
+    """Ollama stopped it at the limit itself, so the sentence could not be finished (found in review of #46)."""
+    llm = make_llm([[text("It "), text("is "), text("late"), text(last), cut(4)]])
+    assert "".join(llm.stream("go")) == shown == llm._history[-1]["content"]
+
+
 def test_a_tool_call_that_was_cut_off_is_sent_back_once_to_be_made_shorter():
     from core.llm import CUT_OFF_NOTE
     llm = make_llm([[cut()], [tool_call("shout", word="ok")], [text("Done.")]], tools=[shout])
@@ -1248,24 +1265,38 @@ def test_a_tool_call_cut_off_twice_is_said_plainly_and_not_tried_a_third_time(la
 
 def test_an_answer_that_reached_the_limit_is_kept_as_it_is():
     llm = make_llm([[*[text("word ") for _ in range(200)], cut(230)]], tools=[shout])
+    llm.max_tool_rounds = 8                                          # typed: a spoken one is marked as unfinished
     assert "".join(llm.stream("go")) == "word " * 200
     assert len(llm._client.requests) == 1
 
 
 def test_a_long_thought_is_not_a_tool_call_that_was_cut_off():
     """Its tokens are counted by Ollama and not shown, as a lost call's are (found in review of #45)."""
-    from core.llm import ACT_NOW_NOTE, CUT_OFF_NOTE
+    from core.llm import OUT_OF_ROOM_NOTE
     thoughts = [{"message": {"content": "", "thinking": "hm "}} for _ in range(900)]
     llm = make_llm([[*thoughts, *[text("word ") for _ in range(50)], cut(980)]], tools=[shout])
-    assert "".join(llm.stream("go")) == "word " * 50 and len(llm._client.requests) == 1
-    # Nothing came after the thought: asked to act, and not told that a call was too long.
-    llm = make_llm([[*thoughts, cut(905)], [text("Done.")]], tools=[shout])
-    assert "".join(llm.stream("go")) == "Done."
-    assert llm._client.requests[1]["messages"][-1]["content"] == ACT_NOW_NOTE
-    # A call lost after a thought still is one.
-    llm = make_llm([[*thoughts, cut(4096)], [text("Done.")]], tools=[shout])
-    "".join(llm.stream("go"))
-    assert llm._client.requests[1]["messages"][-1]["content"] == CUT_OFF_NOTE
+    assert "".join(llm.stream("go")) == "word " * 50 + "…" and len(llm._client.requests) == 1
+    # Nothing came after the thought, or a call was lost after it, which the count cannot always tell
+    # (found in review of #46): sent back either way, and not told that a call was too long.
+    for tokens in (905, 1400, 4096):
+        llm = make_llm([[*thoughts, cut(tokens)], [text("Done.")]], tools=[shout])
+        assert "".join(llm.stream("go")) == "Done."
+        assert llm._client.requests[1]["messages"][-1]["content"] == OUT_OF_ROOM_NOTE
+
+
+@pytest.mark.parametrize("blank", [[], [text(" ")]])
+@pytest.mark.parametrize("calls", [0, 1])
+def test_a_round_that_only_thought_is_asked_once_for_a_short_answer(calls, blank):
+    """With no tool to call the user was told to ask for less; one space became "…" (found in review of #47)."""
+    from core.llm import ANSWER_BRIEFLY_NOTE, TOO_LONG
+    only_thought = [*[{"message": {"content": "", "thinking": "hm "}} for _ in range(900)], *blank, cut(905)]
+    for last, said in ([text("It is late.")], "It is late."), (only_thought, TOO_LONG["en"]):
+        before = [[tool_call("shout", word="a")]] * calls               # then the next round is the last one
+        llm = make_llm([*before, only_thought, last], tools=[shout] if calls else [])
+        llm.max_tool_rounds = 1
+        assert "".join(llm.stream("go", language="en")).strip() == said == llm._history[-1]["content"]
+        assert len(llm._client.requests) == calls + 2
+        assert llm._client.requests[-1]["messages"][-1] == {"role": "user", "content": ANSWER_BRIEFLY_NOTE}
 
 
 def test_the_last_round_is_told_to_answer_in_its_last_message_too():

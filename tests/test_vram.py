@@ -229,6 +229,32 @@ def test_only_halcyons_own_models_are_let_go(ollama):
     assert unload_split_models(ollama.url) == ["mimo-v2.6:9b-text"] and len(ollama.models) == 1
 
 
+def test_a_model_the_user_named_for_halcyon_is_its_own_too(ollama, monkeypatch):
+    """HALCYON_DEEP_MODEL and --model name models that are in no list (found in review of #46)."""
+    from core.vram import unload_split_models
+    monkeypatch.setenv("HALCYON_DEEP_MODEL", "my-text")          # its own name, not a text-only copy
+    ollama.models += [{**DEEP, "name": name} for name in ("my-text:latest", "my-own:7b", "theirs:7b")]
+    assert unload_split_models(ollama.url, named="my-own:7b") == ["my-own:7b", "my-text:latest"]
+    assert [m["name"] for m in ollama.models] == ["theirs:7b"]
+
+
+@pytest.mark.parametrize(("arguments", "asked"), [(["--info"], []), ([], ["my-own:7b"])])
+def test_only_looking_at_the_computer_lets_go_of_nothing(arguments, asked, monkeypatch):
+    """--info showed the profile and had unloaded a model on the way (found in review of #47)."""
+    from core import vram
+    from voice import cli
+    asked_for = []
+    monkeypatch.setattr(vram, "unload_split_models", lambda named: asked_for.append(named))
+
+    def looked():
+        raise SystemExit(0)
+    monkeypatch.setattr(cli, "detect", looked)
+    monkeypatch.setattr("sys.argv", ["halcyon", "--llm", "--model", "my-own:7b", *arguments])
+    with pytest.raises(SystemExit):
+        cli.main()
+    assert asked_for == asked
+
+
 def test_a_model_that_cannot_be_let_go_does_not_hold_up_the_start(ollama):
     """It was waited for until the ten seconds were over (found in review of #45)."""
     import time

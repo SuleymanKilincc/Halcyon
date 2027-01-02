@@ -34,6 +34,7 @@ def test_the_copy_is_a_tag_of_the_same_model_and_maps_back():
     for model in ("qwen3.5:9b", "qwen3.5:2b", "gemma"):
         assert base_name(text_name(model)) == model
     assert base_name("qwen3.5:9b") == "qwen3.5:9b"
+    assert base_name("my-text") == "my-text" and base_name("my-text:latest") == "my-text:latest"
 
 
 def test_ollama_is_sent_the_copy_only_when_it_exists():
