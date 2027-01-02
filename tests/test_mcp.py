@@ -337,10 +337,23 @@ def test_a_program_that_runs_code_is_asked_for_little_of_it_when_the_user_names_
     ('{"error": null}', False),
     ("status: error", False),                                   # words in an answer are not a verdict
     ('["error"]', False),
+    ('{"id": 12, "name": "build", "status": "failed"}', False),  # of a build, not of the call
 ])
 def test_a_failure_told_inside_a_result_is_a_failure(returned, failed):
     from core.mcp import _says_it_failed
     assert _says_it_failed(returned) is failed
+
+
+@pytest.mark.parametrize(("reads", "done"), [(False, False), (True, True)])
+def test_a_failure_that_a_reading_tool_found_is_its_answer(reads, done, monkeypatch):
+    """The state of a job that failed was taken for a failed call, and not asked for again (found in review)."""
+    import config
+    from core.mcp import Tool
+    said = '{"status": "error", "message": "the job ended with code 1"}'
+    server = type("Server", (), {"name": "ci", "call": lambda self, tool, arguments, cancelled: (True, said)})()
+    monkeypatch.setattr(config, "get_approval_callback", lambda: lambda operation, details: True)
+    shown = Tool("mcp_ci_job", server, {"name": "job", "annotations": {"readOnlyHint": reads}}).invoke({})
+    assert said in shown and shown.startswith("✓" if done else "❌")
 
 
 def coding(*results):
@@ -359,6 +372,25 @@ def test_a_call_that_has_just_failed_is_not_asked_about_again_until_it_is_change
     assert "".join(llm.stream("Bir orman yap", language="tr")).strip() == "Ormanı oluşturdum."
     assert llm.connected.b.calls == [{"code": "tree()"}, {"code": "import bpy; tree()"}]
     assert FAILED_ALREADY in str(llm._history)
+
+
+CUBE = 'bpy.ops.mesh.primitive_cube_add(size=2)\no = bpy.context.object\no.name = "Cube"\no.color = (1, 0, 0)'
+
+
+@pytest.mark.parametrize(("codes", "done"), [
+    ([["tree(1)\nleaf(tree)"], ["import forest\ntree(1)\nleaf(tree)"]], True),                # put right
+    ([["tree(1)\nleaf(tree)"], ["tree(2)\nbranch(3)\nleaf(tree)"], ["branch(3)\ntrunk(4)"]], True),   # in two steps
+    ([['bpy.data.objects["Vase"].scale = (2, 2, 2)'], [CUBE]], False),                        # another thing entirely
+    ([["tree(1)\nleaf(tree)", "import forest\ntree(1)\nleaf(tree)"]], False),                 # at once: nothing was corrected
+])
+def test_only_code_that_was_put_right_makes_a_failure_good(codes, done):
+    """One thing failed, another worked, and the reply could say that both were done (found in review of #45)."""
+    from core.llm import PROGRAM_PART_DONE
+    rounds = [sum((tool_call("mcp_b_send", code=code)["message"]["tool_calls"] for code in code_round), []) for code_round in codes]
+    llm = make_llm([*[[{"message": {"content": "", "tool_calls": calls}}] for calls in rounds], [text("Hepsini oluşturdum.")]])
+    llm.connected = coding(*["❌ b reported a problem: KeyError"] * (sum(map(len, rounds)) - 1), "✓ done")
+    said = "".join(llm.stream("Vazoyu büyüt ve bir küp ekle", language="tr")).strip()
+    assert said == ("Hepsini oluşturdum." if done else PROGRAM_PART_DONE["tr"])
 
 
 def test_code_the_user_declined_is_still_not_done_when_other_code_ran():

@@ -171,17 +171,14 @@ def test_no_loaded_models_hold_nothing():
     assert resident_vram_gib({"models": []}) == 0.0
 
 
-def test_a_model_left_partly_on_the_processor_is_let_go_before_the_memory_is_read():
-    """After Deep mode Ollama listed 1.1 GiB where 6.3 were held, and a new start asked for a model nobody has."""
+@pytest.fixture
+def ollama():
+    """A server that lists `models` and lets go of each when asked to, unless it is in `refuses`."""
     import json
     import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
 
-    from core.vram import unload_split_models
-    models = [{"name": "gemma4:26b-a4b", "size": 17 * 2**30, "size_vram": 2**30},
-              {"name": "mimo-v2.6:9b", "size": 5 * 2**30, "size_vram": 5 * 2**30},       # all on the card: counted right
-              {"name": "bge-m3", "size": 2**30, "size_vram": 0}]                         # none on the card: in nobody's way
-    asked = []
+    models, asked, refuses = [], [], set()
 
     class Ollama(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -198,19 +195,60 @@ def test_a_model_left_partly_on_the_processor_is_let_go_before_the_memory_is_rea
         def do_POST(self):
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             asked.append(request)
+            if request["model"] in refuses:
+                self.send_error(500)
+                return
             models[:] = [m for m in models if m["name"] != request["model"]]
             self.answer({"done": True})
 
     server = HTTPServer(("127.0.0.1", 0), Ollama)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        url = f"http://127.0.0.1:{server.server_port}"
-        assert unload_split_models(url) == ["gemma4:26b-a4b"]
-        assert asked == [{"model": "gemma4:26b-a4b", "keep_alive": 0}]
-        assert unload_split_models(url) == [] and len(asked) == 1
-    finally:
-        server.shutdown()
-        server.server_close()
+    yield type("Running", (), {"url": f"http://127.0.0.1:{server.server_port}", "models": models, "asked": asked, "refuses": refuses})
+    server.shutdown()
+    server.server_close()
+
+
+DEEP = {"name": "gemma4:26b-a4b", "size": 17 * 2**30, "size_vram": 2**30}
+
+
+def test_a_model_left_partly_on_the_processor_is_let_go_before_the_memory_is_read(ollama):
+    """After Deep mode Ollama listed 1.1 GiB where 6.3 were held, and a new start asked for a model nobody has."""
+    from core.vram import unload_split_models
+    ollama.models += [DEEP,
+                      {"name": "mimo-v2.6:9b", "size": 5 * 2**30, "size_vram": 5 * 2**30},   # all on the card: counted right
+                      {"name": "bge-m3", "size": 2**30, "size_vram": 0}]                     # none on the card: in nobody's way
+    assert unload_split_models(ollama.url) == ["gemma4:26b-a4b"]
+    assert ollama.asked == [{"model": "gemma4:26b-a4b", "keep_alive": 0}]
+    assert unload_split_models(ollama.url) == [] and len(ollama.asked) == 1
+
+
+def test_only_halcyons_own_models_are_let_go(ollama):
+    """Another program may be using the others: Ollama does not say (found in review of #45)."""
+    from core.vram import unload_split_models
+    ollama.models += [{**DEEP, "name": "llama4:scout"}, {**DEEP, "name": "mimo-v2.6:9b-text"}]
+    assert unload_split_models(ollama.url) == ["mimo-v2.6:9b-text"] and len(ollama.models) == 1
+
+
+def test_a_model_that_cannot_be_let_go_does_not_hold_up_the_start(ollama):
+    """It was waited for until the ten seconds were over (found in review of #45)."""
+    import time
+
+    from core.vram import unload_split_models
+    ollama.models.append(DEEP)
+    ollama.refuses.add(DEEP["name"])
+    began = time.monotonic()
+    assert unload_split_models(ollama.url) == [] and time.monotonic() - began < 5
+
+
+def test_the_memory_is_read_and_freed_on_the_server_the_requests_go_to(ollama, monkeypatch):
+    """Not on the one of OLLAMA_HOST, which no request of Halcyon's goes to (found in review of #45)."""
+    import config
+    from core.vram import ollama_resident_gib, unload_split_models
+    monkeypatch.setattr(config, "OLLAMA_BASE_URL", ollama.url)
+    monkeypatch.setenv("OLLAMA_HOST", "127.0.0.1:9")
+    ollama.models.append(DEEP)
+    assert ollama_resident_gib() == 1.0
+    assert unload_split_models() == ["gemma4:26b-a4b"]
 
 
 def test_an_unreachable_ollama_counts_as_zero():
