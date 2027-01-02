@@ -337,10 +337,23 @@ def test_a_program_that_runs_code_is_asked_for_little_of_it_when_the_user_names_
     ('{"error": null}', False),
     ("status: error", False),                                   # words in an answer are not a verdict
     ('["error"]', False),
+    ('{"id": 12, "name": "build", "status": "failed"}', False),  # of a build, not of the call
 ])
 def test_a_failure_told_inside_a_result_is_a_failure(returned, failed):
     from core.mcp import _says_it_failed
     assert _says_it_failed(returned) is failed
+
+
+@pytest.mark.parametrize(("reads", "done"), [(False, False), (True, True)])
+def test_a_failure_that_a_reading_tool_found_is_its_answer(reads, done, monkeypatch):
+    """The state of a job that failed was taken for a failed call, and not asked for again (found in review)."""
+    import config
+    from core.mcp import Tool
+    said = '{"status": "error", "message": "the job ended with code 1"}'
+    server = type("Server", (), {"name": "ci", "call": lambda self, tool, arguments, cancelled: (True, said)})()
+    monkeypatch.setattr(config, "get_approval_callback", lambda: lambda operation, details: True)
+    shown = Tool("mcp_ci_job", server, {"name": "job", "annotations": {"readOnlyHint": reads}}).invoke({})
+    assert said in shown and shown.startswith("✓" if done else "❌")
 
 
 def coding(*results):
